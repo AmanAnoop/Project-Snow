@@ -1,30 +1,24 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
-import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
 
 const MAX_BROADCAST_RECIPIENTS = 500;
 const MAX_BROADCAST_LENGTH = 1000;
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const broadcastBody = z.object({
+  orgId: uuid,
+  body: z.string().trim().min(1).max(MAX_BROADCAST_LENGTH),
+  audience: z.string().max(50).default("active"),
+  channel: z.enum(["sms", "email"]).default("sms"),
+});
 
-  const { orgId, body, audience = "active", channel = "sms" } = await request.json();
-  if (!orgId || !body?.trim()) {
-    return NextResponse.json({ error: "orgId and body required" }, { status: 400 });
-  }
-
-  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "send_mass_texts");
-  if (denied) return denied;
-  if (String(body).length > MAX_BROADCAST_LENGTH) {
-    return NextResponse.json({ error: `Message is too long (max ${MAX_BROADCAST_LENGTH} characters)` }, { status: 400 });
-  }
-
+export const POST = orgRoute(
+  { body: broadcastBody, permission: "send_mass_texts" },
+  async ({ supabase, user, orgId, body: { body, audience, channel } }) => {
   if (channel === "sms") {
     if (!isTwilioConfigured()) {
       return NextResponse.json(
@@ -89,4 +83,5 @@ export async function POST(request: Request) {
     mode: result.mode,
     message: result.mode === "live" ? `Emailed ${result.sent} members` : "Logged (set RESEND_API_KEY for live email)",
   });
-}
+  },
+);
