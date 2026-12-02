@@ -273,9 +273,9 @@ export function getPublicAppOrigin(fallbackOrigin?: string): string {
   const configured =
     sanitizeEnv(process.env.NEXT_PUBLIC_APP_URL) ||
     sanitizeEnv(process.env.APP_URL) ||
-    sanitizeEnv(process.env.VERCEL_URL)
-      ? `https://${sanitizeEnv(process.env.VERCEL_URL)}`
-      : "";
+    // Parenthesised on purpose: without it the whole chain was the ternary's
+    // condition and a configured app URL was replaced by the Vercel host.
+    (sanitizeEnv(process.env.VERCEL_URL) ? `https://${sanitizeEnv(process.env.VERCEL_URL)}` : "");
   if (configured) return configured.replace(/\/$/, "");
   if (fallbackOrigin) return fallbackOrigin.replace(/\/$/, "");
   return "";

@@ -8,8 +8,8 @@ import {
   CheckSquare,
   Home,
   LayoutGrid,
+  Menu,
   Plane,
-  Settings,
   Shield,
   Trophy,
   Users,
@@ -19,9 +19,11 @@ import { getProductId } from "@/lib/org-product";
 
 interface BottomNavProps {
   orgType: string;
+  /** Opens the full navigation drawer (everything not in the bar). */
+  onMore: () => void;
 }
 
-export function BottomNav({ orgType }: BottomNavProps) {
+export function BottomNav({ orgType, onMore }: BottomNavProps) {
   const pathname = usePathname();
   const { count: unreadCount } = useUnreadNotifications();
   const product = getProductId(orgType);
@@ -71,14 +73,16 @@ export function BottomNav({ orgType }: BottomNavProps) {
           </Link>
         );
       })}
-      <Link
-        href="/settings"
+      <button
+        type="button"
+        onClick={onMore}
         className="ds-bottom-nav-item"
-        data-active={pathname.startsWith("/settings") ? "true" : "false"}
-        aria-label={unreadCount > 0 ? `Settings, ${unreadCount} notifications` : "Settings"}
+        data-active="false"
+        style={{ position: "relative", background: "none", border: 0, cursor: "pointer", font: "inherit" }}
+        aria-label={unreadCount > 0 ? `More, ${unreadCount} notifications` : "More"}
       >
-        <Settings size={20} strokeWidth={1.75} aria-hidden />
-        Settings
+        <Menu size={20} strokeWidth={1.75} aria-hidden />
+        More
         {unreadCount > 0 && (
           <span
             style={{
@@ -101,7 +105,7 @@ export function BottomNav({ orgType }: BottomNavProps) {
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
-      </Link>
+      </button>
     </nav>
   );
 }

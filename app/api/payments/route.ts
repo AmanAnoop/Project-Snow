@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { lateFeeDue } from "@/lib/payment-checkout";
 import { createClient } from "@/lib/supabase/server";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
@@ -26,6 +27,8 @@ export async function POST(request: Request) {
     due_date: dueDate || null,
     recurring: Boolean(recurring),
     recurring_interval: recurring ? (recurringInterval ?? 'semesterly') : null,
+    // The first cycle is billed right here, so the cron job must not bill it again.
+    last_recurring_at: recurring ? new Date().toISOString() : null,
   }).select().single();
 
   if (itemError) return NextResponse.json({ error: itemError.message }, { status: 500 });
@@ -87,14 +90,9 @@ export async function GET(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const today = new Date().toISOString().slice(0, 10);
-  const sanitized = (data ?? []).map((row) => {
-    const due = row.due_date ? String(row.due_date).slice(0, 10) : null;
-    if (!due || today <= due) {
-      return { ...row, late_fee: 0 };
-    }
-    return row;
-  });
+  // Same rule as Checkout (lib/payment-checkout): the list shows the late
+  // fee only when it would actually be charged.
+  const sanitized = (data ?? []).map((row) => (lateFeeDue(row) > 0 ? row : { ...row, late_fee: 0 }));
 
   return NextResponse.json(sanitized);
 }
