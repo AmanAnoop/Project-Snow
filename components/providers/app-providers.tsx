@@ -1,25 +1,4 @@
-"use client";
-
-import { ClerkProvider } from "@clerk/nextjs";
-import { clerkAppearance } from "@/lib/clerk-appearance";
-
+/** App-wide client providers. Auth is Supabase; no provider is needed for it. */
 export function AppProviders({ children }: { children: React.ReactNode }) {
-  const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
-
-  if (!publishableKey) {
-    return <>{children}</>;
-  }
-
-  return (
-    <ClerkProvider
-      publishableKey={publishableKey}
-      appearance={clerkAppearance}
-      signInUrl="/login"
-      signUpUrl="/signup"
-      afterSignInUrl="/home"
-      afterSignUpUrl="/onboarding"
-    >
-      {children}
-    </ClerkProvider>
-  );
+  return <>{children}</>;
 }

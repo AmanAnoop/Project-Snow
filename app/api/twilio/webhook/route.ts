@@ -1,9 +1,18 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { isOptOut, isHelpRequest } from "@/lib/twilio";
+import { isValidTwilioRequest } from "@/lib/webhook-verify";
 
 // Twilio webhook for inbound SMS (STOP/HELP handling)
 export async function POST(request: Request) {
   const formData = await request.formData();
+  const params: Record<string, string> = {};
+  formData.forEach((value, key) => {
+    if (typeof value === "string") params[key] = value;
+  });
+  if (!isValidTwilioRequest(request, params)) {
+    return new Response("Invalid signature", { status: 403 });
+  }
+
   const from = formData.get("From") as string;
   const body = formData.get("Body") as string;
 

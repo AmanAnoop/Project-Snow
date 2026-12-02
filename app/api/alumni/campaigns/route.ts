@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
 import { createClient } from "@/lib/supabase/server";
 import { sendBulkEmail, textToHtml } from "@/lib/email";
 
@@ -53,6 +54,9 @@ export async function POST(request: Request) {
   if (!orgId || !title || !subject || !body) {
     return NextResponse.json({ error: "orgId, title, subject, and body required" }, { status: 400 });
   }
+
+  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "manage_alumni");
+  if (denied) return denied;
 
   const recipients = await getAlumniEmails(supabase, orgId, audience ?? "alumni");
   const emails = recipients.map((r) => r.email);

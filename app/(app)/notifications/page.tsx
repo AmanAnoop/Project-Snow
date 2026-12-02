@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { safeInternalPath } from "@/lib/safe-link";
 import { Bell, Check, CheckCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
@@ -184,7 +185,7 @@ export default function NotificationsPage() {
           {filtered.map((n) => (
             <div
               key={n.id}
-              onClick={() => { if (!n.read_at) markRead(n.id); if (n.link) window.location.href = n.link; }}
+              onClick={() => { if (!n.read_at) markRead(n.id); const target = safeInternalPath(n.link); if (target) window.location.href = target; }}
               className={`flex items-start gap-3 p-4 rounded-xl border transition-colors cursor-pointer ${n.read_at ? "bg-card border-border" : "bg-greek-50 dark:bg-greek-950/20 border-greek-200 dark:border-greek-800"}`}
             >
               <span className="text-xl flex-shrink-0 mt-0.5">{TYPE_ICON[n.type] ?? TYPE_ICON.general}</span>

@@ -1,20 +1,24 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const MAX_BROADCAST_RECIPIENTS = 500;
+const MAX_BROADCAST_LENGTH = 1000;
 
-  const { orgId, body, audience = "active", channel = "sms" } = await request.json();
-  if (!orgId || !body?.trim()) {
-    return NextResponse.json({ error: "orgId and body required" }, { status: 400 });
-  }
+const broadcastBody = z.object({
+  orgId: uuid,
+  body: z.string().trim().min(1).max(MAX_BROADCAST_LENGTH),
+  audience: z.string().max(50).default("active"),
+  channel: z.enum(["sms", "email"]).default("sms"),
+});
 
+export const POST = orgRoute(
+  { body: broadcastBody, permission: "send_mass_texts" },
+  async ({ supabase, user, orgId, body: { body, audience, channel } }) => {
   if (channel === "sms") {
     if (!isTwilioConfigured()) {
       return NextResponse.json(
@@ -37,6 +41,10 @@ export async function POST(request: Request) {
     const recipients = (members ?? [])
       .filter((m: { phone: string | null }) => m.phone)
       .map((m: { phone: string; full_name: string }) => ({ phone: m.phone, name: m.full_name }));
+
+    if (recipients.length > MAX_BROADCAST_RECIPIENTS) {
+      return NextResponse.json({ error: `Too many recipients (max ${MAX_BROADCAST_RECIPIENTS} per broadcast)` }, { status: 400 });
+    }
 
     if (recipients.length === 0) {
       return NextResponse.json({ error: "No members with phone numbers on file" }, { status: 400 });
@@ -75,4 +83,5 @@ export async function POST(request: Request) {
     mode: result.mode,
     message: result.mode === "live" ? `Emailed ${result.sent} members` : "Logged (set RESEND_API_KEY for live email)",
   });
-}
+  },
+);

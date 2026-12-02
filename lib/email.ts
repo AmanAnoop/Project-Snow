@@ -127,8 +127,10 @@ export async function sendInviteEmail(options: {
 }
 
 export function textToHtml(text: string): string {
-  return text
+  const escape = (value: string) =>
+    value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+  return String(text)
     .split("\n")
-    .map((line) => `<p style="margin:0 0 8px;font-family:sans-serif;font-size:14px;">${line || "&nbsp;"}</p>`)
+    .map((line) => `<p style="margin:0 0 8px;font-family:sans-serif;font-size:14px;">${escape(line) || "&nbsp;"}</p>`)
     .join("");
 }
