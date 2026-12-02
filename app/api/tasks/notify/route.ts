@@ -1,22 +1,12 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 import { notifyTaskAssigneesViaSms } from "@/lib/task-sms";
-import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
 
 /** POST — send task assignment reminder SMS to assignees (Twilio). */
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { orgId, taskId } = await request.json();
-  if (!orgId || !taskId) {
-    return NextResponse.json({ error: "orgId and taskId required" }, { status: 400 });
-  }
-
-  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "send_mass_texts");
-  if (denied) return denied;
-
+export const POST = orgRoute(
+  { body: z.object({ orgId: uuid, taskId: uuid }), permission: "send_mass_texts" },
+  async ({ supabase, user, orgId, body: { taskId } }) => {
   const { data: task, error } = await supabase
     .from("tasks")
     .select("id, org_id, title, due_date, priority")
@@ -43,4 +33,5 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(sms);
-}
+  },
+);
