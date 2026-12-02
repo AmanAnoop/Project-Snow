@@ -66,6 +66,7 @@ Run these SQL files **in strict numeric order** in the Supabase SQL Editor (or `
 | 060 | `migrations/060_engagement_media_tickets.sql` | Yes — photo likes/comments, gallery approval, point gates, tickets |
 | 061 | `migrations/061_engagement_points_phase5.sql` | Yes — point opportunities, proof requests |
 | 062 | `migrations/062_engagement_chats_phase4.sql` | Yes — group chats, DMs, reactions, read state |
+| 063 | `migrations/063_tenant_isolation_lockdown.sql` | **Yes — security.** Tenant isolation: org, membership, storage and event policies. Safe to re-run. |
 
 **If migration 034 failed partway** (error: `function is_org_finance_officer does not exist`), run `057_finance_officer_rls.sql` to repair finance policies.
 
@@ -76,3 +77,15 @@ After apply:
 3. Set all env vars from `config/keys/keys.env.example` and run `npm run launch:check`.
 
 Verify app: `GET https://your-domain.com/api/ready` → `"status": "ok"`.
+
+## Local database and RLS tests
+
+The repo now has a Supabase CLI config (`supabase/config.jsonc`). With Docker running:
+
+```bash
+supabase start        # applies every migration to a fresh local Postgres
+supabase test db      # runs the pgTAP tenant-isolation tests in supabase/tests/database
+supabase stop
+```
+
+All 63 migrations apply cleanly from scratch this way. CI runs the same two commands on every pull request.

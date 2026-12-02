@@ -27,11 +27,12 @@ export async function POST(request: Request) {
   const { data: org, error: orgErr } = await supabase
     .from("organizations")
     .select("id, name")
-    .eq("invite_code", String(inviteCode).toUpperCase())
+    // The public page is addressed by join_slug, not the member invite code.
+    .eq("join_slug", String(inviteCode).trim().toLowerCase())
     .single();
 
   if (orgErr || !org) {
-    return NextResponse.json({ error: "Invalid invite code" }, { status: 404 });
+    return NextResponse.json({ error: "This link is no longer valid" }, { status: 404 });
   }
 
   const interestList = Array.isArray(interests)

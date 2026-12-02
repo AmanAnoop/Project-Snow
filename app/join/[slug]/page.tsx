@@ -33,12 +33,9 @@ export default function PnmInterestFormPage() {
 
   useEffect(() => {
     async function loadOrg() {
-      // slug is the invite_code (public, safe to expose)
-      const { data } = await supabase
-        .from("organizations")
-        .select("id, name, type, campus, logo_url, primary_color, contact_email")
-        .eq("invite_code", slug.toUpperCase())
-        .single();
+      // Display columns only; the organizations table is member-only.
+      const { data: rows } = await supabase.rpc("get_public_org_by_join_slug", { p_slug: slug });
+      const data = Array.isArray(rows) ? rows[0] : rows;
 
       if (data) setOrg(data as Record<string, unknown>);
       setLoading(false);

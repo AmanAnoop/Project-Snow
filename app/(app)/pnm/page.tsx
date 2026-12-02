@@ -43,7 +43,7 @@ export default function PnmPage() {
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
   const [matcherPnmId, setMatcherPnmId] = useState<string | null>(null);
   const [enrichKey, setEnrichKey] = useState(0);
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [joinSlug, setJoinSlug] = useState<string | null>(null);
   const [chapterMembers, setChapterMembers] = useState<Array<{ id: string; full_name: string; profile_photo_url?: string | null }>>([]);
   const [universityId, setUniversityId] = useState<string | null>(null);
 
@@ -66,7 +66,7 @@ export default function PnmPage() {
       const orgRes = await fetch(`/api/org/settings?org_id=${encodeURIComponent(orgId)}`);
       if (orgRes.ok) {
         const { org } = await orgRes.json();
-        setInviteCode(org?.invite_code ? String(org.invite_code) : null);
+        setJoinSlug(org?.join_slug ? String(org.join_slug) : null);
         const settings = (org?.settings ?? {}) as Record<string, unknown>;
         setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
       }
@@ -394,7 +394,7 @@ export default function PnmPage() {
       )}
 
       {tab === "recruitment" && (
-        <RecruitmentLinksPanel orgName={orgName} inviteCode={inviteCode} />
+        <RecruitmentLinksPanel orgName={orgName} joinSlug={joinSlug} />
       )}
 
       {tab === "connections" && orgId && (

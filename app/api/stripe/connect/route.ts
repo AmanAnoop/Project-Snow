@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import {
   createConnectOnboardingLink,
   createExpressConnectAccount,
@@ -94,7 +94,10 @@ export async function POST(request: Request) {
       org.contact_email ?? user.email ?? `org-${orgId}@touseos.local`,
     );
     accountId = account.id;
-    const { error } = await supabase
+    // stripe_account_id is protected from user sessions by a database trigger;
+    // the caller's role was verified by assertOfficer above.
+    const service = await createServiceClient();
+    const { error } = await service
       .from("organizations")
       .update({ stripe_account_id: accountId })
       .eq("id", orgId);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { canManageStripeConnect } from "@/lib/finance-access";
 import { isStripeConnectEnabled } from "@/lib/stripe-connect";
 import { syncOrgStripeConnectSettings } from "@/lib/stripe-connect-sync";
 
@@ -15,6 +16,17 @@ export async function POST(request: Request) {
   const { orgId } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
+  const { data: membership } = await supabase
+    .from("org_members")
+    .select("role")
+    .eq("org_id", orgId)
+    .eq("user_id", user.id)
+    .neq("status", "removed")
+    .maybeSingle();
+  if (!membership || !canManageStripeConnect(String(membership.role))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const { data: org } = await supabase
     .from("organizations")
     .select("stripe_account_id")
@@ -25,7 +37,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No Stripe account linked" }, { status: 400 });
   }
 
-  const status = await syncOrgStripeConnectSettings(supabase, orgId, org.stripe_account_id);
+  const status = // Stripe status in settings is protected from user sessions by a database
+  // trigger; the caller's role was verified above.
+  await syncOrgStripeConnectSettings(await createServiceClient(), orgId, org.stripe_account_id);
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
