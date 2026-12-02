@@ -3,6 +3,7 @@ import {
   updateSupabaseSession,
   withSessionCookies,
 } from "@/lib/supabase/middleware";
+import { isModulePathAllowedForUser } from "@/lib/module-access";
 
 function isPublicPath(pathname: string): boolean {
   return (
@@ -66,6 +67,15 @@ export default async function middleware(request: NextRequest) {
     redirectUrl.searchParams.set("next", pathname);
     const redirect = NextResponse.redirect(redirectUrl);
     return withSessionCookies(redirect, latestCookies);
+  }
+
+  // Modules that are switched off (platform-wide or for this user's
+  // organizations) are refused here, for pages and API routes alike.
+  if (user && !(await isModulePathAllowedForUser(pathname, user.id))) {
+    const blocked = pathname.startsWith("/api/")
+      ? NextResponse.json({ error: "This feature is not enabled for your organization" }, { status: 403 })
+      : NextResponse.redirect(new URL("/home", request.url));
+    return withSessionCookies(blocked, latestCookies);
   }
 
   return supabaseResponse;

@@ -10,7 +10,7 @@ import {
 import { ACTIVE_ORG_COOKIE } from "@/lib/active-org-cookie";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getStoredFeatureFlags, isOrgSuspended } from "@/lib/platform-feature-flags";
+import { getStoredFeatureFlags, isOrgSuspended, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 import type { Organization, Profile } from "@/types";
 import type { ActiveOrgSnapshot } from "@/components/providers/active-org-provider";
 
@@ -95,6 +95,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   } catch {
     /* use defaults in client guards */
   }
+  // Per-organization view: opt-in modules stay hidden unless this org has them.
+  featureFlags = resolveOrgFeatureFlags(featureFlags, [activeOrgRecord?.settings ?? {}]);
 
   const activeOrg: ActiveOrgSnapshot | null = activeMembership
     ? {
