@@ -98,7 +98,7 @@ export default function RosterPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         setInviteCode(data?.org?.invite_code ? String(data.org.invite_code) : null);
-        setJoinSlug(data?.org?.join_slug ? String(data.org.join_slug) : null);
+        setJoinSlug(String(data?.org?.join_slug ?? data?.org?.invite_code ?? "") || null);
       });
   }, [orgId]);
 

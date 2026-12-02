@@ -66,7 +66,7 @@ export default function PnmPage() {
       const orgRes = await fetch(`/api/org/settings?org_id=${encodeURIComponent(orgId)}`);
       if (orgRes.ok) {
         const { org } = await orgRes.json();
-        setJoinSlug(org?.join_slug ? String(org.join_slug) : null);
+        setJoinSlug(String(org?.join_slug ?? org?.invite_code ?? "") || null);
         const settings = (org?.settings ?? {}) as Record<string, unknown>;
         setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
       }

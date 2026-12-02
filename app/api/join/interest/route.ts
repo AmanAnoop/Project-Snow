@@ -24,12 +24,24 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createServiceClient();
-  const { data: org, error: orgErr } = await supabase
+  // The public page is addressed by join_slug, not the member invite code.
+  let { data: org, error: orgErr } = await supabase
     .from("organizations")
     .select("id, name")
-    // The public page is addressed by join_slug, not the member invite code.
     .eq("join_slug", String(inviteCode).trim().toLowerCase())
-    .single();
+    .maybeSingle();
+
+  // 42703 = join_slug column missing: migration 063 not applied yet, so the
+  // page is still addressed by invite code.
+  if (orgErr?.code === "42703") {
+    const legacy = await supabase
+      .from("organizations")
+      .select("id, name")
+      .eq("invite_code", String(inviteCode).trim().toUpperCase())
+      .maybeSingle();
+    org = legacy.data;
+    orgErr = legacy.error;
+  }
 
   if (orgErr || !org) {
     return NextResponse.json({ error: "This link is no longer valid" }, { status: 404 });

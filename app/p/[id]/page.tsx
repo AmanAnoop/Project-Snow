@@ -14,13 +14,29 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
 
   // Display columns only, through a single-event function. The events table
   // itself is readable by chapter members only.
-  const { data: event, error } = await supabase.rpc("get_public_event", { p_event_id: id });
+  let { data: event, error } = await supabase.rpc("get_public_event", { p_event_id: id });
+
+  // Until migration 063 is applied to this database the function does not
+  // exist yet; fall back to the previous direct read so the page keeps working.
+  let legacyGoingCount: number | null = null;
+  if (error && (error.code === "PGRST202" || error.code === "42883")) {
+    const legacy = await supabase
+      .from("events")
+      .select("*, organizations(name, logo_url, primary_color)")
+      .eq("id", id)
+      .eq("is_private", false)
+      .single();
+    event = legacy.data;
+    error = legacy.error;
+    const { data: rsvps } = await supabase.from("event_rsvps").select("status").eq("event_id", id);
+    legacyGoingCount = (rsvps ?? []).filter((r: { status: string }) => r.status === "going").length;
+  }
 
   if (error || !event) notFound();
 
   const evt = event as Record<string, unknown>;
   const org = evt.organizations as Record<string, unknown>;
-  const goingCount = Number(evt.going_count ?? 0);
+  const goingCount = legacyGoingCount ?? Number(evt.going_count ?? 0);
   const isPast = new Date(String(evt.starts_at)) < new Date();
 
   return (
