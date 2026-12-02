@@ -36,7 +36,7 @@ export async function POST(request: Request) {
       ? [String(phone).trim()]
       : [];
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const joinLink = org?.invite_code ? `${appUrl}/join/${org.invite_code}` : appUrl;
+  const joinLink = `${appUrl}/signup`;
   const smsAllowed = Boolean(sendSmsInvite) && isTwilioConfigured() && !isWithinQuietHours(new Date());
 
   const results: Array<{ email: string; ok: boolean; error?: string; smsSent?: boolean }> = [];
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     let smsSent = false;
     if (smsAllowed && targetPhone) {
-      const smsBody = `You're invited to join ${org?.name ?? "the chapter"} on TouseOS. Join here: ${joinLink}`;
+      const smsBody = `You're invited to join ${org?.name ?? "the chapter"} on TouseOS. Sign up at ${joinLink}${org?.invite_code ? ` and enter invite code ${org.invite_code}` : ""}`;
       const smsResult = await sendSms(targetPhone, smsBody, { orgName: org?.name ?? undefined });
       smsSent = smsResult.status !== "failed";
       if (smsSent) smsSentCount += 1;

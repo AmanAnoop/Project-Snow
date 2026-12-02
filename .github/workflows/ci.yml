@@ -15,7 +15,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
 
       - run: npm ci
@@ -24,6 +24,8 @@ jobs:
 
       - run: npm run lint
 
+      - run: npm test
+
       - name: Build
         run: npm run build
         env:
@@ -31,3 +33,19 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
           SUPABASE_SERVICE_ROLE_KEY: placeholder-service-key
           NEXT_PUBLIC_APP_URL: http://localhost:3000
+
+  database:
+    name: Migrations + RLS tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Applies every migration to a fresh local Postgres, then runs the pgTAP
+      # tenant-isolation tests (supabase/tests/database).
+      - run: supabase start -x studio,imgproxy,vector,logflare,edge-runtime,supavisor,realtime,inbucket,postgres-meta
+
+      - run: supabase test db

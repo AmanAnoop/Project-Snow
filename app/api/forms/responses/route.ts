@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
 
 export async function GET(request: Request) {
@@ -143,7 +143,9 @@ export async function POST(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const completed = (member.forms_completed ?? 0) + 1;
-  await supabase
+  // forms_completed is protected from member sessions by a database trigger.
+  const service = await createServiceClient();
+  await service
     .from("member_profiles")
     .update({ forms_completed: completed })
     .eq("id", member.id);

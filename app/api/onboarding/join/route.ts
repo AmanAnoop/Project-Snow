@@ -22,6 +22,13 @@ export async function POST(request: Request) {
   });
 
   if (error) {
+    if (error.message?.includes("membership_removed")) {
+      return NextResponse.json(
+        { error: "You were removed from this organization. Ask an officer to add you back." },
+        { status: 403 },
+      );
+    }
+
     const { data: org } = await service
       .from("organizations")
       .select("id, name, type, invite_code")
@@ -29,12 +36,29 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (!org) return NextResponse.json({ error: "Invalid invite code" }, { status: 404 });
 
-    await service.from("org_members").upsert({
-      org_id: org.id,
-      user_id: user.id,
-      role: "general_member",
-      status: "active",
-    }, { onConflict: "org_id,user_id" });
+    // Never overwrite an existing membership: that would re-activate a removed
+    // member or reset an officer's role.
+    const { data: existingMembership } = await service
+      .from("org_members")
+      .select("status")
+      .eq("org_id", org.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (existingMembership?.status === "removed") {
+      return NextResponse.json(
+        { error: "You were removed from this organization. Ask an officer to add you back." },
+        { status: 403 },
+      );
+    }
+    if (!existingMembership) {
+      const { error: insertErr } = await service.from("org_members").insert({
+        org_id: org.id,
+        user_id: user.id,
+        role: "general_member",
+        status: "active",
+      });
+      if (insertErr) return NextResponse.json({ error: "Could not join organization" }, { status: 500 });
+    }
 
     const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
     const { data: existing } = await service

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 /** Anonymous form submission via share token. */
 export async function POST(request: Request) {
@@ -37,7 +37,9 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await supabase.from("audit_logs").insert({
+  // Anonymous submitter: the audit row has no actor, so the server writes it.
+  const service = await createServiceClient();
+  await service.from("audit_logs").insert({
     org_id: form.org_id,
     actor_id: null,
     action: "public_form_submitted",
