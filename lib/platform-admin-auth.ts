@@ -10,6 +10,10 @@ export async function requirePlatformAdmin(
   if (!user?.email) {
     return { ok: false, status: 401, error: "Unauthorized" };
   }
+  // The allowlist is by email, so the address must be one the user has proven they own.
+  if (!user.email_confirmed_at) {
+    return { ok: false, status: 403, error: "Forbidden" };
+  }
   if (!isPlatformAdminEmail(user.email)) {
     return { ok: false, status: 403, error: "Forbidden" };
   }

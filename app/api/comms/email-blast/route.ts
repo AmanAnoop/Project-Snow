@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
+import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -11,6 +12,9 @@ export async function POST(request: Request) {
   if (!orgId || !subject || !body) {
     return NextResponse.json({ error: "orgId, subject, and body are required" }, { status: 400 });
   }
+
+  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "send_mass_texts");
+  if (denied) return denied;
 
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
   const members = await getAudienceMembers(supabase, orgId, audience ?? "all");

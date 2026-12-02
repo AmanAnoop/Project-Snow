@@ -9,11 +9,12 @@ export function ticketTimeWindow(now = Date.now()): number {
 }
 
 function ticketSecret(): string {
-  return (
-    process.env.TICKET_HMAC_SECRET
-    ?? process.env.CRON_SECRET
-    ?? "touseos-dev-ticket-secret"
-  );
+  const configured = process.env.TICKET_HMAC_SECRET?.trim() || process.env.CRON_SECRET?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("TICKET_HMAC_SECRET is not set; event tickets cannot be signed");
+  }
+  return "touseos-dev-ticket-secret";
 }
 
 function signPayload(payload: string): string {
