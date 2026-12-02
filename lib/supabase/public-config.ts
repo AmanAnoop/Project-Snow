@@ -141,6 +141,11 @@ export function extractProjectRefFromUrl(url: string): string | null {
   return m?.[1] ?? null;
 }
 
+/** Local `supabase start` stack (development and tests only). */
+export function isLocalSupabaseUrl(url: string): boolean {
+  return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(url);
+}
+
 function buildValidation(
   url: string,
   key: string,
@@ -152,7 +157,7 @@ function buildValidation(
 
   if (!url) {
     issues.push(`${label.url} is not set.`);
-  } else if (!projectRef) {
+  } else if (!projectRef && !isLocalSupabaseUrl(url)) {
     issues.push(
       `${label.url} should be https://YOUR-PROJECT-REF.supabase.co (Supabase → Settings → API).`,
     );

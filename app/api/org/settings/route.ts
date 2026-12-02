@@ -95,7 +95,14 @@ export async function PATCH(request: Request) {
 
   if (settingsPatch && typeof settingsPatch === "object") {
     const prevSettings = (existing.settings ?? {}) as Record<string, unknown>;
-    updates.settings = { ...prevSettings, ...settingsPatch };
+    // Platform-owned keys (module switches, suspension, Stripe status) are
+    // never taken from an organization admin's request.
+    const safePatch = Object.fromEntries(
+      Object.entries(settingsPatch as Record<string, unknown>).filter(
+        ([key]) => !key.startsWith("platform_") && key !== "stripe_connect",
+      ),
+    );
+    updates.settings = { ...prevSettings, ...safePatch };
   }
 
   const prevSettings = (existing.settings ?? {}) as Record<string, unknown>;

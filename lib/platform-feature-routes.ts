@@ -7,6 +7,8 @@ export const FEATURE_FLAG_ROUTE_PREFIXES: Record<keyof typeof DEFAULT_FEATURE_FL
   ai_assistant: ["/ai-assistant", "/api/ai"],
   stripe_payments: ["/payments", "/finance", "/api/stripe/checkout", "/api/stripe/connect"],
   social_content_pack: ["/api/social/content-pack"],
+  university_admin: ["/university-admin", "/api/university-admin"],
+  vendors: ["/vendors", "/api/vendors"],
 };
 
 function matchesRoutePrefix(pathname: string, prefix: string): boolean {
