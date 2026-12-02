@@ -4,6 +4,10 @@ import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
+import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
+
+const MAX_BROADCAST_RECIPIENTS = 500;
+const MAX_BROADCAST_LENGTH = 1000;
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -13,6 +17,12 @@ export async function POST(request: Request) {
   const { orgId, body, audience = "active", channel = "sms" } = await request.json();
   if (!orgId || !body?.trim()) {
     return NextResponse.json({ error: "orgId and body required" }, { status: 400 });
+  }
+
+  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "send_mass_texts");
+  if (denied) return denied;
+  if (String(body).length > MAX_BROADCAST_LENGTH) {
+    return NextResponse.json({ error: `Message is too long (max ${MAX_BROADCAST_LENGTH} characters)` }, { status: 400 });
   }
 
   if (channel === "sms") {
@@ -37,6 +47,10 @@ export async function POST(request: Request) {
     const recipients = (members ?? [])
       .filter((m: { phone: string | null }) => m.phone)
       .map((m: { phone: string; full_name: string }) => ({ phone: m.phone, name: m.full_name }));
+
+    if (recipients.length > MAX_BROADCAST_RECIPIENTS) {
+      return NextResponse.json({ error: `Too many recipients (max ${MAX_BROADCAST_RECIPIENTS} per broadcast)` }, { status: 400 });
+    }
 
     if (recipients.length === 0) {
       return NextResponse.json({ error: "No members with phone numbers on file" }, { status: 400 });

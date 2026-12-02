@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { notifyTaskAssigneesViaSms } from "@/lib/task-sms";
+import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
 
 /** POST — send task assignment reminder SMS to assignees (Twilio). */
 export async function POST(request: Request) {
@@ -12,6 +13,9 @@ export async function POST(request: Request) {
   if (!orgId || !taskId) {
     return NextResponse.json({ error: "orgId and taskId required" }, { status: 400 });
   }
+
+  const denied = forbidUnless(await getMemberRole(supabase, user.id, orgId), "send_mass_texts");
+  if (denied) return denied;
 
   const { data: task, error } = await supabase
     .from("tasks")

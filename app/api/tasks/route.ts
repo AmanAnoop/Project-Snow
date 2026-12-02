@@ -4,6 +4,14 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
 import { resolveAssignees, syncTaskAssignees } from "@/lib/task-assignee";
 import { notifyTaskAssigneesViaSms } from "@/lib/task-sms";
+import { can } from "@/lib/permissions";
+import { getMemberRole } from "@/lib/api-org-role";
+
+/** Texting assignees costs money and reaches phones, so it needs the mass-text permission. */
+async function maySendTaskSms(supabase: Parameters<typeof getMemberRole>[0], userId: string, orgId: string) {
+  const role = await getMemberRole(supabase, userId, orgId);
+  return Boolean(role && can(role, "send_mass_texts"));
+}
 import { insertTaskRow, updateTaskRow } from "@/lib/tasks-db";
 
 async function awardTaskPointReward(
@@ -193,7 +201,7 @@ export async function POST(request: Request) {
   }
 
   let sms: Awaited<ReturnType<typeof notifyTaskAssigneesViaSms>> | undefined;
-  if (notifyViaSms && (resolved.length > 0 || memberIds.length > 0)) {
+  if (notifyViaSms && (resolved.length > 0 || memberIds.length > 0) && (await maySendTaskSms(supabase, user.id, orgId))) {
     sms = await notifyTaskAssigneesViaSms(supabase, {
       orgId,
       taskId: data.id,
@@ -331,7 +339,7 @@ export async function PATCH(request: Request) {
   }
 
   let sms: Awaited<ReturnType<typeof notifyTaskAssigneesViaSms>> | undefined;
-  if (notifyViaSms) {
+  if (notifyViaSms && orgId && (await maySendTaskSms(supabase, user.id, orgId))) {
     sms = await notifyTaskAssigneesViaSms(supabase, {
       orgId,
       taskId: id,

@@ -65,6 +65,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // The role check was for orgId; the event must belong to that organization.
+  const { data: ownedEvent } = await supabase
+    .from("events")
+    .select("id")
+    .eq("id", eventId)
+    .eq("org_id", orgId)
+    .maybeSingle();
+  if (!ownedEvent) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+
   const opts = Array.isArray(options)
     ? options.map((o: string) => String(o).trim()).filter(Boolean)
     : [];

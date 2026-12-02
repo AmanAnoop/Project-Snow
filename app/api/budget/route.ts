@@ -187,6 +187,22 @@ export async function PATCH(request: Request) {
   if (!write.ok) return write.response;
   const { db } = write;
 
+  // The role check above was for resolvedOrgId. Every id in the body must
+  // belong to that same organization before the service client touches it.
+  if (budgetId) {
+    const { data: owned } = await db.from("budgets").select("id").eq("id", budgetId).eq("org_id", resolvedOrgId).maybeSingle();
+    if (!owned) return NextResponse.json({ error: "Budget not found" }, { status: 404 });
+  }
+  if (lineId) {
+    const { data: ownedLine } = await db
+      .from("budget_lines")
+      .select("id, budgets!inner(org_id)")
+      .eq("id", lineId)
+      .eq("budgets.org_id", resolvedOrgId)
+      .maybeSingle();
+    if (!ownedLine) return NextResponse.json({ error: "Budget line not found" }, { status: 404 });
+  }
+
   if (action === "archive" && budgetId) {
     const { error } = await db
       .from("budgets")
@@ -251,15 +267,27 @@ export async function PATCH(request: Request) {
     const lineUpdates: Record<string, unknown> = {};
     if (actual !== undefined) lineUpdates.actual = actual;
     if (budgeted !== undefined) lineUpdates.budgeted = budgeted;
-    Object.assign(lineUpdates, updates);
+    if (category !== undefined) lineUpdates.category = category;
+    if (type !== undefined) lineUpdates.type = type;
+    if (description !== undefined) lineUpdates.description = description;
+    if (updates.notes !== undefined) lineUpdates.notes = updates.notes;
+    if (Object.keys(lineUpdates).length === 0) {
+      return NextResponse.json({ error: "No changes supplied" }, { status: 400 });
+    }
     const { data, error } = await db.from("budget_lines").update(lineUpdates).eq("id", lineId).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data);
   }
 
   if (budgetId) {
-    const budgetUpdates: Record<string, unknown> = { ...updates };
+    const budgetUpdates: Record<string, unknown> = {};
+    for (const key of ["period", "fiscal_year", "semester", "event_id", "total_budget", "notes"] as const) {
+      if (updates[key] !== undefined) budgetUpdates[key] = updates[key];
+    }
     if (label !== undefined) budgetUpdates.label = label;
+    if (Object.keys(budgetUpdates).length === 0) {
+      return NextResponse.json({ error: "No changes supplied" }, { status: 400 });
+    }
     const { data, error } = await db.from("budgets").update(budgetUpdates).eq("id", budgetId).eq("org_id", resolvedOrgId).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data);

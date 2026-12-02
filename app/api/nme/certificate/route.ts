@@ -32,6 +32,9 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Complete all required modules first" }, { status: 400 });
   }
 
+  const esc = (v: unknown) =>
+    String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>NME Certificate</title>
 <style>
@@ -42,9 +45,9 @@ export async function GET(request: Request) {
   .date { margin-top: 32px; color: #666; }
 </style></head><body>
   <h1>Certificate of Completion</h1>
-  <p class="org">${org?.name ?? "Organization"}</p>
+  <p class="org">${esc(org?.name ?? "Organization")}</p>
   <p>New Member Education Program</p>
-  <p class="name">${member.full_name}</p>
+  <p class="name">${esc(member.full_name)}</p>
   <p>has successfully completed all required education modules.</p>
   <p class="date">Issued ${new Date().toLocaleDateString()}</p>
 </body></html>`;
@@ -52,6 +55,7 @@ export async function GET(request: Request) {
   return new NextResponse(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
       "Content-Disposition": `inline; filename="nme-certificate-${member.id}.html"`,
     },
   });
