@@ -3,19 +3,19 @@
 import Link from "next/link";
 
 import { useState, useEffect, useCallback } from "react";
-import { Download, DollarSign, Plus, Send } from "lucide-react";
+import { DollarSign, Plus, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import {
-  Button, Card, CardHeader, EmptyState,
+  ActionMenu, Button, EmptyState,
   Input, Modal, PageHeader, Select,
 } from "@/components/ui";
-import { downloadCsv } from "@/lib/utils";
+import { downloadCsv, formatCurrency } from "@/lib/utils";
 import { PaymentStats } from "@/components/payments/payment-stats";
 import { PaymentList, type PaymentWithMember } from "@/components/payments/payment-list";
 import type { MemberProfile } from "@/types";
 import { PaymentDetailModal } from "@/components/payments/payment-detail-modal";
 import { MemberDuesTable, buildMemberDuesRows } from "@/components/payments/member-dues-table";
-import { DuesSummarySidebar } from "@/components/payments/dues-summary-sidebar";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
 import { StripeDestinationBanner } from "@/components/payments/stripe-destination-banner";
 import { StripeReconciliationPanel } from "@/components/payments/stripe-reconciliation-panel";
@@ -24,6 +24,7 @@ import { can } from "@/lib/permissions";
 import { useOrg } from "@/hooks/use-org";
 
 export default function PaymentsPage() {
+  const router = useRouter();
   const { orgId, userId, role: myRole } = useOrg();
   const [payments, setPayments] = useState<PaymentWithMember[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
@@ -168,58 +169,82 @@ export default function PaymentsPage() {
     <div className="ds-page-stack">
       <PageHeader
         title="Dues & Payments"
-        description="Track collections, create charges, and send reminders"
+        description={canViewAll ? "Who owes what, and what has come in." : "Your charges and payment history."}
         action={
           <div className="payments-action-bar">
             {canManage && (
-              <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
+              <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
                 New charge
               </Button>
             )}
             {canManage && (
-              <Button variant="secondary" size="sm" className="officer-touch" onClick={() => setManualOpen(true)}>
-                Log cash/check
-              </Button>
-            )}
-            {canManage && (
-              <Button variant="secondary" size="sm" className="officer-touch" icon={<Send size={14} />} onClick={() => setReminderOpen(true)}>
+              <Button variant="secondary" size="sm" icon={<Send size={14} />} onClick={() => setReminderOpen(true)}>
                 Send reminders
               </Button>
             )}
-            <Link href="/payments/plan"><Button variant="secondary" size="sm">Payment plans</Button></Link>
-            <Link href="/reimbursements"><Button variant="secondary" size="sm">Reimbursements</Button></Link>
-            <Link href="/payments/hardship"><Button variant="secondary" size="sm">Hardship request</Button></Link>
-            <Button variant="ghost" size="sm" icon={<Download size={14} />} onClick={exportPayments}>
-              Export
-            </Button>
-            {(can(myRole, "manage_budget") || can(myRole, "view_payments")) && (
-              <Link href="/finance"><Button variant="secondary" size="sm">Budget</Button></Link>
-            )}
+            <ActionMenu
+              label="More"
+              variant="secondary"
+              items={[
+                ...(canManage ? [{ label: "Log cash or check", onClick: () => setManualOpen(true) }] : []),
+                { label: "Payment plans", onClick: () => router.push("/payments/plan") },
+                { label: "Request hardship help", onClick: () => router.push("/payments/hardship") },
+                { label: "Reimbursements", onClick: () => router.push("/reimbursements") },
+                ...(can(myRole, "manage_budget") || can(myRole, "view_payments")
+                  ? [{ label: "Budget", onClick: () => router.push("/finance") }]
+                  : []),
+                { label: "Export (CSV)", onClick: exportPayments },
+              ]}
+            />
           </div>
         }
       />
 
-      {orgId && (
-        <StripeDestinationBanner orgId={orgId} canManage={canManage} />
-      )}
-      {orgId && canManage && (
-        <StripeReconciliationPanel orgId={orgId} />
+      {!canViewAll && (
+        <p className="m-0 text-[13px] text-muted">
+          You are viewing your own payments. Your treasurer sees chapter-wide collections.
+        </p>
       )}
 
-      {!canViewAll && (
-        <Card>
-          <p className="text-sm text-muted-foreground">
-            You are viewing your own payment history. Contact your treasurer for chapter-wide collections.
-          </p>
-        </Card>
+      {canViewAll && (
+        <dl className="m-0 grid grid-cols-3 overflow-hidden rounded-[10px] border border-border bg-card">
+          {[
+            { label: "Outstanding", value: formatCurrency(Math.max(0, totalExpected - totalCollected)), tone: undefined },
+            {
+              label: "Collected",
+              value: formatCurrency(totalCollected),
+              sub: totalExpected > 0 ? `${Math.round((totalCollected / totalExpected) * 100)}% of ${formatCurrency(totalExpected)}` : undefined,
+            },
+            { label: "Overdue", value: String(overdue.length), sub: overdue.length === 1 ? "charge" : "charges", tone: overdue.length > 0 ? "var(--color-error)" : undefined },
+          ].map((stat, index) => (
+            <div key={stat.label} className={`min-w-0 px-3 py-3 sm:px-5 sm:py-4 ${index > 0 ? "border-l border-border" : ""}`}>
+              <dt className="text-[12px] font-medium text-muted">{stat.label}</dt>
+              <dd className="m-0 mt-1 truncate text-[20px] font-semibold leading-7 sm:text-[24px]" style={{ color: stat.tone }}>
+                {stat.value}
+              </dd>
+              {stat.sub && <dd className="m-0 truncate text-[12px] text-muted">{stat.sub}</dd>}
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {orgId && (
+        <StripeDestinationBanner orgId={orgId} canManage={canManage} />
       )}
 
       {canManage && <HardshipReviewPanel orgId={orgId} />}
 
       {canViewAll ? (
-        <div className="ds-payments-layout">
-          <Card>
-            <CardHeader title="Member dues" description={`${planCount} active payment plan${planCount !== 1 ? "s" : ""}`} />
+        <>
+          <section aria-labelledby="member-dues-title">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id="member-dues-title" className="m-0 text-[15px] font-semibold text-foreground">Member dues</h2>
+              {planCount > 0 && (
+                <Link href="/payments/plan" className="text-[13px] text-muted">
+                  {planCount} active payment plan{planCount !== 1 ? "s" : ""}
+                </Link>
+              )}
+            </div>
             {loading ? (
               <PaymentList payments={[]} loading />
             ) : (
@@ -231,9 +256,9 @@ export default function PaymentsPage() {
                 }}
               />
             )}
-          </Card>
-          <DuesSummarySidebar payments={visiblePayments} />
-        </div>
+          </section>
+          {orgId && canManage && <StripeReconciliationPanel orgId={orgId} />}
+        </>
       ) : (
         <>
           <PaymentStats
@@ -272,7 +297,7 @@ export default function PaymentsPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Create charge"
-        description="Assign a payment to all or specific members."
+        description="Adds this charge for every active member."
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
@@ -281,44 +306,38 @@ export default function PaymentsPage() {
         }
       >
         <div className="space-y-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Title</label>
-            <input
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="e.g. Spring semester dues"
-              value={charge.title}
-              onChange={(e) => setCharge({ ...charge, title: e.target.value })}
+          <Input
+            label="Title"
+            placeholder="e.g. Spring semester dues"
+            value={charge.title}
+            onChange={(e) => setCharge({ ...charge, title: e.target.value })}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Amount ($)"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              placeholder="150.00"
+              value={charge.amount}
+              onChange={(e) => setCharge({ ...charge, amount: e.target.value })}
+            />
+            <Input
+              label="Due date"
+              type="date"
+              value={charge.dueDate}
+              onChange={(e) => setCharge({ ...charge, dueDate: e.target.value })}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Amount ($)</label>
-              <input
-                type="number"
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                placeholder="150.00"
-                value={charge.amount}
-                onChange={(e) => setCharge({ ...charge, amount: e.target.value })}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Due date</label>
-              <input
-                type="date"
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                value={charge.dueDate}
-                onChange={(e) => setCharge({ ...charge, dueDate: e.target.value })}
-              />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-[40px] items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={charge.recurring}
               onChange={(e) => setCharge({ ...charge, recurring: e.target.checked })}
               className="rounded border-border"
             />
-            Recurring charge (auto-generate on schedule via cron)
+            Repeat this charge automatically
           </label>
           {charge.recurring && (
             <Select
@@ -333,7 +352,7 @@ export default function PaymentsPage() {
             />
           )}
           <Input
-              label="Late fee ($) — applied if overdue"
+              label="Late fee ($), added once the charge is overdue"
               type="number"
               placeholder="0"
               value={charge.lateFee}

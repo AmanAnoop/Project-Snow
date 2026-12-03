@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import type { MemberProfile } from "@/types";
@@ -113,65 +114,90 @@ export function MemberDuesTable({ rows, onSelectMember }: MemberDuesTableProps) 
     );
   }
 
+  const hasPlans = rows.some((row) => row.paymentPlan);
+  const money = { fontVariantNumeric: "tabular-nums" as const };
+
   return (
-    <div className="ds-table-wrap">
-      <table className="ds-table">
-        <thead>
-          <tr>
-            <th>Member name</th>
-            <th className="ds-td-num">Amount due</th>
-            <th className="ds-td-num">Amount paid</th>
-            <th className="ds-td-num">Balance</th>
-            <th>Status</th>
-            <th>Payment plan</th>
-            <th>Last activity</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.member.id}>
-              <td>
-                <Link href={`/roster/${row.member.id}`} style={{ fontWeight: 500, color: "inherit", textDecoration: "none" }}>
-                  {row.member.full_name}
-                </Link>
-              </td>
-              <td className="ds-td-num" style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{formatCurrency(row.amountDue)}</td>
-              <td className="ds-td-num" style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{formatCurrency(row.amountPaid)}</td>
-              <td className="ds-td-num" style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{formatCurrency(row.balance)}</td>
-              <td>
-                <Badge label={row.status} color={statusColor(row.status)} />
-              </td>
-              <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
-                {row.paymentPlan ? (
-                  <span>
-                    {row.paymentPlan.installments} installments
-                    {row.paymentPlan.nextDueDate
-                      ? ` · next ${new Date(row.paymentPlan.nextDueDate).toLocaleDateString()}`
-                      : ""}
-                  </span>
+    <>
+      {/* Phones: one row per member, what they owe on the right. */}
+      <ul className="ds-table-mobile ds-row-list">
+        {rows.map((row) => (
+          <li key={row.member.id}>
+            <button type="button" className="ds-row-list-item" onClick={() => onSelectMember?.(row.member.id)}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium leading-[22px] text-foreground">{row.member.full_name}</span>
+                <span className="block truncate text-[13px] leading-[18px] text-muted">
+                  {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)} paid
+                </span>
+              </span>
+              <span className="flex-shrink-0 text-right">
+                {row.balance > 0 ? (
+                  <>
+                    <span className={`block text-[15px] font-medium ${row.status === "overdue" ? "text-error" : "text-foreground"}`} style={money}>
+                      {formatCurrency(row.balance)}
+                    </span>
+                    <span className="block text-[12px] text-muted">{row.status === "overdue" ? "overdue" : "due"}</span>
+                  </>
                 ) : (
-                  "—"
+                  <Badge label="paid" color="green" />
                 )}
-              </td>
-              <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
-                {row.lastActivity
-                  ? new Date(row.lastActivity).toLocaleDateString()
-                  : "—"}
-              </td>
-              <td>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onSelectMember?.(row.member.id)}
-                >
-                  View
-                </Button>
-              </td>
+              </span>
+              <ChevronRight size={16} aria-hidden className="flex-shrink-0 text-tertiary" />
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="ds-table-desktop ds-table-wrap">
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th className="ds-td-num">Balance</th>
+              <th className="ds-td-num">Paid</th>
+              <th>Status</th>
+              {hasPlans && <th>Payment plan</th>}
+              <th>Last activity</th>
+              <th><span className="sr-only">Open</span></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.member.id}>
+                <td>
+                  <Link href={`/roster/${row.member.id}`} style={{ fontWeight: 500, color: "inherit", textDecoration: "none" }}>
+                    {row.member.full_name}
+                  </Link>
+                </td>
+                <td className="ds-td-num" style={{ ...money, fontWeight: row.balance > 0 ? 600 : 400, color: row.status === "overdue" ? "var(--color-error)" : undefined }}>
+                  {formatCurrency(row.balance)}
+                </td>
+                <td className="ds-td-num" style={{ ...money, color: "var(--color-text-secondary)" }}>
+                  {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)}
+                </td>
+                <td>
+                  <Badge label={row.status} color={statusColor(row.status)} />
+                </td>
+                {hasPlans && (
+                  <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
+                    {row.paymentPlan
+                      ? `${row.paymentPlan.installments} installments${row.paymentPlan.nextDueDate ? ` · next ${new Date(row.paymentPlan.nextDueDate).toLocaleDateString()}` : ""}`
+                      : "—"}
+                  </td>
+                )}
+                <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
+                  {row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : "—"}
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <Button size="sm" variant="ghost" onClick={() => onSelectMember?.(row.member.id)} aria-label={`Open ${row.member.full_name}'s payments`}>
+                    View
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

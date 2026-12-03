@@ -39,13 +39,11 @@ export function StripeReconciliationPanel({ orgId }: { orgId: string }) {
     load();
   }, [load]);
 
-  if (loading && !data) {
-    return (
-      <Card>
-        <CardHeader title="Stripe reconciliation" description="Comparing TouseOS records with Stripe payment intents…" />
-      </Card>
-    );
-  }
+  if (loading && !data) return null;
+
+  // Nothing to reconcile until Stripe is connected; the banner above the
+  // table already says so.
+  if (error && /not configured/i.test(error)) return null;
 
   if (error) {
     return (
