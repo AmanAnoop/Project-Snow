@@ -1,4 +1,5 @@
 import * as React from "react";
+import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -348,15 +349,17 @@ export function ActionMenu({
   label,
   items,
   className,
+  variant = "primary",
 }: {
   label: string;
   items: ActionMenuItem[];
   className?: string;
+  variant?: "primary" | "secondary";
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" className={className} icon={<span style={{ fontSize: 10, marginLeft: 2 }} aria-hidden>▾</span>}>
+        <Button size="sm" variant={variant} className={className} icon={<MoreHorizontal size={14} aria-hidden />}>
           {label}
         </Button>
       </DropdownMenuTrigger>
@@ -443,6 +446,11 @@ interface TableProps<T extends Record<string, unknown>> {
   loading?: boolean;
   /** Row key for React lists */
   rowKey?: (row: T, index: number) => string;
+  /**
+   * Phone layout as one compact row per record instead of a card per record.
+   * Return the row's content; the Table supplies the click target and divider.
+   */
+  mobileRow?: (row: T) => React.ReactNode;
 }
 
 function TableMobileCards<T extends Record<string, unknown>>({
@@ -452,6 +460,7 @@ function TableMobileCards<T extends Record<string, unknown>>({
   emptyMessage,
   loading,
   rowKey,
+  mobileRow,
 }: TableProps<T>) {
   const primaryCol = columns.find((c) => c.mobilePrimary) ?? columns[0];
   const detailCols = columns.filter((c) => c.key !== primaryCol.key && !c.hideOnMobile);
@@ -477,6 +486,27 @@ function TableMobileCards<T extends Record<string, unknown>>({
           {emptyMessage}
         </p>
       </div>
+    );
+  }
+
+  if (mobileRow) {
+    return (
+      <ul className="ds-table-mobile ds-row-list">
+        {data.map((row, i) => {
+          const key = rowKey?.(row, i) ?? String((row as { id?: string }).id ?? i);
+          return (
+            <li key={key}>
+              {onRowClick ? (
+                <button type="button" className="ds-row-list-item" onClick={() => onRowClick(row)}>
+                  {mobileRow(row)}
+                </button>
+              ) : (
+                <div className="ds-row-list-item">{mobileRow(row)}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     );
   }
 
@@ -524,6 +554,7 @@ export function Table<T extends Record<string, unknown>>({
   emptyMessage = "No records found.",
   loading,
   rowKey,
+  mobileRow,
 }: TableProps<T>) {
   const desktopBody = loading ? (
     Array.from({ length: 4 }).map((_, i) => (
@@ -549,6 +580,10 @@ export function Table<T extends Record<string, unknown>>({
           key={key}
           style={{ cursor: onRowClick ? "pointer" : undefined }}
           onClick={() => onRowClick?.(row)}
+          tabIndex={onRowClick ? 0 : undefined}
+          onKeyDown={(e) => {
+            if (onRowClick && e.key === "Enter") onRowClick(row);
+          }}
         >
           {columns.map((col) => (
             <td key={col.key} className={col.numeric ? "ds-td-num" : undefined}>
@@ -569,6 +604,7 @@ export function Table<T extends Record<string, unknown>>({
         emptyMessage={emptyMessage}
         loading={loading}
         rowKey={rowKey}
+        mobileRow={mobileRow}
       />
       <div className="ds-table-desktop ds-table-wrap">
         <table className="ds-table">

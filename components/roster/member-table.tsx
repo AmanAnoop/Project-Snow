@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Badge, MemberIdentity, Table } from "@/components/ui";
+import { ChevronRight } from "lucide-react";
+import { Avatar, Badge, MemberIdentity, Table } from "@/components/ui";
 import { cn, formatCurrency, getStatusColor } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/permissions";
 import type { MemberProfile } from "@/types";
@@ -108,9 +109,11 @@ export function MemberTable({
     ),
   } as const;
 
+  // Skip columns that would be empty or repeat another one.
+  const hasClassYear = members.some((m) => m.class_year ?? m.graduation_year);
   const allColumns = [
-    ...columns,
-    ...(showPayment ? [paymentColumn] : []),
+    ...columns.filter((c) => c.key !== "class" || hasClassYear || loading),
+    ...(showPayment && !showDuesDetail ? [paymentColumn] : []),
     ...(showDuesDetail ? [duesDetailColumn] : []),
     ...(showInviteMeta ? [] : [attendanceColumn]),
   ];
@@ -124,6 +127,36 @@ export function MemberTable({
         rowKey={(m) => m.id}
         onRowClick={showInviteMeta ? undefined : (m) => router.push(`/roster/${m.id}`)}
         emptyMessage="No members match your filters"
+        mobileRow={(m) => {
+          const d = m.dues_summary;
+          const owes = showDuesDetail && d && d.balance > 0;
+          const roleLabel = (ROLE_LABELS as Record<string, string>)[m.role] ?? m.role;
+          const year = m.class_year ?? m.graduation_year;
+          return (
+            <>
+              <Avatar name={m.full_name} src={m.profile_photo_url} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium leading-[22px] text-foreground">{m.full_name}</span>
+                <span className="block truncate text-[13px] leading-[18px] text-muted">
+                  {showInviteMeta ? m.email : [roleLabel, year].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              {showInviteMeta ? (
+                <Badge label="invited" color="yellow" />
+              ) : owes ? (
+                <span className="flex-shrink-0 text-right">
+                  <span className={cn("block text-[15px] font-medium", d.overdue ? "text-error" : "text-foreground")}>
+                    {formatCurrency(d.balance)}
+                  </span>
+                  <span className="block text-[12px] text-muted">{d.overdue ? "overdue" : "due"}</span>
+                </span>
+              ) : m.membership_status !== "active" ? (
+                <Badge label={m.membership_status.replace("_", " ")} color={getStatusColor(m.membership_status) as "green"} />
+              ) : null}
+              {!showInviteMeta && <ChevronRight size={16} aria-hidden className="flex-shrink-0 text-tertiary" />}
+            </>
+          );
+        }}
       />
     </div>
   );

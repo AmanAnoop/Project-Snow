@@ -1834,3 +1834,33 @@
 .ds-sidebar-more-toggle:focus-visible { outline: 2px solid var(--color-sidebar-text); outline-offset: -2px; }
 /* Section labels were 11px at 40% opacity: unreadable. */
 .ds-sidebar-section-label { opacity: 0.7; padding-top: 16px; }
+
+/* Compact one-line-per-record list used by tables on phones. */
+.ds-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-raised);
+  overflow: hidden;
+}
+.ds-row-list > li + li { border-top: 1px solid var(--color-border); }
+.ds-row-list-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.ds-row-list-item { cursor: pointer; }
+button.ds-row-list-item:active { background: var(--color-bg-subtle); }
+button.ds-row-list-item:focus-visible { outline-offset: -2px; }
+.ds-table tbody tr:focus-visible { outline: 2px solid var(--color-org-primary); outline-offset: -2px; }
