@@ -3,11 +3,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Papa from "papaparse";
 import {
-  Download, Mail, Upload, UserPlus,
+  Mail, UserPlus,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Button, EmptyState, Input, Modal,
+  ActionMenu, Button, EmptyState, Input, Modal,
   PageHeader, SearchInput, Select,
 } from "@/components/ui";
 import { downloadCsv } from "@/lib/utils";
@@ -217,17 +217,19 @@ export default function RosterPage() {
         breadcrumb={isSportsOrg(orgType) ? "Team" : "Organization"}
         action={
           <div className="flex gap-2 flex-wrap">
-            <Button variant="secondary" size="sm" icon={<Upload size={14} />} onClick={() => importRef.current?.click()} loading={importing}>Import CSV</Button>
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
-            <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={exportRoster}>
-              Export
+            <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
+              Invite members
             </Button>
-            <Button size="sm" variant="secondary" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
-              Mass invite
-            </Button>
-            <Button size="sm" variant="secondary" icon={<Mail size={14} />} onClick={() => setInviteOpen(true)}>
-              Invite member
-            </Button>
+            <ActionMenu
+              label="More"
+              variant="secondary"
+              items={[
+                { label: "Invite one person", onClick: () => setInviteOpen(true) },
+                { label: importing ? "Importing…" : "Import from CSV", onClick: () => importRef.current?.click(), disabled: importing },
+                { label: "Export roster (CSV)", onClick: exportRoster },
+              ]}
+            />
           </div>
         }
       />
@@ -258,7 +260,7 @@ export default function RosterPage() {
           value={query}
           onChange={setQuery}
           placeholder="Search name, email, major..."
-          className="flex-1 min-w-[200px]"
+          className="basis-full sm:basis-0 flex-1 sm:min-w-[200px]"
         />
         <select
           value={statusFilter}
@@ -354,7 +356,7 @@ export default function RosterPage() {
       <Modal
         open={massInviteOpen}
         onClose={() => setMassInviteOpen(false)}
-        title="Mass invite"
+        title="Invite members"
         description="Share your chapter link or paste multiple emails at once."
         size="md"
         footer={

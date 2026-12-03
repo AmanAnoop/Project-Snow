@@ -146,11 +146,15 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       .then((r) => r.json())
       .then((d) => setPlatformAdmin(Boolean(d.ok)))
       .catch(() => setPlatformAdmin(false));
-    fetch("/api/university-admin/check")
-      .then((r) => r.json())
-      .then((d) => setUniversityAdmin(Boolean(d.ok)))
-      .catch(() => setUniversityAdmin(false));
-  }, []);
+    // The university module is off by default; asking while it is off only
+    // produces a 403 and a console error on every page.
+    if (featureFlags?.university_admin === true) {
+      fetch("/api/university-admin/check")
+        .then((r) => r.json())
+        .then((d) => setUniversityAdmin(Boolean(d.ok)))
+        .catch(() => setUniversityAdmin(false));
+    }
+  }, [featureFlags?.university_admin]);
 
   useEffect(() => {
     loadSidebarPrefs();
