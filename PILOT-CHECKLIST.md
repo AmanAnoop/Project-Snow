@@ -83,10 +83,12 @@ Supabase project: `giwnjysprfizhspzfakz` (the one the live site points at).
 
 ## 2. Database and secrets (from earlier work, still open)
 
-- [ ] Apply migrations `063` to `072` to the production database, in order.
+- [ ] Apply migrations `064` to `073` to the production database, in order.
+      (`063` is already applied: the live invite screen shows its link format.)
       - `070` scheduled messages cannot be sent twice
       - `071` GreekMatch locked in the database; organization creation fixed
       - `072` daily text limit per organization
+      - `073` daily AI request limit per person
 - [ ] Vercel: set `CRON_SECRET` (scheduled jobs return 401 without it).
 - [ ] Vercel: set `PLATFORM_SECRETS_KEY`, then re-save the keys in the
       platform admin panel.
@@ -97,6 +99,8 @@ Supabase project: `giwnjysprfizhspzfakz` (the one the live site points at).
       to the webhook endpoint.
 - [ ] Vercel (optional): `SMS_DAILY_LIMIT_PER_ORG` to change the daily text
       allowance per organization (default 1000).
+- [ ] Vercel (optional): `AI_DAILY_LIMIT_PER_USER` to change how many AI
+      requests one person may make per day (default 50).
 - [ ] Vercel (only if university admins are used): `UNIVERSITY_ADMIN_CAMPUSES`
       must list the campuses; an empty list now shows no organizations.
 - [ ] GitHub repository visibility. While Vercel is on the free plan the
