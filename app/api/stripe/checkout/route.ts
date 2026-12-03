@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { createPaymentLink, stripe } from "@/lib/stripe";
 import { computeCheckoutAmount, type PaymentCheckoutRow } from "@/lib/payment-checkout";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
@@ -53,7 +53,8 @@ export async function POST(request: Request) {
   });
 
   // Save session ID to payment record
-  await supabase
+  const service = await createServiceClient();
+  await service
     .from("payments")
     .update({ stripe_checkout_session_id: session.id })
     .eq("id", paymentId);

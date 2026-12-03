@@ -328,7 +328,9 @@ export async function PATCH(request: Request) {
     updates.point_reward_recipient ?? existing.point_reward_recipient ?? "completer",
   );
   if (status === "done" && existing.status !== "done" && reward > 0) {
-    await awardTaskPointReward(supabase, {
+    // Point entries are officer-write; the reward for finishing a task is
+    // recorded by the server.
+    await awardTaskPointReward(await createServiceClient(), {
       orgId,
       taskId: id,
       taskTitle: String(existing.title),
