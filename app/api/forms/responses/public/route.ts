@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { limitPublicRequest } from "@/lib/rate-limit";
 
 /** Anonymous form submission via share token. */
 export async function POST(request: Request) {
-  const supabase = await createClient();
+  const limited = limitPublicRequest(request, "form-submit", { limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
+  const supabase = await createServiceClient();
   const { token, submitterName, submitterEmail, responses, signature } = await request.json();
 
   if (!token || !responses || !submitterName?.trim()) {

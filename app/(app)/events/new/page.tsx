@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { localInputToIso } from "@/lib/datetime-local";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Calendar, ChevronLeft, DollarSign, Image as ImageIcon, Users } from "lucide-react";
 import toast from "react-hot-toast";
@@ -151,8 +152,8 @@ export default function NewEventPage() {
         description: form.description || null,
         location: form.locationValues.venueName || null,
         address: form.locationValues.address || null,
-        startsAt: form.startsAt,
-        endsAt: form.endsAt || null,
+        startsAt: localInputToIso(form.startsAt),
+        endsAt: localInputToIso(form.endsAt),
         rsvpEnabled: form.rsvpEnabled,
         rsvpLimit: form.rsvpLimit ? parseInt(form.rsvpLimit) : null,
         waitlistEnabled: form.waitlistEnabled,

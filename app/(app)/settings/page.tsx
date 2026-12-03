@@ -165,7 +165,8 @@ export default function SettingsPage() {
       body: JSON.stringify({ orgId, memberId, ...patch }),
     });
     if (!res.ok) {
-      toast.error("Update failed");
+      const err = await res.json().catch(() => null);
+      toast.error(err?.error ?? "Update failed");
       return false;
     }
     const updated = await res.json();

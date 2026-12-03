@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { localInputToIso } from "@/lib/datetime-local";
 import { Gavel, Plus, Users, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -101,7 +102,7 @@ export default function GovernancePage() {
         orgId,
         title: form.title,
         meetingType: form.meetingType,
-        scheduledAt: form.scheduledAt || null,
+        scheduledAt: localInputToIso(form.scheduledAt),
         location: form.location || null,
         agenda: form.agenda || null,
         expectedAttendeeGroup: form.expectedAttendeeGroup,
@@ -146,7 +147,7 @@ export default function GovernancePage() {
         title: voteForm.title,
         options,
         voterGroup: voteForm.voterGroup,
-        deadline: voteForm.deadline || null,
+        deadline: localInputToIso(voteForm.deadline),
       }),
     });
     if (!res.ok) {

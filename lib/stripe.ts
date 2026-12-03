@@ -54,6 +54,8 @@ export async function createPaymentLink(opts: {
   memberEmail?: string;
   metadata?: Record<string, string>;
   connectedAccountId: string;
+  /** In-app path to return to; defaults to the member payments page. */
+  returnPath?: string;
 }) {
   if (!opts.connectedAccountId) {
     throw new Error("Chapter Stripe Connect account required for checkout");
@@ -81,8 +83,8 @@ export async function createPaymentLink(opts: {
       },
     ],
     mode: "payment",
-    success_url: `${process.env.NEXT_PUBLIC_APP_URL}/payments?success=1`,
-    cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/payments?cancelled=1`,
+    success_url: `${process.env.NEXT_PUBLIC_APP_URL}${opts.returnPath ?? "/payments"}?success=1`,
+    cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}${opts.returnPath ?? "/payments"}?cancelled=1`,
     customer_email: opts.memberEmail,
     metadata: {
       ...opts.metadata,

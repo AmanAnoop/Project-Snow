@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import {
   parseNotificationPreferences,
   type NotificationPreferences,
@@ -74,18 +74,45 @@ export async function PATCH(request: Request) {
   if (leaveMembershipId) {
     const { data: row } = await supabase
       .from("org_members")
-      .select("id")
+      .select("id, org_id, role")
       .eq("id", leaveMembershipId)
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
     if (!row) return NextResponse.json({ error: "Membership not found" }, { status: 404 });
 
+    if (row.role === "owner") {
+      const { count } = await supabase
+        .from("org_members")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", row.org_id)
+        .eq("role", "owner")
+        .eq("status", "active");
+      if ((count ?? 0) <= 1) {
+        return NextResponse.json(
+          { error: "You are the only owner. Make someone else an owner before leaving." },
+          { status: 409 },
+        );
+      }
+    }
+
+    // Row-level security can turn an update into a silent no-op, and the row
+    // is no longer readable once left, so re-check with the server client.
     const { error } = await supabase
       .from("org_members")
       .update({ status: "removed" })
-      .eq("id", leaveMembershipId);
-
+      .eq("id", leaveMembershipId)
+      .eq("user_id", user.id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    const service = await createServiceClient();
+    const { data: after } = await service
+      .from("org_members")
+      .select("status")
+      .eq("id", leaveMembershipId)
+      .maybeSingle();
+    if (after?.status !== "removed") {
+      return NextResponse.json({ error: "Could not leave this chapter" }, { status: 500 });
+    }
     return NextResponse.json({ left: true });
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { isoToLocalInput, localInputToIso } from "@/lib/datetime-local";
 import { Pencil } from "lucide-react";
 import toast from "react-hot-toast";
 import { Button, Input, Modal, Textarea } from "@/components/ui";
@@ -22,10 +23,10 @@ export function EventEditPanel({
   const [title, setTitle] = useState(String(event.title ?? ""));
   const [description, setDescription] = useState(String(event.description ?? ""));
   const [startsAt, setStartsAt] = useState(
-    event.starts_at ? new Date(String(event.starts_at)).toISOString().slice(0, 16) : "",
+    isoToLocalInput(event.starts_at ? String(event.starts_at) : null),
   );
   const [endsAt, setEndsAt] = useState(
-    event.ends_at ? new Date(String(event.ends_at)).toISOString().slice(0, 16) : "",
+    isoToLocalInput(event.ends_at ? String(event.ends_at) : null),
   );
   const [coverUrl, setCoverUrl] = useState<string | null>(
     event.cover_image_url ? String(event.cover_image_url) : null,
@@ -78,8 +79,8 @@ export function EventEditPanel({
         description: description || null,
         location: locationValues.venueName || locationValues.destination || null,
         address: locationValues.address || null,
-        startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
-        endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+        startsAt: localInputToIso(startsAt) ?? undefined,
+        endsAt: localInputToIso(endsAt),
         coverImageUrl: coverUrl,
         isPointOpportunity,
         pointValue: pointValue ? parseInt(pointValue, 10) : null,

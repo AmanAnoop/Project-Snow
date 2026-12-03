@@ -52,7 +52,9 @@ export function HardshipReviewPanel({ orgId }: HardshipReviewPanelProps) {
       }),
     });
     if (res.ok) {
+      const result = await res.json().catch(() => null);
       toast.success(status === "approved" ? "Approved" : "Denied");
+      if (result?.adjustmentNote) toast(result.adjustmentNote, { duration: 8000 });
       load();
     } else {
       const err = await res.json();

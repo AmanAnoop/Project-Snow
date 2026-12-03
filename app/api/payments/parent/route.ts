@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createPaymentLink } from "@/lib/stripe";
+import { limitPublicRequest } from "@/lib/rate-limit";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 import {
   computeCheckoutAmount,
@@ -19,6 +20,8 @@ function memberFirstName(row: PaymentCheckoutRow): string | undefined {
 }
 
 export async function GET(request: Request) {
+  const limited = limitPublicRequest(request, "parent-pay-view", { limit: 30, windowMs: 60_000 });
+  if (limited) return limited;
   const { searchParams } = new URL(request.url);
   const token = searchParams.get("token");
   if (!token) return NextResponse.json({ error: "token required" }, { status: 400 });
@@ -63,6 +66,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const limited = limitPublicRequest(request, "parent-pay-checkout", { limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
   const { token, email } = await request.json();
   if (!token) return NextResponse.json({ error: "token required" }, { status: 400 });
 
@@ -100,6 +105,8 @@ export async function POST(request: Request) {
     orgName: orgNameFromPayment(row),
     memberEmail: email ?? memberEmailFromPayment(row),
     metadata: { paymentId: payment.id, orgId: full.org_id, parentPay: "true" },
+    // A parent has no account, so return to the public pay page, not /payments.
+    returnPath: `/pay/${encodeURIComponent(String(token))}`,
     connectedAccountId: connect.accountId,
   });
 
