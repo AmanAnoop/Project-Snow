@@ -48,7 +48,7 @@ export default function AiAssistantPage() {
 
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error ?? "AI error");
+        throw new Error(err.error ?? "The assistant could not answer right now. Try again.");
       }
 
       const { response } = await res.json();
@@ -57,7 +57,7 @@ export default function AiAssistantPage() {
       const message = err instanceof Error ? err.message : "Failed to get response";
       setMessages((prev) => [...prev, {
         role: "assistant",
-        content: `I'm sorry, I couldn't process that request right now. ${message}. Add your Anthropic API key in Settings → API keys (platform admin).`,
+        content: message,
       }]);
     } finally {
       setLoading(false);

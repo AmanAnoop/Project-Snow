@@ -3,21 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getAnthropicClient, ANTHROPIC_DEFAULT_MODEL, isAnthropicConfigured } from "@/lib/anthropic";
 import { buildAiOrgContext } from "@/lib/ai-org-context";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
-
-const rateLimit = new Map<string, { count: number; resetAt: number }>();
-const MAX_PER_MINUTE = 12;
-
-function checkRateLimit(userId: string): boolean {
-  const now = Date.now();
-  const entry = rateLimit.get(userId);
-  if (!entry || now > entry.resetAt) {
-    rateLimit.set(userId, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (entry.count >= MAX_PER_MINUTE) return false;
-  entry.count += 1;
-  return true;
-}
+import { prepareAiInput } from "@/lib/ai-input";
+import { AI_LIMIT_MESSAGE, reserveAiQuota } from "@/lib/ai-quota";
 
 const SYSTEM_PROMPT = `You are TouseOS AI for campus organizations (Greek life, club sports, general clubs).
 Help with dues reminders, event recaps, philanthropy reports, and budget explanations.
@@ -32,17 +19,22 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!checkRateLimit(user.id)) {
-    return NextResponse.json({ error: "Rate limit exceeded. Try again in a minute." }, { status: 429 });
-  }
-
   const body = await request.json().catch(() => ({}));
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  const orgId = body.orgId as string | undefined;
-  const task = body.task as string | undefined;
+  const orgId = typeof body.orgId === "string" ? body.orgId : undefined;
+
+  const input = prepareAiInput(body.messages, body.task);
+  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
 
   let orgContext = "";
   if (orgId) {
+    const { data: membership } = await supabase
+      .from("org_members")
+      .select("role")
+      .eq("org_id", orgId)
+      .eq("user_id", user.id)
+      .neq("status", "removed")
+      .maybeSingle();
+    if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     orgContext = await buildAiOrgContext(supabase, orgId);
   }
 
@@ -58,16 +50,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "AI not configured" }, { status: 503 });
   }
 
-  const userContent = messages.length
-    ? messages.map((m: { role: string; content: string }) => `${m.role}: ${m.content}`).join("\n")
-    : task ?? "Hello";
+  // Counted in the database, so the limit holds across server instances.
+  if (!(await reserveAiQuota(user.id))) {
+    return NextResponse.json({ error: AI_LIMIT_MESSAGE }, { status: 429 });
+  }
 
   try {
     const result = await client.messages.create({
       model: ANTHROPIC_DEFAULT_MODEL,
       max_tokens: 1500,
       system: SYSTEM_PROMPT + orgContext,
-      messages: [{ role: "user", content: userContent }],
+      messages: input.turns,
     });
 
     const block = result.content.find((b) => b.type === "text");
@@ -75,7 +68,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ response });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "AI request failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[ai] request failed", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "The assistant could not answer right now. Try again." }, { status: 502 });
   }
 }

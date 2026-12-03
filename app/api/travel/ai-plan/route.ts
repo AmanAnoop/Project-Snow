@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAnthropicClient, ANTHROPIC_DEFAULT_MODEL, isAnthropicConfigured } from "@/lib/anthropic";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
+import { AI_LIMIT_MESSAGE, reserveAiQuota } from "@/lib/ai-quota";
 import { starterChecklist, tripTypesForProduct, type TravelProduct } from "@/lib/travel-config";
 
 const SYSTEM = `You are a campus travel planner for Greek chapters and club sports teams.
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
   if (!orgId || !prompt?.trim()) {
     return NextResponse.json({ error: "orgId and prompt required" }, { status: 400 });
   }
+  if (prompt.length > 2000) {
+    return NextResponse.json({ error: "Keep the trip description under 2000 characters." }, { status: 400 });
+  }
 
   const { data: membership } = await supabase
     .from("org_members")
@@ -63,6 +67,10 @@ export async function POST(request: Request) {
 
   const client = await getAnthropicClient();
   if (!client) return NextResponse.json({ error: "AI not configured" }, { status: 503 });
+
+  if (!(await reserveAiQuota(user.id))) {
+    return NextResponse.json({ error: AI_LIMIT_MESSAGE }, { status: 429 });
+  }
 
   const tripTypes = tripTypesForProduct(product).map((t) => t.value).join(", ");
   const count = attendeeCount ?? 20;
@@ -89,7 +97,7 @@ export async function POST(request: Request) {
     const plan = JSON.parse(raw.slice(jsonStart, jsonEnd + 1));
     return NextResponse.json({ plan });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Travel planning failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[ai] travel plan failed", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "Could not plan this trip right now. Try again." }, { status: 502 });
   }
 }
