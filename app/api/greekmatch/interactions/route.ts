@@ -25,24 +25,16 @@ export async function POST(request: Request) {
   let isMatch = false;
 
   if (action === "like" || action === "super_like") {
-    // Check if target already liked back
-    const { data: reciprocal } = await supabase
-      .from("greekmatch_interactions")
+    // The database creates the match when both people have liked each
+    // other (migration 071); here we only read whether that happened.
+    const [a, b] = [user.id, targetUserId].sort();
+    const { data: match } = await supabase
+      .from("greekmatch_matches")
       .select("id")
-      .eq("actor_id", targetUserId)
-      .eq("target_id", user.id)
-      .in("action", ["like", "super_like"])
+      .eq("user_a_id", a)
+      .eq("user_b_id", b)
       .maybeSingle();
-
-    if (reciprocal) {
-      // Create match (sorted user IDs for uniqueness)
-      const [a, b] = [user.id, targetUserId].sort();
-      await supabase.from("greekmatch_matches").upsert(
-        { user_a_id: a, user_b_id: b },
-        { onConflict: "user_a_id,user_b_id" },
-      );
-      isMatch = true;
-    }
+    isMatch = Boolean(match);
   }
 
   if (action === "block") {

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getUniversityAdminCampuses, isUniversityAdminEmail } from "@/lib/university-admin";
+import { getUniversityAdminCampuses, isCampusInScope, isUniversityAdminUser } from "@/lib/university-admin";
 import { fetchOrganizationById } from "@/lib/org-select";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user?.email || !isUniversityAdminEmail(user.email)) {
+  if (!user || !isUniversityAdminUser(user)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -20,8 +20,7 @@ export async function GET(request: Request) {
 
   if (error || !org) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const campus = org.campus != null ? String(org.campus) : "";
-  if (campuses.length > 0 && campus && !campuses.includes(campus)) {
+  if (!isCampusInScope(org.campus != null ? String(org.campus) : null, campuses)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

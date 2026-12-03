@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { isPlatformAdminEmail } from "@/lib/platform-admin";
+import { isPlatformAdminUser } from "@/lib/platform-admin";
 
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user?.email) return NextResponse.json({ ok: false });
 
-  return NextResponse.json({ ok: isPlatformAdminEmail(user.email) });
+  return NextResponse.json({ ok: isPlatformAdminUser(user) });
 }
