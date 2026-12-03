@@ -19,5 +19,8 @@ export async function GET(request: Request) {
   const result = await processDueScheduledMessages(supabase, { respectQuietHours: true });
   const now = new Date().toISOString();
 
-  return NextResponse.json({ ...result, at: now });
+  // Housekeeping: end support ("view as chapter") sessions that have expired.
+  const { data: endedSessions } = await supabase.rpc("end_impersonation_sessions");
+
+  return NextResponse.json({ ...result, endedSupportSessions: endedSessions ?? 0, at: now });
 }
