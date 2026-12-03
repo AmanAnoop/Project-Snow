@@ -42,7 +42,8 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned: resolving "latest" calls the GitHub API and fails when rate limited.
+          version: 3.5.0
 
       # Applies every migration to a fresh local Postgres, then runs the pgTAP
       # tenant-isolation tests (supabase/tests/database).
