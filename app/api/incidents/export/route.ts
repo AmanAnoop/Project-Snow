@@ -1,3 +1,4 @@
+import { csvRow } from "@/lib/csv";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
@@ -24,26 +25,17 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabase
     .from("incident_reports")
-    .select("id, severity, status, description, report_type, is_anonymous, created_at")
+    .select("id, severity, status, description, incident_date, is_anonymous, created_at")
     .eq("org_id", orgId)
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const rows = data ?? [];
-  const header = "id,severity,status,report_type,is_anonymous,created_at,description\n";
-  const csv = header + rows.map((r) => {
-    const desc = String(r.description ?? "").replace(/"/g, '""').replace(/\n/g, " ");
-    return [
-      r.id,
-      r.severity,
-      r.status,
-      r.report_type ?? "",
-      r.is_anonymous ? "yes" : "no",
-      r.created_at,
-      `"${desc}"`,
-    ].join(",");
-  }).join("\n");
+  const header = "id,severity,status,incident_date,is_anonymous,created_at,description\n";
+  const csv = header + rows.map((r) =>
+    csvRow([r.id, r.severity, r.status, r.incident_date, r.is_anonymous ? "yes" : "no", r.created_at, r.description]),
+  ).join("\n");
 
   return new NextResponse(csv, {
     headers: {

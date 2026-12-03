@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 const OFFICER_ROLES: RoleName[] = [
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
   });
 
   let smsSent = 0;
-  if (sendSms && isTwilioConfigured() && !isWithinQuietHours(new Date())) {
+  if (sendSms && isTwilioConfigured() && !(await isOrgInQuietHours(orgId))) {
     const { data: members } = await supabase
       .from("member_profiles")
       .select("full_name, phone, membership_status")

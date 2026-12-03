@@ -3,7 +3,7 @@ import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 const MAX_BROADCAST_RECIPIENTS = 500;
@@ -27,7 +27,7 @@ export const POST = orgRoute(
       );
     }
 
-    if (isWithinQuietHours(new Date())) {
+    if ((await isOrgInQuietHours(orgId))) {
       return NextResponse.json({ error: "Quiet hours (9pm–9am). Try again later." }, { status: 429 });
     }
 

@@ -25,6 +25,8 @@ interface ChatRoomClientProps {
   role: RoleName;
 }
 
+const CHAT_PAGE_SIZE = 100;
+
 export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientProps) {
   const [room, setRoom] = useState<ChatRoomDetail | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -35,6 +37,10 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hasEarlier, setHasEarlier] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const skipScrollRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const canModerate = canManageChats(role);
@@ -50,10 +56,31 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
     if (q) params.set("q", q);
     const res = await fetch(`/api/chats/rooms/${roomId}/messages?${params}`);
     if (res.ok) {
-      setMessages(await res.json());
+      const page: ChatMessage[] = await res.json();
+      setMessages(page);
+      setHasEarlier(page.length >= CHAT_PAGE_SIZE);
+      setLoadError(false);
+    } else {
+      setLoadError(true);
     }
     setLoading(false);
   }, [roomId, orgId]);
+
+  const loadEarlier = useCallback(async () => {
+    const oldest = messages[0];
+    if (!oldest || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const params = new URLSearchParams({ org_id: orgId, before: oldest.created_at });
+    if (searchQuery) params.set("q", searchQuery);
+    const res = await fetch(`/api/chats/rooms/${roomId}/messages?${params}`);
+    if (res.ok) {
+      const page: ChatMessage[] = await res.json();
+      skipScrollRef.current = true;
+      setMessages((prev) => [...page.filter((m) => !prev.some((p) => p.id === m.id)), ...prev]);
+      setHasEarlier(page.length >= CHAT_PAGE_SIZE);
+    }
+    setLoadingEarlier(false);
+  }, [messages, loadingEarlier, orgId, roomId, searchQuery]);
 
   useEffect(() => {
     setLoading(true);
@@ -62,6 +89,10 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }, [loadRoom, loadMessages]);
 
   useEffect(() => {
+    if (skipScrollRef.current) {
+      skipScrollRef.current = false; // earlier messages were added above; stay put
+      return;
+    }
     if (!isWall) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isWall]);
 
@@ -298,7 +329,22 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       )}
 
       <div className={isWall ? "space-y-4" : "flex-1 space-y-1 pb-4"} role="log" aria-label="Messages">
-        {threaded.roots.length === 0 && (
+        {loadError && (
+          <Alert
+            type="error"
+            title="Messages could not be loaded"
+            description="Check your connection and reload the page."
+            className="mb-3"
+          />
+        )}
+        {hasEarlier && (
+          <div className="flex justify-center py-2">
+            <Button variant="ghost" size="sm" onClick={loadEarlier} disabled={loadingEarlier}>
+              {loadingEarlier ? "Loading…" : "Load earlier messages"}
+            </Button>
+          </div>
+        )}
+        {threaded.roots.length === 0 && !loadError && (
           <EmptyState
             title="No messages yet"
             description={canPost ? "Say hello to get the conversation started." : "Waiting for the first announcement."}

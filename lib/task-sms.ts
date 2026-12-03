@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { isWithinQuietHours, sendMassSms } from "@/lib/twilio";
+import { isOrgInQuietHours, sendMassSms } from "@/lib/twilio";
 
 export interface TaskSmsNotifyResult {
   sent: number;
@@ -47,7 +47,7 @@ export async function notifyTaskAssigneesViaSms(
     };
   }
 
-  if (isWithinQuietHours(new Date())) {
+  if ((await isOrgInQuietHours(params.orgId))) {
     return {
       sent: 0,
       failed: 0,
