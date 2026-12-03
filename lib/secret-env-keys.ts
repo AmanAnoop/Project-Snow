@@ -10,7 +10,6 @@ export const SERVER_SECRET_ENV_KEYS = [
   "PLAID_SECRET",
   "VAPID_PRIVATE_KEY",
   "CRON_SECRET",
-  "CLERK_SECRET_KEY",
   "PLATFORM_SECRETS_KEY",
   "RADAR_SECRET_KEY",
 ] as const;
@@ -25,7 +24,6 @@ export const CLIENT_SAFE_PUBLIC_ENV_KEYS = [
   "NEXT_PUBLIC_APP_URL",
   "NEXT_PUBLIC_VAPID_PUBLIC_KEY",
   "NEXT_PUBLIC_RADAR_PUBLISHABLE_KEY",
-  "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
 ] as const;
 
 export function looksLikeSupabaseSecretKey(value: string): boolean {

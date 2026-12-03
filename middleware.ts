@@ -10,8 +10,6 @@ function isPublicPath(pathname: string): boolean {
     pathname === "/" ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/signup") ||
-    pathname.startsWith("/sign-in") ||
-    pathname.startsWith("/sign-up") ||
     pathname.startsWith("/forgot-password") ||
     pathname.startsWith("/reset-password") ||
     pathname.startsWith("/auth/") ||
@@ -44,7 +42,7 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
-/** Supabase session is the source of truth — never gate routes with Clerk middleware. */
+/** The Supabase session decides who is signed in. */
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -54,8 +52,6 @@ export default async function middleware(request: NextRequest) {
   const isAuthRoute =
     pathname.startsWith("/login") ||
     pathname.startsWith("/signup") ||
-    pathname.startsWith("/sign-in") ||
-    pathname.startsWith("/sign-up") ||
     pathname.startsWith("/forgot-password");
 
   if (isAuthRoute && user) {

@@ -1,58 +1,42 @@
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { friendlyAuthError } from "@/lib/auth-errors";
+import { requestOrigin, safeNextPath } from "@/lib/auth-providers";
 import { ensureUserProfile } from "@/lib/ensure-user-profile";
-import {
-  getSupabaseAnonKey,
-  getSupabaseUrl,
-  isSupabaseConfigured,
-} from "@/lib/supabase/public-config";
+import { isSupabaseConfigured } from "@/lib/supabase/public-config";
+import { createSupabaseRouteHandlerClient } from "@/lib/supabase/route-handler";
 import { createServiceClient } from "@/lib/supabase/server";
 
+/**
+ * Where Google (and any email link that still uses a one-time code) sends
+ * the user back. Exchanges the code for a session, makes sure the account has
+ * a profile row, then continues to `next`. People with no chapter yet are
+ * taken to onboarding by /home.
+ */
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const origin = requestOrigin(request);
+  const { searchParams } = request.nextUrl;
+  const next = safeNextPath(searchParams.get("next"), "/home");
+  const toLogin = (query: string) => NextResponse.redirect(new URL(`/login?${query}`, origin));
+
+  if (!isSupabaseConfigured()) return toLogin("error=supabase_not_configured");
+
+  // The provider or Supabase can come back with an error instead of a code
+  // (cancelled, account not allowed, provider misconfigured).
+  const providerError = searchParams.get("error_description") ?? searchParams.get("error");
+  if (providerError) {
+    console.error("[auth/callback] provider error:", providerError);
+    return toLogin(`error=oauth&message=${encodeURIComponent(friendlyAuthError(providerError))}`);
+  }
+
   const code = searchParams.get("code");
-  let next = searchParams.get("next") ?? "/onboarding";
+  if (!code) return toLogin("error=auth_callback");
 
-  if (!next.startsWith("/") || next.startsWith("//")) {
-    next = "/onboarding";
-  }
-
-  if (!isSupabaseConfigured()) {
-    return NextResponse.redirect(new URL("/login?error=supabase_not_configured", origin));
-  }
-
-  if (!code) {
-    return NextResponse.redirect(new URL("/login?error=auth_callback", origin));
-  }
-
-  const cookieStore = await cookies();
-  const supabase = createServerClient(getSupabaseUrl(), getSupabaseAnonKey(),
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(
-          cookiesToSet: { name: string; value: string; options?: Record<string, unknown> }[],
-        ) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options),
-            );
-          } catch {
-            // setAll from Route Handler — safe to ignore if called from a context that cannot set cookies
-          }
-        },
-      },
-    },
-  );
-
+  const supabase = await createSupabaseRouteHandlerClient();
   const { data: sessionData, error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
     console.error("[auth/callback]", error.message);
-    return NextResponse.redirect(new URL("/login?error=auth_callback", origin));
+    return toLogin("error=auth_callback");
   }
 
   if (sessionData.user) {
@@ -64,12 +48,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const isLocal = process.env.NODE_ENV === "development";
-
-  if (!isLocal && forwardedHost) {
-    return NextResponse.redirect(`https://${forwardedHost}${next}`);
-  }
-
-  return NextResponse.redirect(`${origin}${next}`);
+  return NextResponse.redirect(new URL(next, origin));
 }

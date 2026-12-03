@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui";
+import { isAppleSignInEnabled } from "@/lib/auth-providers";
 
 function GoogleIcon() {
   return (
@@ -51,9 +52,11 @@ export function OAuthButtons({
 
   const label = mode === "signup" ? "Sign up" : "Continue";
 
+  const apple = isAppleSignInEnabled();
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3">
+      <div className={apple ? "grid grid-cols-2 gap-3" : "grid gap-3"}>
         <Button
           type="button"
           variant="secondary"
@@ -62,18 +65,20 @@ export function OAuthButtons({
           onClick={() => startOAuth("google")}
           icon={<GoogleIcon />}
         >
-          {label} Google
+          {apple ? `${label} Google` : `${label} with Google`}
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          className="w-full"
-          disabled={disabled}
-          onClick={() => startOAuth("apple")}
-          icon={<AppleIcon />}
-        >
-          {label} Apple
-        </Button>
+        {apple && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            disabled={disabled}
+            onClick={() => startOAuth("apple")}
+            icon={<AppleIcon />}
+          >
+            {label} Apple
+          </Button>
+        )}
       </div>
       <div className="auth-divider" role="separator">
         <span>Or {mode === "signup" ? "sign up" : "sign in"} with email</span>

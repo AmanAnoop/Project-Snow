@@ -18,6 +18,13 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // Old sign-in addresses from before the move to Supabase sign-in.
+  async redirects() {
+    return [
+      { source: "/sign-in/:path*", destination: "/login", permanent: true },
+      { source: "/sign-up/:path*", destination: "/signup", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {
