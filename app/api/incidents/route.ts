@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -47,13 +47,22 @@ export async function POST(request: Request) {
     .select("org_id")
     .eq("org_id", orgId)
     .eq("user_id", user.id)
+    .not("status", "in", "(removed,pending_invite)")
     .maybeSingle();
 
   if (!membership) return NextResponse.json({ error: "Not a member" }, { status: 403 });
 
+  const allowedSeverity = ["low", "medium", "high", "critical"];
+  if (!allowedSeverity.includes(String(severity))) {
+    return NextResponse.json({ error: "Invalid severity" }, { status: 400 });
+  }
+
   const status = reportType === "standards_referral" ? "referred" : "open";
 
-  const { data, error } = await supabase
+  // Written by the server: the reporter usually cannot read incident reports,
+  // and an anonymous report has no owner to read it back as.
+  const service = await createServiceClient();
+  const { data, error } = await service
     .from("incident_reports")
     .insert({
       org_id: orgId,
@@ -66,7 +75,7 @@ export async function POST(request: Request) {
       severity,
       status,
     })
-    .select()
+    .select("id, status, created_at")
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -81,6 +90,10 @@ export async function PATCH(request: Request) {
   const { id, status, resolution, advisorEscalated } = await request.json();
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
+  if (status && !/^[a-z_]{1,30}$/.test(String(status))) {
+    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (status) updates.status = status;
   if (resolution !== undefined) updates.resolution = resolution;
@@ -91,8 +104,10 @@ export async function PATCH(request: Request) {
     .update(updates)
     .eq("id", id)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Row-level security limits updates to the roles that manage incidents.
+  if (!data) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   return NextResponse.json(data);
 }
