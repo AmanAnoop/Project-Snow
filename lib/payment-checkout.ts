@@ -34,13 +34,34 @@ export function memberEmailFromPayment(row: PaymentCheckoutRow): string | undefi
   return mp.email;
 }
 
-export function computeCheckoutAmount(row: PaymentCheckoutRow): number {
+/**
+ * A charge is past due once its due date has ended everywhere in the
+ * continental US. Compared as calendar dates in Pacific time, so nobody is
+ * charged a late fee on the evening before or on the due date itself.
+ */
+export function isPastDue(dueDate: string | null | undefined, now: Date = new Date()): boolean {
+  if (!dueDate) return false;
+  const due = String(dueDate).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return false;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
+  return today > due;
+}
+
+/** Late fee owed right now: only on an unpaid balance that is past due. */
+export function lateFeeDue(
+  row: Pick<PaymentCheckoutRow, "amount" | "paid_amount" | "status" | "due_date" | "late_fee">,
+  now: Date = new Date(),
+): number {
   const remaining = Math.max(0, Number(row.amount) - Number(row.paid_amount));
-  const duePast = row.due_date && new Date(row.due_date) < new Date();
-  const applyLateFee =
-    row.status === "overdue" || duePast || row.status === "partial";
-  const lateFee = applyLateFee ? Number(row.late_fee ?? 0) : 0;
-  return Math.round((remaining + lateFee) * 100) / 100;
+  if (remaining <= 0) return 0;
+  const late = row.status === "overdue" || isPastDue(row.due_date, now);
+  return late ? Math.max(0, Number(row.late_fee ?? 0)) : 0;
+}
+
+/** The single source of truth for what a member is charged at checkout. */
+export function computeCheckoutAmount(row: PaymentCheckoutRow, now: Date = new Date()): number {
+  const remaining = Math.max(0, Number(row.amount) - Number(row.paid_amount));
+  return Math.round((remaining + lateFeeDue(row, now)) * 100) / 100;
 }
 
 export async function loadPaymentForCheckout(

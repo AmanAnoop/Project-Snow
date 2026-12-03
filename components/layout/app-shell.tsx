@@ -99,7 +99,7 @@ export function AppShell({
         </div>
       </div>
 
-      <BottomNav orgType={org?.type ?? "general_org"} />
+      <BottomNav orgType={org?.type ?? "general_org"} onMore={() => setSidebarOpen(true)} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isPastDue, lateFeeDue } from "@/lib/payment-checkout";
 import Link from "next/link";
 import { Copy, CreditCard, DollarSign, ExternalLink, RotateCcw, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -94,8 +95,14 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
 
   const remaining = Math.max(0, Number(p.amount) - Number(p.paid_amount));
   const lateFeeAmount = Number(p.late_fee ?? 0);
-  const duePast = p.due_date && new Date(p.due_date) < new Date();
-  const checkoutTotal = remaining + ((p.status === "overdue" || duePast) ? lateFeeAmount : 0);
+  const duePast = isPastDue(p.due_date ? String(p.due_date) : null);
+  const checkoutTotal = remaining + lateFeeDue({
+    amount: Number(p.amount),
+    paid_amount: Number(p.paid_amount),
+    status: String(p.status),
+    due_date: p.due_date ? String(p.due_date) : null,
+    late_fee: lateFeeAmount,
+  });
 
   return (
     <Modal

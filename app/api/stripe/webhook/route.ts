@@ -6,7 +6,7 @@ import { warmIntegrationSecrets } from "@/lib/integrations";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { claimStripeWebhookEvent } from "@/lib/stripe-webhook-idempotency";
+import { claimStripeWebhookEvent, releaseStripeWebhookEvent } from "@/lib/stripe-webhook-idempotency";
 import { recordStripeFinanceTransaction } from "@/lib/finance-stripe-tx";
 
 function getUserIdFromMemberProfiles(mp: unknown): string | null {
@@ -39,12 +39,64 @@ export async function POST(request: Request) {
 
   const supabase = await createServiceClient();
 
-  const isNew = await claimStripeWebhookEvent(supabase, event.id);
-  if (!isNew) {
-    return NextResponse.json({ received: true, duplicate: true });
+  try {
+    if ((await claimStripeWebhookEvent(supabase, event.id)) === "duplicate") {
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+  } catch (err) {
+    console.error("[stripe:webhook] claim failed", event.id, err);
+    return NextResponse.json({ error: "Could not record event" }, { status: 500 });
   }
 
-  if (event.type === "checkout.session.completed") {
+  try {
+    await handleStripeEvent(supabase, event);
+  } catch (err) {
+    // Nothing is lost: release the claim and let Stripe deliver it again.
+    console.error("[stripe:webhook] processing failed", event.id, event.type, err);
+    await releaseStripeWebhookEvent(supabase, event.id);
+    return NextResponse.json({ error: "Processing failed" }, { status: 500 });
+  }
+
+  return NextResponse.json({ received: true });
+}
+
+type ServiceClient = Awaited<ReturnType<typeof createServiceClient>>;
+type StripeEvent = Awaited<ReturnType<typeof constructWebhookEvent>>;
+
+async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): Promise<void> {
+  // Card payments complete with payment_status "paid". Bank debits complete
+  // as "unpaid" and are only good once async_payment_succeeded arrives.
+  const isCheckoutEvent =
+    event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded";
+  const fundsCleared =
+    isCheckoutEvent
+    && (event.type === "checkout.session.async_payment_succeeded" || event.data.object.payment_status === "paid");
+
+  if (event.type === "checkout.session.async_payment_failed") {
+    const session = event.data.object;
+    const paymentId = session.metadata?.paymentId;
+    if (paymentId) {
+      const { data: failed } = await supabase
+        .from("payments")
+        .select("id, org_id, member_profiles(user_id, full_name)")
+        .eq("id", paymentId)
+        .maybeSingle();
+      const failUserId = getUserIdFromMemberProfiles((failed as unknown as { member_profiles?: unknown } | null)?.member_profiles);
+      if (failed && failUserId) {
+        await createNotification(supabase, {
+          userId: failUserId,
+          orgId: failed.org_id,
+          type: "payment_failed",
+          title: "Bank payment failed",
+          body: "Your bank payment did not go through, so the charge is still open. Please try again.",
+          link: "/payments",
+          sendPush: true,
+        });
+      }
+    }
+  }
+
+  if (isCheckoutEvent && fundsCleared) {
     const session = event.data.object;
     const paymentId = session.metadata?.paymentId;
 
@@ -60,11 +112,22 @@ export async function POST(request: Request) {
         /* non-fatal */
       }
 
-      const { data: existingPayment } = await supabase
+      const { data: existingPayment, error: loadErr } = await supabase
         .from("payments")
-        .select("amount, paid_amount")
+        .select("amount, paid_amount, late_fee, stripe_payment_intent_id")
         .eq("id", paymentId)
-        .single();
+        .maybeSingle();
+      if (loadErr) throw new Error(`load payment ${paymentId}: ${loadErr.message}`);
+
+      // A retried delivery of an event whose credit already landed must not
+      // credit the same Stripe payment a second time.
+      if (
+        existingPayment?.stripe_payment_intent_id
+        && session.payment_intent
+        && existingPayment.stripe_payment_intent_id === String(session.payment_intent)
+      ) {
+        return;
+      }
 
       const sessionPaid = (session.amount_total ?? 0) / 100;
       const priorPaid = Number(existingPayment?.paid_amount ?? 0);
@@ -72,7 +135,7 @@ export async function POST(request: Request) {
       const newPaid = priorPaid + sessionPaid;
       const fullyPaid = newPaid >= totalDue;
 
-      const { data: updatedPayment } = await supabase
+      const { data: updatedPayment, error: updateErr } = await supabase
         .from("payments")
         .update({
           status: fullyPaid ? "paid" : "partial",
@@ -82,8 +145,47 @@ export async function POST(request: Request) {
           receipt_url: receiptUrl,
         })
         .eq("id", paymentId)
-        .select("id, org_id, member_profiles(user_id, full_name)")
-        .single();
+        .select("id, org_id, member_id, member_profiles(user_id, full_name)")
+        .maybeSingle();
+      if (updateErr) throw new Error(`credit payment ${paymentId}: ${updateErr.message}`);
+
+      // Paid more than was owed (for example two checkout tabs for one
+      // charge): send the excess back instead of silently keeping it. A late
+      // fee is a legitimate part of what was charged.
+      const excess = Math.round((newPaid - totalDue - Number(existingPayment?.late_fee ?? 0)) * 100) / 100;
+      if (existingPayment && excess > 0 && session.payment_intent) {
+        try {
+          const intentId = String(session.payment_intent);
+          const intent = await stripe.paymentIntents.retrieve(intentId);
+          const hasTransfer = Boolean(intent.transfer_data?.destination);
+          await stripe.refunds.create(
+            {
+              payment_intent: intentId,
+              amount: Math.round(Math.min(excess, sessionPaid) * 100),
+              ...(hasTransfer ? { reverse_transfer: true } : {}),
+              ...(hasTransfer && Number(intent.application_fee_amount ?? 0) > 0 ? { refund_application_fee: true } : {}),
+              metadata: { paymentId, reason: "overpayment" },
+            },
+            { idempotencyKey: `overpay:${event.id}` },
+          );
+          await supabase.from("audit_logs").insert({
+            org_id: session.metadata?.orgId,
+            action: "payment_overpayment_refunded",
+            resource_type: "payments",
+            resource_id: paymentId,
+            metadata: { excess, session_id: session.id },
+          });
+        } catch (refundErr) {
+          console.error("[stripe:webhook] overpayment refund failed", paymentId, refundErr);
+          await supabase.from("audit_logs").insert({
+            org_id: session.metadata?.orgId,
+            action: "payment_overpayment_needs_refund",
+            resource_type: "payments",
+            resource_id: paymentId,
+            metadata: { excess, session_id: session.id },
+          });
+        }
+      }
 
       if (updatedPayment) {
         const mp = (updatedPayment as unknown as { member_profiles?: unknown }).member_profiles;
@@ -183,21 +285,23 @@ export async function POST(request: Request) {
       const sessionPaid = (intent.amount_received ?? intent.amount ?? 0) / 100;
       const { data: existingPayment } = await supabase
         .from("payments")
-        .select("amount, paid_amount, org_id, member_id")
+        .select("amount, paid_amount, org_id, member_id, stripe_payment_intent_id")
         .eq("id", paymentId)
         .single();
+      if (existingPayment?.stripe_payment_intent_id === intent.id) return;
 
       const priorPaid = Number(existingPayment?.paid_amount ?? 0);
       const totalDue = Number(existingPayment?.amount ?? sessionPaid);
       const newPaid = priorPaid + sessionPaid;
       const fullyPaid = newPaid >= totalDue;
 
-      await supabase.from("payments").update({
+      const { error: intentUpdateErr } = await supabase.from("payments").update({
         status: fullyPaid ? "paid" : "partial",
         paid_amount: Math.min(newPaid, totalDue),
         paid_at: fullyPaid ? new Date().toISOString() : undefined,
         stripe_payment_intent_id: intent.id,
       }).eq("id", paymentId);
+      if (intentUpdateErr) throw new Error(`credit payment ${paymentId}: ${intentUpdateErr.message}`);
 
       if (existingPayment?.org_id) {
         await recordStripeFinanceTransaction(supabase, {
@@ -281,6 +385,4 @@ export async function POST(request: Request) {
       await supabase.from("organizations").update({ settings }).eq("id", org.id);
     }
   }
-
-  return NextResponse.json({ received: true });
 }
