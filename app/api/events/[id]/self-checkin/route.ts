@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { verifyChapterCheckInToken } from "@/lib/event-ticket-token";
 import { checkEventPointGate } from "@/lib/member-points";
 import { awardCheckInPoints } from "@/lib/attendance-points";
@@ -56,7 +56,11 @@ export async function POST(
 
   const now = new Date().toISOString();
 
-  let { data: rsvp } = await supabase
+  // The token was verified above; the check-in itself is written by the
+  // server because members cannot mark themselves checked in directly.
+  const service = await createServiceClient();
+
+  let { data: rsvp } = await service
     .from("event_rsvps")
     .select("id, checked_in")
     .eq("event_id", eventId)
@@ -64,7 +68,7 @@ export async function POST(
     .maybeSingle();
 
   if (!rsvp) {
-    const { data: created } = await supabase
+    const { data: created } = await service
       .from("event_rsvps")
       .insert({
         event_id: eventId,
@@ -79,7 +83,7 @@ export async function POST(
       .single();
     rsvp = created;
   } else if (!rsvp.checked_in) {
-    await supabase
+    await service
       .from("event_rsvps")
       .update({ checked_in: true, checked_in_at: now, check_in_method: "qr" })
       .eq("id", rsvp.id);
@@ -92,7 +96,7 @@ export async function POST(
   }
 
   const pointsResult = await awardCheckInPoints({
-    supabase,
+    supabase: service,
     orgId: event.org_id,
     memberId: member.id,
     eventId,

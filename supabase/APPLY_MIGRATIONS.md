@@ -67,6 +67,7 @@ Run these SQL files **in strict numeric order** in the Supabase SQL Editor (or `
 | 061 | `migrations/061_engagement_points_phase5.sql` | Yes — point opportunities, proof requests |
 | 062 | `migrations/062_engagement_chats_phase4.sql` | Yes — group chats, DMs, reactions, read state |
 | 063 | `migrations/063_tenant_isolation_lockdown.sql` | **Yes — security.** Tenant isolation: org, membership, storage and event policies. Safe to re-run. |
+| 064 | `migrations/064_member_action_policies.sql` | **Yes — security and fixes.** Chat, points, RSVP/check-in, payments and reimbursement rules inside a chapter. Needs 063 first. Safe to re-run. |
 
 **If migration 034 failed partway** (error: `function is_org_finance_officer does not exist`), run `057_finance_officer_rls.sql` to repair finance policies.
 
