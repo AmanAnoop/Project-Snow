@@ -70,6 +70,8 @@ Run these SQL files **in strict numeric order** in the Supabase SQL Editor (or `
 | 064 | `migrations/064_member_action_policies.sql` | **Yes — security and fixes.** Chat, points, RSVP/check-in, payments and reimbursement rules inside a chapter. Needs 063 first. Safe to re-run. |
 | 066 | `migrations/066_sensitive_records_and_votes.sql` | **Yes — security.** Incident, discipline and injury records limited to the roles that handle them; secret ballots; chapter-only albums. Needs 063. Safe to re-run. |
 | 067 | `migrations/067_sms_opt_outs.sql` | **Yes — compliance.** One opt-out list for every text; STOP now applies to members, parents and alumni. Safe to re-run. |
+| 068 | `migrations/068_impersonation_sessions.sql` | **Yes — security.** Platform "view as chapter" sessions expire after an hour and their temporary membership is removed. Safe to re-run. |
+| 069 | `migrations/069_invite_claim_on_join.sql` | **Yes — fix.** Joining links the roster row a member was invited or imported as (no more duplicates) and applies a non-executive invited role. Needs 063. Safe to re-run. |
 | 065 | `migrations/065_derived_member_status.sql` | **Yes — fix.** Roster payment status and attendance rate are derived from payments and check-ins (they never updated before). Backfills existing rows. Safe to re-run. |
 
 **If migration 034 failed partway** (error: `function is_org_finance_officer does not exist`), run `057_finance_officer_rls.sql` to repair finance policies.

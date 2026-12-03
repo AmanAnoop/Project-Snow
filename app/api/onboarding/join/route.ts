@@ -67,7 +67,23 @@ export async function POST(request: Request) {
       .eq("org_id", org.id)
       .eq("user_id", user.id)
       .maybeSingle();
-    if (!existing) {
+    // Claim the roster row this person was invited or imported as, if any.
+    const { data: invitedRow } = !existing && user.email
+      ? await service
+          .from("member_profiles")
+          .select("id")
+          .eq("org_id", org.id)
+          .is("user_id", null)
+          .ilike("email", user.email)
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+    if (!existing && invitedRow) {
+      await service
+        .from("member_profiles")
+        .update({ user_id: user.id, membership_status: "active" })
+        .eq("id", invitedRow.id);
+    } else if (!existing) {
       await service.from("member_profiles").insert({
         org_id: org.id,
         user_id: user.id,

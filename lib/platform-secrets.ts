@@ -10,19 +10,40 @@ const SALT = "touseos-platform-secrets-v1";
 let cache: Record<string, string> | null = null;
 let cacheLoaded = false;
 
-function deriveKey(): Buffer {
-  const secret =
-    process.env.PLATFORM_SECRETS_KEY?.trim()
-    || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!secret) {
-    throw new Error("PLATFORM_SECRETS_KEY or SUPABASE_SERVICE_ROLE_KEY required to store integration keys");
+/**
+ * Stored integration keys are encrypted with a dedicated key,
+ * PLATFORM_SECRETS_KEY. The service-role key used to be the fallback, which
+ * meant anyone holding that key could also decrypt every stored integration
+ * secret. It is now used only to READ blobs written before the dedicated key
+ * existed; the next save re-encrypts them with the dedicated key.
+ */
+function dedicatedKey(): Buffer | null {
+  const secret = process.env.PLATFORM_SECRETS_KEY?.trim();
+  return secret ? scryptSync(secret, SALT, 32) : null;
+}
+
+function legacyKey(): Buffer | null {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  return secret ? scryptSync(secret, SALT, 32) : null;
+}
+
+function encryptionKey(): Buffer {
+  const key = dedicatedKey();
+  if (key) return key;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "Set PLATFORM_SECRETS_KEY (a long random string) before saving integration keys. "
+      + "It must be different from the Supabase service-role key.",
+    );
   }
-  return scryptSync(secret, SALT, 32);
+  const legacy = legacyKey();
+  if (!legacy) throw new Error("PLATFORM_SECRETS_KEY is required to store integration keys");
+  return legacy;
 }
 
 function encryptBlob(secrets: Record<string, string>): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv(ALGO, deriveKey(), iv);
+  const cipher = createCipheriv(ALGO, encryptionKey(), iv);
   const payload = JSON.stringify(secrets);
   const enc = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -33,9 +54,8 @@ function encryptBlob(secrets: Record<string, string>): string {
   });
 }
 
-function decryptBlob(raw: string): Record<string, string> {
-  const parsed = JSON.parse(raw) as { iv: string; tag: string; data: string };
-  const decipher = createDecipheriv(ALGO, deriveKey(), Buffer.from(parsed.iv, "base64"));
+function decryptWith(key: Buffer, parsed: { iv: string; tag: string; data: string }): Record<string, string> {
+  const decipher = createDecipheriv(ALGO, key, Buffer.from(parsed.iv, "base64"));
   decipher.setAuthTag(Buffer.from(parsed.tag, "base64"));
   const dec = Buffer.concat([
     decipher.update(Buffer.from(parsed.data, "base64")),
@@ -45,6 +65,20 @@ function decryptBlob(raw: string): Record<string, string> {
   return Object.fromEntries(
     Object.entries(obj).filter(([, v]) => typeof v === "string" && v.trim().length > 0),
   );
+}
+
+function decryptBlob(raw: string): Record<string, string> {
+  const parsed = JSON.parse(raw) as { iv: string; tag: string; data: string };
+  const keys = [dedicatedKey(), legacyKey()].filter((k): k is Buffer => k !== null);
+  let lastError: unknown = new Error("No key available to read integration keys");
+  for (const key of keys) {
+    try {
+      return decryptWith(key, parsed);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 export function invalidatePlatformSecretsCache(): void {

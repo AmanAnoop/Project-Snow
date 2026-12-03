@@ -8,6 +8,9 @@ import {
   isPlatformImpersonationEnabled,
 } from "@/lib/platform-impersonate";
 
+/** A support session lasts one hour, then ends on its own. */
+const SESSION_SECONDS = 60 * 60;
+
 async function assertPlatformAdmin() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -37,6 +40,11 @@ export async function POST(request: Request) {
   const { data: org } = await service.from("organizations").select("id, name").eq("id", orgId).single();
   if (!org) return NextResponse.json({ error: "Organization not found" }, { status: 404 });
 
+  // One support session at a time: end any earlier one (and anything expired)
+  // before starting, so no temporary membership is left behind.
+  await service.rpc("end_impersonation_sessions", { p_admin: user!.id });
+  await service.rpc("end_impersonation_sessions");
+
   const { data: existing } = await service
     .from("org_members")
     .select("id")
@@ -45,15 +53,31 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   let createdMembership = false;
+  let membershipId: string | null = existing?.id ?? null;
   if (!existing) {
-    const { error } = await service.from("org_members").insert({
+    const { data: created, error } = await service.from("org_members").insert({
       org_id: orgId,
       user_id: user!.id,
       role: "advisor",
       status: "active",
-    });
+    }).select("id").single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     createdMembership = true;
+    membershipId = created.id;
+  }
+
+  const expiresAt = new Date(Date.now() + SESSION_SECONDS * 1000).toISOString();
+  const { error: sessionErr } = await service.from("platform_impersonation_sessions").insert({
+    admin_user_id: user!.id,
+    org_id: orgId,
+    membership_id: membershipId,
+    created_membership: createdMembership,
+    expires_at: expiresAt,
+  });
+  if (sessionErr) {
+    // Without a session record the membership could never be cleaned up.
+    if (createdMembership && membershipId) await service.from("org_members").delete().eq("id", membershipId);
+    return NextResponse.json({ error: "Could not start a support session" }, { status: 500 });
   }
 
   await service.from("audit_logs").insert({
@@ -71,17 +95,17 @@ export async function POST(request: Request) {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 4,
+    maxAge: SESSION_SECONDS,
   });
   cookieStore.set(IMPERSONATE_CREATED_COOKIE, createdMembership ? "1" : "0", {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 4,
+    maxAge: SESSION_SECONDS,
   });
 
-  return NextResponse.json({ ok: true, orgId, orgName: org.name, createdMembership });
+  return NextResponse.json({ ok: true, orgId, orgName: org.name, createdMembership, expiresAt });
 }
 
 export async function DELETE() {
@@ -90,30 +114,12 @@ export async function DELETE() {
   const { user } = auth;
 
   const cookieStore = await cookies();
-  const orgId = cookieStore.get(IMPERSONATE_ORG_COOKIE)?.value;
-  const created = cookieStore.get(IMPERSONATE_CREATED_COOKIE)?.value === "1";
 
-  if (orgId && created) {
-    const service = await createServiceClient();
-    await service
-      .from("org_members")
-      .delete()
-      .eq("org_id", orgId)
-      .eq("user_id", user!.id)
-      .eq("role", "advisor");
-  }
-
-  if (orgId) {
-    const service = await createServiceClient();
-    await service.from("audit_logs").insert({
-      org_id: orgId,
-      actor_id: user!.id,
-      action: "platform_impersonate_stop",
-      resource_type: "organizations",
-      resource_id: orgId,
-      metadata: { removed_membership: created },
-    });
-  }
+  // Ends every open session of this admin from the server-side record, so
+  // it works even when the cookies have already expired. The function removes
+  // the temporary membership and writes the audit entry.
+  const service = await createServiceClient();
+  await service.rpc("end_impersonation_sessions", { p_admin: user!.id });
 
   cookieStore.delete(IMPERSONATE_ORG_COOKIE);
   cookieStore.delete(IMPERSONATE_CREATED_COOKIE);

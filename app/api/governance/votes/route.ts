@@ -137,6 +137,21 @@ export async function POST(request: Request) {
     p_vote_id: voteId,
     p_option: String(option),
   });
+  if (castErr && (castErr.code === "PGRST202" || castErr.code === "42883")) {
+    // Migration 066 is not applied yet: record the ballot the old way so
+    // voting keeps working, with the same checks done here.
+    const { data: current } = await service.from("governance_votes").select("*").eq("id", voteId).single();
+    const options = (current?.options as string[] | null) ?? [];
+    if (!current || current.status !== "open" || (current.deadline && new Date(String(current.deadline)) < new Date())) {
+      return NextResponse.json({ error: "Voting is closed" }, { status: 400 });
+    }
+    if (!options.includes(String(option))) return NextResponse.json({ error: "Invalid option" }, { status: 400 });
+    const ballots = { ...((current.votes as Record<string, string> | null) ?? {}), [user.id]: String(option) };
+    const { data: saved, error: saveErr } = await service
+      .from("governance_votes").update({ votes: ballots }).eq("id", voteId).select().single();
+    if (saveErr) return NextResponse.json({ error: saveErr.message }, { status: 500 });
+    return NextResponse.json(redactBallots(saved as VoteRow, user.id));
+  }
   if (castErr) {
     const message =
       castErr.code === "P0001" ? "Voting is closed"
