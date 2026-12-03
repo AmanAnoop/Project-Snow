@@ -1,5 +1,6 @@
 "use client";
 
+import { memberJoinPath } from "@/lib/invite-links";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -55,9 +56,11 @@ interface OnboardingWizardProps {
   allowBackToDashboard?: boolean;
   /** Email of the signed-in account, when there is one. */
   signedInEmail?: string | null;
+  /** Invite code from a member join link (`/onboarding?code=...`). */
+  initialInviteCode?: string;
 }
 
-export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = false, signedInEmail = null }: OnboardingWizardProps) {
+export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = false, signedInEmail = null, initialInviteCode = "" }: OnboardingWizardProps) {
   const router = useRouter();
 
   async function signOutAndSwitch() {
@@ -65,9 +68,9 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
     // Full page load so the server sees the signed-out session.
     window.location.assign("/login?next=/onboarding");
   }
-  const [step, setStep] = useState(mode === "create" ? 2 : 1);
+  const [step, setStep] = useState(initialInviteCode ? 4 : mode === "create" ? 2 : 1);
   const [orgType, setOrgType] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteCode, setInviteCode] = useState(initialInviteCode);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
     name: "", campus: "", councilOrLeague: "", contactEmail: "", sportType: "",
@@ -111,7 +114,7 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
     if (!draft) return;
     setStep(draft.step);
     setOrgType(draft.orgType);
-    setInviteCode(draft.inviteCode);
+    setInviteCode(draft.inviteCode || initialInviteCode);
     setForm({ ...draft.form, sportType: draft.form.sportType ?? "" });
     setIdentity(draft.identity);
     clearOnboardingDraft();
@@ -144,7 +147,9 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
       pendingAction: action,
     });
     toast("Create an account or sign in to continue");
-    router.push(`/signup?next=${encodeURIComponent("/onboarding")}`);
+    // Keep the code in the address so the join still works when the
+    // confirmation email is opened on another device.
+    router.push(`/signup?next=${encodeURIComponent(action === "join" ? memberJoinPath(inviteCode) : "/onboarding")}`);
     return false;
   }
 

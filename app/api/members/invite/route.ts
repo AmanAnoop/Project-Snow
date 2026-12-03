@@ -1,3 +1,6 @@
+import { memberJoinUrl } from "@/lib/invite-links";
+import { requestOrigin } from "@/lib/auth-providers";
+import { getPublicAppOrigin } from "@/lib/supabase/public-config";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendInviteEmail } from "@/lib/email";
@@ -62,8 +65,9 @@ export async function POST(request: Request) {
     : phone
       ? [String(phone).trim()]
       : [];
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const joinLink = `${appUrl}/signup`;
+  // Falls back to the host the officer is on, so links never point at localhost.
+  const appUrl = getPublicAppOrigin(requestOrigin(request));
+  const joinLink = memberJoinUrl(appUrl, org?.invite_code);
   const smsAllowed = Boolean(sendSmsInvite) && isTwilioConfigured() && !(await isOrgInQuietHours(orgId));
 
   const results: Array<{ email: string; ok: boolean; error?: string; smsSent?: boolean }> = [];
@@ -99,12 +103,13 @@ export async function POST(request: Request) {
       to: targetEmail,
       orgName: org?.name ?? "your chapter",
       inviteCode: org?.invite_code ?? "",
+      appUrl,
     });
     if (emailResult.sent) sentCount++;
 
     let smsSent = false;
     if (smsAllowed && targetPhone) {
-      const smsBody = `You're invited to join ${org?.name ?? "the chapter"} on TouseOS. Sign up at ${joinLink}${org?.invite_code ? ` and enter invite code ${org.invite_code}` : ""}`;
+      const smsBody = `You're invited to join ${org?.name ?? "the chapter"} on TouseOS. Join here: ${joinLink}`;
       const smsResult = await sendSms(targetPhone, smsBody, { orgName: org?.name ?? undefined, orgId });
       smsSent = Boolean(smsResult.sid);
       if (smsSent) smsSentCount += 1;

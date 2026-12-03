@@ -1,3 +1,4 @@
+import { escapeHtml, memberJoinUrl } from "@/lib/invite-links";
 import "server-only";
 
 import { Resend } from "resend";
@@ -103,10 +104,11 @@ export async function sendInviteEmail(options: {
   appUrl?: string;
 }): Promise<{ sent: boolean; mode: "live" | "log" }> {
   const base = options.appUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const link = memberJoinUrl(base, options.inviteCode);
   const html = `
-    <p style="font-family:sans-serif;font-size:14px;">You've been invited to join <strong>${options.orgName}</strong> on TouseOS.</p>
-    <p style="font-family:sans-serif;font-size:14px;">Sign up at <a href="${base}/signup">${base}/signup</a> and use invite code: <strong>${options.inviteCode}</strong></p>
-    <p style="font-family:sans-serif;font-size:14px;">Or go to onboarding: <a href="${base}/onboarding">${base}/onboarding</a></p>
+    <p style="font-family:sans-serif;font-size:14px;">You've been invited to join <strong>${escapeHtml(options.orgName)}</strong> on TouseOS.</p>
+    <p style="font-family:sans-serif;font-size:14px;"><a href="${link}">Join ${escapeHtml(options.orgName)}</a></p>
+    <p style="font-family:sans-serif;font-size:14px;">If the link does not open, go to ${base}/onboarding, choose "Join with invite code" and enter <strong>${escapeHtml(options.inviteCode)}</strong>.</p>
   `;
   const resend = getResendClient();
   if (!resend) {

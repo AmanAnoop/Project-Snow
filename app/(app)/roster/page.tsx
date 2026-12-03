@@ -1,5 +1,6 @@
 "use client";
 
+import { memberJoinUrl } from "@/lib/invite-links";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Papa from "papaparse";
 import {
@@ -52,7 +53,6 @@ export default function RosterPage() {
   const [sendInviteSms, setSendInviteSms] = useState(false);
   const [twilioLive, setTwilioLive] = useState<boolean | null>(null);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [joinSlug, setJoinSlug] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState("general_member");
   const [inviting, setInviting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -98,7 +98,6 @@ export default function RosterPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         setInviteCode(data?.org?.invite_code ? String(data.org.invite_code) : null);
-        setJoinSlug(String(data?.org?.join_slug ?? data?.org?.invite_code ?? "") || null);
       });
   }, [orgId]);
 
@@ -202,8 +201,8 @@ export default function RosterPage() {
   }
 
   async function copyInviteLink() {
-    if (!joinSlug) return;
-    const link = `${window.location.origin}/join/${joinSlug}`;
+    if (!inviteCode) return;
+    const link = memberJoinUrl(window.location.origin, inviteCode);
     await navigator.clipboard.writeText(link);
     toast.success("Invite link copied");
   }
@@ -389,8 +388,9 @@ export default function RosterPage() {
         <div className="space-y-4">
           {inviteCode && (
             <div className="p-3 rounded-lg border border-border bg-surface-1 space-y-2">
-              <p className="text-sm font-medium">Shareable invite link</p>
-              <p className="text-xs text-muted-foreground break-all">{typeof window !== "undefined" ? `${window.location.origin}/join/${joinSlug ?? ""}` : `/join/${joinSlug ?? ""}`}</p>
+              <p className="text-sm font-medium">Member invite link</p>
+              <p className="text-xs text-muted-foreground">Anyone who opens this link and signs up joins your roster.</p>
+              <p className="text-xs text-muted-foreground break-all">{memberJoinUrl(typeof window !== "undefined" ? window.location.origin : "", inviteCode)}</p>
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" variant="secondary" onClick={copyInviteLink}>Copy link</Button>
                 <Button size="sm" variant="secondary" onClick={async () => {
