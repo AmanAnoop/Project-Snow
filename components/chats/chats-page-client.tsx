@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  BellOff, MessageCircle, Pin, Plus, Users,
+  BellOff, MessageCircle, MoreHorizontal, Pin, Plus, Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Badge, Button, Card, EmptyState, PageHeader, SearchInput,
+  Button, EmptyState, PageHeader, SearchInput,
 } from "@/components/ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CreateRoomModal } from "@/components/chats/create-room-modal";
 import { NewDmModal } from "@/components/chats/new-dm-modal";
 import type { ChatRoomSummary } from "@/components/chats/types";
@@ -92,16 +93,15 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
   return (
     <div>
       <PageHeader
-        title="Chats"
-        description={`Group chats and direct messages for ${orgName}`}
-        orgLabel={orgName}
+        title="Messages"
+        description={`Group chats and direct messages for ${orgName}.`}
         action={(
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" icon={<MessageCircle size={16} />} onClick={() => setDmOpen(true)}>
+            <Button size="sm" icon={<MessageCircle size={14} />} onClick={() => setDmOpen(true)}>
               New message
             </Button>
             {canManage && (
-              <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
+              <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
                 New group
               </Button>
             )}
@@ -109,7 +109,7 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
         )}
       />
 
-      <div className="mb-6">
+      <div className="mb-4">
         <SearchInput value={query} onChange={setQuery} placeholder="Search chats…" />
       </div>
 
@@ -131,64 +131,71 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
           )}
         />
       ) : (
-        <div className="space-y-2">
+        <ul className="m-0 list-none divide-y divide-[var(--ds-border)] overflow-hidden rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-0">
           {filtered.map((room) => (
-            <Card key={room.id} padding="none" className="overflow-hidden">
-              <div className="flex items-stretch">
-                <Link
-                  href={`/chats/${room.id}`}
-                  className="flex min-w-0 flex-1 items-center gap-4 p-4 transition hover:bg-[var(--ds-bg)]"
+            <li key={room.id} className="flex items-stretch">
+              <Link
+                href={`/chats/${room.id}`}
+                className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 text-inherit no-underline hover:bg-[var(--ds-bg)]"
+              >
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+                  style={{ background: room.accent_color ?? "var(--org-primary)", color: "var(--color-text-on-brand, #fff)" }}
                 >
-                  <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
-                    style={{ background: room.accent_color ?? "var(--org-primary)" }}
-                  >
-                    {room.room_type === "dm" ? <MessageCircle size={18} /> : <Users size={18} />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-medium text-[var(--ds-text)]">{room.name}</span>
-                      {room.pinned_to_top && <Pin size={12} className="shrink-0 text-[var(--ds-text-muted)]" />}
-                      {room.muted && <BellOff size={12} className="shrink-0 text-[var(--ds-text-muted)]" />}
-                      {room.unread_count > 0 && (
-                        <Badge label={String(room.unread_count)} color="blue" className="ml-auto shrink-0" />
-                      )}
-                    </div>
-                    {room.last_message && (
-                      <p className="truncate text-sm text-[var(--ds-text-muted)]">
-                        {room.last_message.sender_name ? `${room.last_message.sender_name}: ` : ""}
-                        {room.last_message.body}
-                      </p>
-                    )}
-                  </div>
+                  {room.room_type === "dm" ? <MessageCircle size={18} /> : <Users size={18} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className={`truncate text-[15px] leading-[22px] text-[var(--ds-text)] ${room.unread_count > 0 ? "font-semibold" : "font-medium"}`}>
+                      {room.name}
+                    </span>
+                    {room.pinned_to_top && <Pin size={12} aria-label="Pinned" className="shrink-0 text-[var(--ds-text-muted)]" />}
+                    {room.muted && <BellOff size={12} aria-label="Muted" className="shrink-0 text-[var(--ds-text-muted)]" />}
+                  </span>
+                  <span className={`block truncate text-[13px] leading-[18px] ${room.unread_count > 0 ? "text-[var(--ds-text)]" : "text-[var(--ds-text-muted)]"}`}>
+                    {room.last_message
+                      ? `${room.last_message.sender_name ? `${room.last_message.sender_name}: ` : ""}${room.last_message.body}`
+                      : "No messages yet"}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-1">
                   {room.last_message?.created_at && (
-                    <span className="shrink-0 self-start text-xs text-[var(--ds-text-muted)]">
-                      {timeAgo(room.last_message.created_at)}
+                    <span className="text-[12px] text-[var(--ds-text-muted)]">{timeAgo(room.last_message.created_at)}</span>
+                  )}
+                  {room.unread_count > 0 && (
+                    <span
+                      className="min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-semibold leading-5"
+                      style={{ background: "var(--org-primary)", color: "var(--color-text-on-brand, #fff)" }}
+                      aria-label={`${room.unread_count} unread`}
+                    >
+                      {room.unread_count}
                     </span>
                   )}
-                </Link>
-                <div className="flex flex-col border-l border-[var(--ds-border)]">
+                </span>
+              </Link>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex flex-1 items-center justify-center px-3 hover:bg-[var(--ds-bg)]"
-                    onClick={() => togglePin(room)}
-                    aria-label={room.pinned_to_top ? "Unpin" : "Pin"}
+                    aria-label={`Options for ${room.name}`}
+                    className="flex w-11 shrink-0 items-center justify-center border-0 bg-transparent text-[var(--ds-text-muted)] hover:bg-[var(--ds-bg)] hover:text-[var(--ds-text)]"
                   >
-                    <Pin size={14} className={room.pinned_to_top ? "text-[var(--org-primary)]" : "text-[var(--ds-text-muted)]"} />
+                    <MoreHorizontal size={16} aria-hidden />
                   </button>
-                  <button
-                    type="button"
-                    className="flex flex-1 items-center justify-center border-t border-[var(--ds-border)] px-3 hover:bg-[var(--ds-bg)]"
-                    onClick={() => toggleMute(room)}
-                    aria-label={room.muted ? "Unmute" : "Mute"}
-                  >
-                    <BellOff size={14} className={room.muted ? "text-[var(--org-primary)]" : "text-[var(--ds-text-muted)]"} />
-                  </button>
-                </div>
-              </div>
-            </Card>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onSelect={() => togglePin(room)}>
+                    {room.pinned_to_top ? "Unpin" : "Pin to top"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => toggleMute(room)}>
+                    {room.muted ? "Unmute" : "Mute"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       <CreateRoomModal

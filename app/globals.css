@@ -1871,3 +1871,16 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* Names the chat screens were written against but that were never defined,
+   so avatars, borders and muted text there did not render. Mapped onto the
+   real tokens; declared on themed elements too so dark mode follows. */
+:root,
+[data-theme] {
+  --ds-bg: var(--color-bg-subtle);
+  --ds-surface: var(--color-bg-raised);
+  --ds-border: var(--color-border);
+  --ds-text: var(--color-text-primary);
+  --ds-text-muted: var(--color-text-secondary);
+  --org-primary: var(--color-org-primary);
+}

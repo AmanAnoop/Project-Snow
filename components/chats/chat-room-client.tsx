@@ -5,11 +5,11 @@ import {
 } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Search, Settings2, X,
+  ArrowLeft, Search, Send, Settings2, X,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, SearchInput, Select, Textarea,
+  Alert, Badge, Button, EmptyState, Input, Modal, PageHeader, SearchInput, Select, Textarea,
 } from "@/components/ui";
 import { ChatMessageItem } from "@/components/chats/chat-message-item";
 import { ScreenshotGuard } from "@/components/chats/screenshot-guard";
@@ -240,7 +240,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-8rem)] flex-col">
+    <div className="flex min-h-[calc(100dvh-10rem)] flex-col lg:min-h-[calc(100dvh-6rem)]">
       <ScreenshotGuard
         orgId={orgId}
         roomId={roomId}
@@ -258,11 +258,11 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
         action={(
           <div className="flex items-center gap-2">
             {room.announcements_only && <Badge label="Announcements" color="blue" />}
-            <Button variant="ghost" size="sm" onClick={() => setSearchOpen((v) => !v)} aria-label="Search">
+            <Button variant="ghost" size="sm" onClick={() => setSearchOpen((v) => !v)} aria-label="Search messages" aria-expanded={searchOpen}>
               <Search size={16} />
             </Button>
             {(canModerate || room.room_type === "group") && (
-              <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} aria-label="Settings">
+              <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)} aria-label="Chat settings">
                 <Settings2 size={16} />
               </Button>
             )}
@@ -297,7 +297,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
         />
       )}
 
-      <div className={isWall ? "space-y-4" : "flex-1 space-y-3 overflow-y-auto pb-4"}>
+      <div className={isWall ? "space-y-4" : "flex-1 space-y-1 pb-4"} role="log" aria-label="Messages">
         {threaded.roots.length === 0 && (
           <EmptyState
             title="No messages yet"
@@ -340,7 +340,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       </div>
 
       {(canPost || replyTo) && (
-        <Card className="sticky bottom-0 mt-4 border-t border-[var(--ds-border)] bg-[var(--ds-surface)] p-4">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-4 rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-2 lg:bottom-4">
           {replyTo && (
             <div className="mb-2 flex items-center justify-between rounded-lg bg-[var(--ds-bg)] px-3 py-2 text-sm">
               <span>Replying to {replyTo.sender_name}</span>
@@ -349,13 +349,15 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
               </button>
             </div>
           )}
-          <div className="flex gap-2">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
             <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder={replyTo ? "Write a reply…" : isWall ? "Share an update…" : "Type a message…"}
-              rows={2}
-              className="flex-1"
+              aria-label={replyTo ? "Reply" : "Message"}
+              rows={1}
+              className="max-h-40 min-h-[40px] w-full resize-none border-0 bg-transparent shadow-none focus:shadow-none focus:outline-none"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -363,11 +365,12 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
                 }
               }}
             />
-            <Button loading={sending} onClick={sendMessage} className="self-end">
+            </div>
+            <Button loading={sending} onClick={sendMessage} disabled={!body.trim()} icon={<Send size={16} aria-hidden />}>
               Send
             </Button>
           </div>
-        </Card>
+        </div>
       )}
 
       <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Chat settings" size="md">
