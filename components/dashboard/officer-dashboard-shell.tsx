@@ -23,6 +23,7 @@ import { Button } from "@/components/ui";
 import {
   DASHBOARD_WIDGET_LABELS,
   DEFAULT_DASHBOARD_LAYOUT,
+  DEFAULT_HIDDEN_DASHBOARD_WIDGETS,
   visibleDashboardWidgets,
   type DashboardLayoutPrefs,
   type DashboardWidgetId,
@@ -76,7 +77,7 @@ export function OfficerDashboardShell({ orgId, widgets }: OfficerDashboardShellP
   const [editing, setEditing] = useState(false);
   const [layout, setLayout] = useState<DashboardLayoutPrefs>({
     order: [...DEFAULT_DASHBOARD_LAYOUT],
-    hidden: [],
+    hidden: [...DEFAULT_HIDDEN_DASHBOARD_WIDGETS],
   });
   const [saving, setSaving] = useState(false);
 
