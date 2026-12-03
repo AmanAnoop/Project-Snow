@@ -7,6 +7,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { claimStripeWebhookEvent, releaseStripeWebhookEvent } from "@/lib/stripe-webhook-idempotency";
+import { overpaymentExcess } from "@/lib/payment-checkout";
+import { notifyOrgOfficers } from "@/lib/notifications";
 import { recordStripeFinanceTransaction } from "@/lib/finance-stripe-tx";
 
 function getUserIdFromMemberProfiles(mp: unknown): string | null {
@@ -149,10 +151,15 @@ async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): P
         .maybeSingle();
       if (updateErr) throw new Error(`credit payment ${paymentId}: ${updateErr.message}`);
 
-      // Paid more than was owed (for example two checkout tabs for one
-      // charge): send the excess back instead of silently keeping it. A late
-      // fee is a legitimate part of what was charged.
-      const excess = Math.round((newPaid - totalDue - Number(existingPayment?.late_fee ?? 0)) * 100) / 100;
+      // Paid more than was owed (for example a member and a parent both
+      // paying): send the excess back instead of silently keeping it. Only a
+      // late fee that this session actually charged is kept.
+      const excess = overpaymentExcess({
+        amountDue: totalDue,
+        priorPaid,
+        sessionPaid,
+        lateFeeCharged: Number(session.metadata?.lateFee ?? 0),
+      });
       if (existingPayment && excess > 0 && session.payment_intent) {
         try {
           const intentId = String(session.payment_intent);
@@ -161,7 +168,7 @@ async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): P
           await stripe.refunds.create(
             {
               payment_intent: intentId,
-              amount: Math.round(Math.min(excess, sessionPaid) * 100),
+              amount: Math.round(excess * 100),
               ...(hasTransfer ? { reverse_transfer: true } : {}),
               ...(hasTransfer && Number(intent.application_fee_amount ?? 0) > 0 ? { refund_application_fee: true } : {}),
               metadata: { paymentId, reason: "overpayment" },
@@ -238,14 +245,8 @@ async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): P
           .maybeSingle();
 
         if (!existing) {
-          const { data: campaign } = await supabase
-            .from("philanthropy_campaigns")
-            .select("raised_amount")
-            .eq("id", campaignId)
-            .single();
-
           const isAnonymous = session.metadata.isAnonymous === "true";
-          await supabase.from("donations").insert({
+          const { error: donationErr } = await supabase.from("donations").insert({
             campaign_id: campaignId,
             org_id: orgId,
             donor_name: session.metadata.donorName ?? "Guest",
@@ -255,15 +256,25 @@ async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): P
             is_anonymous: isAnonymous,
             stripe_payment_intent_id: paymentIntentId,
           });
+          // Throwing makes Stripe deliver the event again; the donor has paid.
+          if (donationErr) throw new Error(`record donation for ${campaignId}: ${donationErr.message}`);
+        }
 
-          if (campaign) {
-            const newRaised = Number(campaign.raised_amount ?? 0) + donationAmount;
-            await supabase
-              .from("philanthropy_campaigns")
-              .update({ raised_amount: newRaised })
-              .eq("id", campaignId);
-          }
+        // The total is recomputed from the donation rows every time, so a
+        // retry after a half-finished run repairs it instead of skipping it.
+        const { data: allDonations, error: sumErr } = await supabase
+          .from("donations")
+          .select("amount")
+          .eq("campaign_id", campaignId);
+        if (sumErr) throw new Error(`total donations for ${campaignId}: ${sumErr.message}`);
+        const raised = Math.round((allDonations ?? []).reduce((t, d) => t + Number(d.amount ?? 0), 0) * 100) / 100;
+        const { error: raisedErr } = await supabase
+          .from("philanthropy_campaigns")
+          .update({ raised_amount: raised })
+          .eq("id", campaignId);
+        if (raisedErr) throw new Error(`update campaign total ${campaignId}: ${raisedErr.message}`);
 
+        if (!existing) {
           await supabase.from("audit_logs").insert({
             org_id: orgId,
             action: "donation_received",
@@ -278,16 +289,49 @@ async function handleStripeEvent(supabase: ServiceClient, event: StripeEvent): P
     }
   }
 
+  // A cardholder disputed a charge with their bank. The money is pulled
+  // back from the platform, so the chapter's officers need to know now.
+  if (event.type === "charge.dispute.created") {
+    const dispute = event.data.object;
+    const intentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+    if (intentId) {
+      const { data: disputed, error: disputeLoadErr } = await supabase
+        .from("payments")
+        .select("id, org_id")
+        .eq("stripe_payment_intent_id", intentId)
+        .maybeSingle();
+      if (disputeLoadErr) throw new Error(`load disputed payment ${intentId}: ${disputeLoadErr.message}`);
+      if (disputed) {
+        const amount = (dispute.amount / 100).toFixed(2);
+        const { error: disputeLogErr } = await supabase.from("audit_logs").insert({
+          org_id: disputed.org_id,
+          action: "payment_disputed",
+          resource_type: "payments",
+          resource_id: disputed.id,
+          metadata: { dispute_id: dispute.id, amount: dispute.amount / 100, reason: dispute.reason, status: dispute.status },
+        });
+        if (disputeLogErr) throw new Error(`log dispute ${dispute.id}: ${disputeLogErr.message}`);
+        await notifyOrgOfficers(supabase, disputed.org_id, {
+          type: "payment_disputed",
+          title: "A payment was disputed",
+          body: "A cardholder disputed a payment of " + amount + " USD with their bank. Respond in Stripe before the deadline.",
+          link: "/payments",
+        });
+      }
+    }
+  }
+
   if (event.type === "payment_intent.succeeded") {
     const intent = event.data.object;
     const paymentId = intent.metadata?.paymentId;
     if (paymentId) {
       const sessionPaid = (intent.amount_received ?? intent.amount ?? 0) / 100;
-      const { data: existingPayment } = await supabase
+      const { data: existingPayment, error: intentLoadErr } = await supabase
         .from("payments")
         .select("amount, paid_amount, org_id, member_id, stripe_payment_intent_id")
         .eq("id", paymentId)
-        .single();
+        .maybeSingle();
+      if (intentLoadErr) throw new Error(`load payment ${paymentId}: ${intentLoadErr.message}`);
       if (existingPayment?.stripe_payment_intent_id === intent.id) return;
 
       const priorPaid = Number(existingPayment?.paid_amount ?? 0);

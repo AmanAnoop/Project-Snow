@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { createPaymentLink, stripe } from "@/lib/stripe";
-import { computeCheckoutAmount, type PaymentCheckoutRow } from "@/lib/payment-checkout";
+import { createPaymentLink, expireOpenCheckoutSession } from "@/lib/stripe";
+import { computeCheckoutAmount, lateFeeDue, type PaymentCheckoutRow } from "@/lib/payment-checkout";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 
@@ -34,21 +34,14 @@ export async function POST(request: Request) {
 
   // One open Checkout session per charge: a second tab or a second click
   // must not be able to pay the same charge twice.
-  if (payment.stripe_checkout_session_id) {
-    try {
-      const previous = await stripe.checkout.sessions.retrieve(String(payment.stripe_checkout_session_id));
-      if (previous.status === "open") await stripe.checkout.sessions.expire(previous.id);
-    } catch {
-      /* already expired or completed */
-    }
-  }
+  await expireOpenCheckoutSession(payment.stripe_checkout_session_id);
 
   const session = await createPaymentLink({
     amount: amountDue,
     description: (payment.payment_items as Record<string, unknown>)?.title as string ?? "Dues payment",
     orgName: (payment.organizations as Record<string, unknown>)?.name as string ?? "Chapter",
     memberEmail: email,
-    metadata: { paymentId, orgId: payment.org_id },
+    metadata: { paymentId, orgId: payment.org_id, lateFee: String(lateFeeDue(payment as PaymentCheckoutRow)) },
     connectedAccountId: connect.accountId,
   });
 

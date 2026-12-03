@@ -64,6 +64,24 @@ export function lateFeeDue(
   return late ? Math.max(0, Number(row.late_fee ?? 0)) : 0;
 }
 
+/**
+ * Money to send back after a Checkout payment lands: whatever takes the
+ * charge past what was owed. `lateFeeCharged` is the late fee that was part
+ * of this Checkout session (0 when none was), so a fee that was never
+ * charged is not kept out of the refund.
+ */
+export function overpaymentExcess(input: {
+  amountDue: number;
+  priorPaid: number;
+  sessionPaid: number;
+  lateFeeCharged: number;
+}): number {
+  const lateFee = Math.max(0, Math.min(Number(input.lateFeeCharged) || 0, input.sessionPaid));
+  const towardCharge = input.sessionPaid - lateFee;
+  const excess = input.priorPaid + towardCharge - input.amountDue;
+  return Math.max(0, Math.min(Math.round(excess * 100) / 100, input.sessionPaid));
+}
+
 /** The single source of truth for what a member is charged at checkout. */
 export function computeCheckoutAmount(row: PaymentCheckoutRow, now: Date = new Date()): number {
   const remaining = Math.max(0, Number(row.amount) - Number(row.paid_amount));

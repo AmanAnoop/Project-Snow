@@ -50,7 +50,7 @@ export async function POST(request: Request) {
   }
 
   const orgName = await getOrgSmsDisplayName(supabase, orgId);
-  const result = await sendSms(phone, "TouseOS test from your chapter workspace.", { orgName });
+  const result = await sendSms(phone, "TouseOS test from your chapter workspace.", { orgName, orgId: orgId });
 
   if (result.status === "failed" || result.error) {
     return NextResponse.json({ error: result.error ?? "SMS failed" }, { status: 502 });

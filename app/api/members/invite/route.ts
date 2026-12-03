@@ -105,8 +105,8 @@ export async function POST(request: Request) {
     let smsSent = false;
     if (smsAllowed && targetPhone) {
       const smsBody = `You're invited to join ${org?.name ?? "the chapter"} on TouseOS. Sign up at ${joinLink}${org?.invite_code ? ` and enter invite code ${org.invite_code}` : ""}`;
-      const smsResult = await sendSms(targetPhone, smsBody, { orgName: org?.name ?? undefined });
-      smsSent = smsResult.status !== "failed";
+      const smsResult = await sendSms(targetPhone, smsBody, { orgName: org?.name ?? undefined, orgId });
+      smsSent = Boolean(smsResult.sid);
       if (smsSent) smsSentCount += 1;
     }
 

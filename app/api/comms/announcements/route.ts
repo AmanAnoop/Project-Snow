@@ -111,7 +111,7 @@ export async function POST(request: Request) {
     if (recipients.length > 0) {
       const orgName = await getOrgSmsDisplayName(supabase, orgId);
       const smsBody = `${title.trim()}\n\n${body.trim()}`.slice(0, 1500);
-      const results = await sendMassSms(recipients, smsBody, undefined, { orgName });
+      const results = await sendMassSms(recipients, smsBody, undefined, { orgName, orgId: orgId });
       smsSent = results.filter((r) => r.status !== "failed" && !r.error).length;
     }
   }

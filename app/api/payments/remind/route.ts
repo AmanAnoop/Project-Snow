@@ -166,8 +166,8 @@ export async function POST(request: Request) {
     }
 
     if (sendText && mp.phone) {
-      const sms = await sendSms(mp.phone, messageBody, { orgName });
-      if (sms.status !== "failed") smsSent++;
+      const sms = await sendSms(mp.phone, messageBody, { orgName, orgId: orgId });
+      if (sms.sid) smsSent++;
     }
   }
 

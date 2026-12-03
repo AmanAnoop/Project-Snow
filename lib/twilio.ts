@@ -39,7 +39,7 @@ export interface SendSmsResult {
 export async function sendSms(
   to: string,
   body: string,
-  opts?: { orgName?: string },
+  opts?: { orgName?: string; orgId?: string },
 ): Promise<SendSmsResult> {
   await ensurePlatformSecretsLoaded();
   const client = getTwilioClient();
@@ -59,6 +59,10 @@ export async function sendSms(
     return { sid: "", status: "opted_out", error: "This number has opted out of texts" };
   }
 
+  if (opts?.orgId && !(await reserveSmsQuota(opts.orgId))) {
+    return { sid: "", status: "limit_reached", error: "This organization has reached its daily text limit" };
+  }
+
   const brandedBody = formatChapterSms(body, opts?.orgName);
 
   try {
@@ -74,7 +78,7 @@ export async function sendMassSms(
   recipients: Array<{ phone: string; name: string }>,
   body: string,
   templateVars?: Record<string, string>,
-  opts?: { orgName?: string },
+  opts?: { orgName?: string; orgId?: string },
 ): Promise<SendSmsResult[]> {
   if (!isTwilioConfigured()) {
     return recipients.map(() => ({
@@ -105,6 +109,21 @@ export async function sendMassSms(
   }
 
   return results;
+}
+
+/** Texts one organization may send per day (SMS_DAILY_LIMIT_PER_ORG, default 1000). */
+export function smsDailyLimit(): number {
+  const n = Number(process.env.SMS_DAILY_LIMIT_PER_ORG);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 1000;
+}
+
+/** Takes one text from today's allowance. False when the allowance is used up. */
+async function reserveSmsQuota(orgId: string): Promise<boolean> {
+  const service = await createServiceClient();
+  const { data, error } = await service.rpc("reserve_sms_quota", { p_org_id: orgId, p_limit: smsDailyLimit() });
+  // PGRST202: the function is not there yet (migration 072 not applied) — behave as before.
+  if (error) return error.code === "PGRST202";
+  return data === true;
 }
 
 /** True when this number replied STOP. Fails closed: if the list cannot be read, nothing is sent. */

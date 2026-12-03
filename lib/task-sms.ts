@@ -117,7 +117,7 @@ export async function notifyTaskAssigneesViaSms(
   });
   const orgName = orgRow?.name ? String(orgRow.name) : undefined;
 
-  const results = await sendMassSms(recipients, body, undefined, { orgName });
+  const results = await sendMassSms(recipients, body, undefined, { orgName, orgId: params.orgId });
   const sent = results.filter((r) => r.status !== "failed" && !r.error).length;
   const failed = results.length - sent;
 

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
+import { can } from "@/lib/permissions";
+import { getOrgRole } from "@/lib/point-access";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 export async function POST(request: Request) {
@@ -13,6 +15,16 @@ export async function POST(request: Request) {
 
   if (!orgId || !recipients?.length || !messageBody) {
     return NextResponse.json({ error: "orgId, recipients, and body are required" }, { status: 400 });
+  }
+
+  // Texting recruits is for the officers who run recruitment or mass
+  // messaging, in an organization they actively belong to.
+  const role = await getOrgRole(supabase, orgId, user.id);
+  if (!role || !(can(role, "send_mass_texts") || can(role, "manage_recruitment"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (recipients.length > 500) {
+    return NextResponse.json({ error: "Too many recipients for one send (limit 500)." }, { status: 400 });
   }
 
   if (!isTwilioConfigured()) {
@@ -66,7 +78,7 @@ export async function POST(request: Request) {
     })),
     messageBody,
     undefined,
-    { orgName },
+    { orgName, orgId },
   );
 
   // Record each message
@@ -86,8 +98,8 @@ export async function POST(request: Request) {
 
   await supabase.from("pnm_texts").insert(textRows);
 
-  const delivered = results.filter((r) => r.status !== "failed").length;
-  const failed = results.filter((r) => r.status === "failed").length;
+  const delivered = results.filter((r) => r.sid).length;
+  const failed = results.length - delivered;
 
   return NextResponse.json({
     success: true,

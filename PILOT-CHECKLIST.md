@@ -76,13 +76,21 @@ Supabase project: `giwnjysprfizhspzfakz` (the one the live site points at).
 
 ## 2. Database and secrets (from earlier work, still open)
 
-- [ ] Apply migrations `063` to `069` to the production database, in order.
+- [ ] Apply migrations `063` to `072` to the production database, in order.
+      - `070` scheduled messages cannot be sent twice
+      - `071` GreekMatch locked in the database; organization creation fixed
+      - `072` daily text limit per organization
 - [ ] Vercel: set `CRON_SECRET` (scheduled jobs return 401 without it).
 - [ ] Vercel: set `PLATFORM_SECRETS_KEY`, then re-save the keys in the
       platform admin panel.
 - [ ] Rotate the Supabase service-role and secret keys (do this after the
       step above).
-- [ ] Stripe dashboard: add `checkout.session.async_payment_succeeded` and
-      `checkout.session.async_payment_failed` to the webhook endpoint.
+- [ ] Stripe dashboard: add `checkout.session.async_payment_succeeded`,
+      `checkout.session.async_payment_failed` and `charge.dispute.created`
+      to the webhook endpoint.
+- [ ] Vercel (optional): `SMS_DAILY_LIMIT_PER_ORG` to change the daily text
+      allowance per organization (default 1000).
+- [ ] Vercel (only if university admins are used): `UNIVERSITY_ADMIN_CAMPUSES`
+      must list the campuses; an empty list now shows no organizations.
 - [ ] GitHub: make the repository private (check the Vercel plan first:
       Hobby does not deploy other people's commits from a private repo).

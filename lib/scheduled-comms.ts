@@ -109,7 +109,7 @@ export async function processDueScheduledMessages(
         }
 
         const orgName = await getOrgSmsDisplayName(supabase, msg.org_id);
-        await sendMassSms(recipients, msg.body, undefined, { orgName });
+        await sendMassSms(recipients, msg.body, undefined, { orgName, orgId: msg.org_id });
         await supabase.from("audit_logs").insert({
           org_id: msg.org_id,
           actor_id: msg.created_by,
