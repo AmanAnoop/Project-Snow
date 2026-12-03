@@ -51,7 +51,7 @@ export const POST = orgRoute(
     }
 
     const orgName = await getOrgSmsDisplayName(supabase, orgId);
-    const results = await sendMassSms(recipients, body.trim(), undefined, { orgName });
+    const results = await sendMassSms(recipients, body.trim(), undefined, { orgName, orgId: orgId });
     const sent = results.filter((r) => r.status !== "failed" && !r.error).length;
     const failed = results.length - sent;
 

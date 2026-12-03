@@ -96,6 +96,20 @@ export async function createPaymentLink(opts: {
   return session;
 }
 
+/**
+ * One open Checkout session per charge: before a new one is made, close the
+ * previous one so two tabs (or a member and a parent) cannot both pay.
+ */
+export async function expireOpenCheckoutSession(sessionId: string | null | undefined): Promise<void> {
+  if (!sessionId) return;
+  try {
+    const previous = await stripe.checkout.sessions.retrieve(String(sessionId));
+    if (previous.status === "open") await stripe.checkout.sessions.expire(previous.id);
+  } catch {
+    /* already expired or completed */
+  }
+}
+
 export async function createPhilanthropyCheckout(opts: {
   campaignId: string;
   orgId: string;

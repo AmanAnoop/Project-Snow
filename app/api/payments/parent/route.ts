@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { createPaymentLink } from "@/lib/stripe";
+import { createPaymentLink, expireOpenCheckoutSession } from "@/lib/stripe";
 import { limitPublicRequest } from "@/lib/rate-limit";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 import {
   computeCheckoutAmount,
+  lateFeeDue,
   loadPaymentForCheckout,
   memberEmailFromPayment,
   orgNameFromPayment,
@@ -99,12 +100,19 @@ export async function POST(request: Request) {
     );
   }
 
+  const { data: prior } = await supabase
+    .from("payments")
+    .select("stripe_checkout_session_id")
+    .eq("id", payment.id)
+    .maybeSingle();
+  await expireOpenCheckoutSession(prior?.stripe_checkout_session_id as string | null | undefined);
+
   const session = await createPaymentLink({
     amount: checkoutAmount,
     description: paymentItemTitle(row),
     orgName: orgNameFromPayment(row),
     memberEmail: email ?? memberEmailFromPayment(row),
-    metadata: { paymentId: payment.id, orgId: full.org_id, parentPay: "true" },
+    metadata: { paymentId: payment.id, orgId: full.org_id, parentPay: "true", lateFee: String(lateFeeDue(row)) },
     // A parent has no account, so return to the public pay page, not /payments.
     returnPath: `/pay/${encodeURIComponent(String(token))}`,
     connectedAccountId: connect.accountId,

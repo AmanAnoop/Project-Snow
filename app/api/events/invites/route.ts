@@ -136,8 +136,8 @@ export async function POST(request: Request) {
       if (!token) continue;
       const link = pnmInviteUrl(token);
       const body = `Hi ${lead.full_name.split(" ")[0]}, you're invited to ${eventTitle}${when ? ` on ${when}` : ""}. RSVP: ${link}`;
-      const result = await sendSms(lead.phone, body, { orgName });
-      if (result.status !== "failed") smsSent += 1;
+      const result = await sendSms(lead.phone, body, { orgName, orgId: orgId });
+      if (result.sid) smsSent += 1;
     }
   }
 
