@@ -310,7 +310,6 @@ export default async function DashboardPage() {
                     { href: "/standards", label: "Standards" },
                     { href: "/alumni", label: "Alumni CRM" },
                     { href: "/philanthropy", label: "Philanthropy" },
-                    { href: "/interchapter", label: "Interchapter" },
                   ].map((link) => (
                     <Link key={link.href} href={link.href} className="text-sm font-medium text-greek-600 hover:underline p-2 rounded-lg hover:bg-surface-1">
                       {link.label} →

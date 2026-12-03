@@ -72,6 +72,58 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
     [defaultSections, sidebarPrefs, product],
   );
 
+  // Primary navigation is deliberately short; the rest lives under "More".
+  const { primaryItems, moreSections } = useMemo(() => {
+    const home = product === "sports" ? "/sports" : product === "club" ? "/club" : "/dashboard";
+    const order = [home, "/roster", "/events", "/payments", "/chats", "/tasks", "/pnm"];
+    const labels: Record<string, string> = {
+      [home]: "Home",
+      "/roster": "Members",
+      "/payments": "Dues",
+      "/chats": "Messages",
+      "/pnm": "Recruitment",
+    };
+    const all = sections.flatMap((section) => section.items);
+    const primary = order
+      .map((href) => all.find((item) => item.href === href))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .map((item) => ({ ...item, label: labels[item.href] ?? item.label }));
+    const primaryHrefs = new Set(primary.map((item) => item.href));
+    const seen = new Set<string>();
+    const rest = sections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) => {
+          if (primaryHrefs.has(item.href) || seen.has(item.href)) return false;
+          seen.add(item.href);
+          return true;
+        }),
+      }))
+      .filter((section) => section.items.length > 0);
+    return { primaryItems: primary, moreSections: rest };
+  }, [sections, product]);
+
+  const onMorePage = moreSections.some((section) =>
+    section.items.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`)),
+  );
+  const [moreOpenPref, setMoreOpenPref] = useState(false);
+  useEffect(() => {
+    try {
+      setMoreOpenPref(window.localStorage.getItem("touse.sidebar.more") === "1");
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const moreOpen = moreOpenPref || onMorePage;
+  function toggleMore(next: boolean) {
+    setMoreOpenPref(next);
+    try {
+      window.localStorage.setItem("touse.sidebar.more", next ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
   const loadSidebarPrefs = useMemo(
     () => async () => {
       try {
@@ -301,19 +353,49 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
         </div>
       )}
 
-      <nav className="scrollbar-hide flex-1 overflow-y-auto py-8">
-        {sections.map((section) => (
-          <div key={section.id}>
-            <p className="ds-sidebar-section-label">{section.title}</p>
-            {section.items.map((item) => (
-              <SidebarNavLink
-                key={`${section.id}-${item.href}`}
-                item={item}
-                active={isActive(item.href)}
+      <nav className="scrollbar-hide flex-1 overflow-y-auto py-3" aria-label="Main">
+        {/* The handful of screens used every day. */}
+        <div>
+          {primaryItems.map((item) => (
+            <SidebarNavLink key={`primary-${item.href}`} item={item} active={isActive(item.href)} />
+          ))}
+        </div>
+
+        {/* Everything else, one click away. Opens by itself when you are on one of its pages. */}
+        {moreSections.length > 0 && (
+          <div>
+            <button
+              type="button"
+              className="ds-sidebar-more-toggle"
+              aria-expanded={moreOpen}
+              aria-controls="sidebar-more"
+              onClick={() => toggleMore(!moreOpen)}
+            >
+              <span>More</span>
+              <ChevronDown
+                size={14}
+                aria-hidden
+                style={{ transform: moreOpen ? "rotate(180deg)" : "none", transition: "transform 120ms ease" }}
               />
-            ))}
+            </button>
+            {moreOpen && (
+              <div id="sidebar-more">
+                {moreSections.map((section) => (
+                  <div key={section.id}>
+                    <p className="ds-sidebar-section-label">{section.title}</p>
+                    {section.items.map((item) => (
+                      <SidebarNavLink
+                        key={`${section.id}-${item.href}`}
+                        item={item}
+                        active={isActive(item.href)}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        ))}
+        )}
       </nav>
 
       <div className="ds-sidebar-footer">
