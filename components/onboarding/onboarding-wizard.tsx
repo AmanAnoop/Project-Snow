@@ -53,10 +53,18 @@ const ORG_TYPES = [
 interface OnboardingWizardProps {
   mode?: "welcome" | "create";
   allowBackToDashboard?: boolean;
+  /** Email of the signed-in account, when there is one. */
+  signedInEmail?: string | null;
 }
 
-export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = false }: OnboardingWizardProps) {
+export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = false, signedInEmail = null }: OnboardingWizardProps) {
   const router = useRouter();
+
+  async function signOutAndSwitch() {
+    await createClient().auth.signOut();
+    // Full page load so the server sees the signed-out session.
+    window.location.assign("/login?next=/onboarding");
+  }
   const [step, setStep] = useState(mode === "create" ? 2 : 1);
   const [orgType, setOrgType] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -309,10 +317,25 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
               <ChevronRight size={16} style={{ color: "var(--color-text-muted)" }} />
             </div>
           </button>
-          <p className="type-small" style={{ textAlign: "center", color: "var(--color-text-muted)", margin: 0 }}>
-            Already have an account?{" "}
-            <Link href="/login?next=/onboarding" style={{ color: "var(--color-org-primary)" }}>Sign in</Link>
-          </p>
+          {signedInEmail ? (
+            // Already signed in: a "Sign in" link would only bounce straight
+            // back here, so say who is signed in and offer the way out.
+            <p className="type-small" style={{ textAlign: "center", color: "var(--color-text-muted)", margin: 0 }}>
+              Signed in as {signedInEmail}.{" "}
+              <button
+                type="button"
+                onClick={signOutAndSwitch}
+                style={{ color: "var(--color-org-primary)", background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer", textDecoration: "underline" }}
+              >
+                Use a different account
+              </button>
+            </p>
+          ) : (
+            <p className="type-small" style={{ textAlign: "center", color: "var(--color-text-muted)", margin: 0 }}>
+              Already have an account?{" "}
+              <Link href="/login?next=/onboarding" style={{ color: "var(--color-org-primary)" }}>Sign in</Link>
+            </p>
+          )}
         </div>
       )}
 

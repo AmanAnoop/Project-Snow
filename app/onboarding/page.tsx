@@ -37,7 +37,11 @@ export default async function OnboardingRoute({
   return (
     <>
       <OnboardingRegalTheme />
-      <OnboardingWizard mode={forceCreate ? "create" : "welcome"} allowBackToDashboard={forceCreate} />
+      <OnboardingWizard
+        mode={forceCreate ? "create" : "welcome"}
+        allowBackToDashboard={forceCreate}
+        signedInEmail={user?.email ?? null}
+      />
     </>
   );
 }
