@@ -3,6 +3,13 @@ import { createClient } from "@/lib/supabase/server";
 import { sendInviteEmail } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendSms, isWithinQuietHours } from "@/lib/twilio";
+import { can, GREEK_ROLES, SPORTS_ROLES, type RoleName } from "@/lib/permissions";
+
+const MAX_INVITES = 100;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Executive roles are assigned in Settings, never by an invite. */
+const NOT_INVITABLE = new Set(["owner", "president", "vice_president", "treasurer", "advisor", "university_admin", "campus_rec_admin"]);
+const KNOWN_ROLES = new Set<string>([...GREEK_ROLES, ...SPORTS_ROLES]);
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -11,12 +18,22 @@ export async function POST(request: Request) {
 
   const { orgId, email, emails, phone, phones, role, sendSms: sendSmsInvite } = await request.json();
   const emailList = Array.isArray(emails)
-    ? emails.map((e: string) => String(e).trim().toLowerCase()).filter(Boolean)
+    ? [...new Set(emails.map((e: string) => String(e).trim().toLowerCase()).filter(Boolean))] as string[]
     : email
       ? [String(email).trim().toLowerCase()]
       : [];
   if (!orgId || emailList.length === 0) {
     return NextResponse.json({ error: "orgId and at least one email required" }, { status: 400 });
+  }
+  if (emailList.length > MAX_INVITES) {
+    return NextResponse.json({ error: `Invite at most ${MAX_INVITES} people at a time` }, { status: 400 });
+  }
+  const invitedRole = String(role ?? "general_member");
+  if (!KNOWN_ROLES.has(invitedRole) || NOT_INVITABLE.has(invitedRole)) {
+    return NextResponse.json(
+      { error: "That role cannot be given by an invite. Invite as a member, then set the role in Settings." },
+      { status: 400 },
+    );
   }
 
   // Verify caller is an officer
@@ -25,9 +42,19 @@ export async function POST(request: Request) {
     .select("role")
     .eq("org_id", orgId)
     .eq("user_id", user.id)
-    .single();
+    .eq("status", "active")
+    .maybeSingle();
 
-  if (!membership) return NextResponse.json({ error: "Not a member" }, { status: 403 });
+  if (!membership || !can(String(membership.role) as RoleName, "edit_roster")) {
+    return NextResponse.json({ error: "Only officers who manage the roster can invite members" }, { status: 403 });
+  }
+
+  // People already on the roster are not added a second time.
+  const { data: rosterRows } = await supabase
+    .from("member_profiles")
+    .select("email")
+    .eq("org_id", orgId);
+  const onRoster = new Set((rosterRows ?? []).map((r) => String(r.email ?? "").toLowerCase()));
 
   const { data: org } = await supabase.from("organizations").select("name, invite_code").eq("id", orgId).single();
   const phoneList = Array.isArray(phones)
@@ -45,13 +72,21 @@ export async function POST(request: Request) {
 
   for (let i = 0; i < emailList.length; i++) {
     const targetEmail = emailList[i];
-    const targetPhone = phoneList[i] ?? phoneList[0] ?? null;
+    const targetPhone = phoneList[i] ?? null;
+    if (!EMAIL_RE.test(targetEmail)) {
+      results.push({ email: targetEmail, ok: false, error: "Not a valid email address" });
+      continue;
+    }
+    if (onRoster.has(targetEmail)) {
+      results.push({ email: targetEmail, ok: false, error: "Already on the roster" });
+      continue;
+    }
     const { data: profile, error } = await supabase.from("member_profiles").insert({
       org_id: orgId,
       full_name: targetEmail.split("@")[0],
       email: targetEmail,
       phone: targetPhone || null,
-      role: role ?? "general_member",
+      role: invitedRole,
       membership_status: "pending_invite",
     }).select().single();
 
