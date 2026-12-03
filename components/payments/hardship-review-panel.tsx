@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { Badge, Button, Card, CardHeader, EmptyState, Input } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Input } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface HardshipRow {
@@ -64,16 +64,8 @@ export function HardshipReviewPanel({ orgId }: HardshipReviewPanelProps) {
 
   const pending = rows.filter((r) => r.status === "pending");
 
-  if (loading) return <Card className="h-32 animate-pulse bg-surface-2 border-0">&nbsp;</Card>;
-
-  if (pending.length === 0) {
-    return (
-      <Card>
-        <CardHeader title="Hardship requests" />
-        <EmptyState title="No pending hardship requests" />
-      </Card>
-    );
-  }
+  // Only takes space when there is a request to decide.
+  if (loading || pending.length === 0) return null;
 
   return (
     <Card>

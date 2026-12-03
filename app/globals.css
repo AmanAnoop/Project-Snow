@@ -1864,3 +1864,10 @@ button.ds-row-list-item { cursor: pointer; }
 button.ds-row-list-item:active { background: var(--color-bg-subtle); }
 button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 .ds-table tbody tr:focus-visible { outline: 2px solid var(--color-org-primary); outline-offset: -2px; }
+/* Numeric columns: same typeface as everything else, right-aligned so digits line up. */
+.ds-table td.ds-td-num,
+.ds-table th.ds-td-num {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
