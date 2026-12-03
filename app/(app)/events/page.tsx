@@ -8,7 +8,8 @@ import {
   SearchInput, Skeleton,
 } from "@/components/ui";
 import type { Event } from "@/types";
-import { EventCard } from "@/components/events/event-card";
+import { EventRow } from "@/components/events/event-row";
+import { eventEndsAt } from "@/lib/event-time";
 import { EventsCalendarGrid } from "@/components/events/events-calendar-grid";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
@@ -33,6 +34,7 @@ export default function EventsPage() {
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<EventsViewMode>("list");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     setViewMode(getEventsViewPreference());
@@ -47,18 +49,26 @@ export default function EventsPage() {
   const loadEvents = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
-    const res = await fetch(`/api/events?org_id=${encodeURIComponent(orgId)}`);
-    if (!res.ok) {
+    setLoadError(false);
+    let all: Event[];
+    try {
+      const res = await fetch(`/api/events?org_id=${encodeURIComponent(orgId)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      all = (await res.json()) as Event[];
+    } catch {
+      setLoadError(true);
       setLoading(false);
       return;
     }
-    const all = (await res.json()) as Event[];
-    const now = new Date().toISOString();
+    const now = new Date();
 
+    // An event stays under "Upcoming" until it is over, so it is still there
+    // when people are being checked in.
     const filteredByTab = all.filter((e) => {
       if (tab === "draft") return e.status === "draft";
-      if (tab === "past") return new Date(e.starts_at) < new Date(now);
-      return e.status !== "draft" && new Date(e.starts_at) >= new Date(now);
+      if (e.status === "draft") return false;
+      const over = eventEndsAt(e) <= now;
+      return tab === "past" ? over : !over;
     });
 
     filteredByTab.sort((a, b) => {
@@ -94,7 +104,7 @@ export default function EventsPage() {
     <div className="ds-page-stack">
       <PageHeader
         title="Events"
-        description="Everything coming up — RSVP, check in, and stay in the loop"
+        description="RSVP, check in and see what is coming up."
         action={
           !permLoading && can("manage_events") ? (
             <Link href="/events/new">
@@ -184,11 +194,18 @@ export default function EventsPage() {
       )}
 
       {(loading || orgLoading) ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 rounded-xl" />
+        <div className="space-y-2" aria-busy="true" aria-label="Loading events">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 rounded-[10px]" />
           ))}
         </div>
+      ) : loadError ? (
+        <EmptyState
+          icon={<Calendar size={24} />}
+          title="Events could not be loaded"
+          description="Check your connection and try again."
+          action={<Button size="sm" variant="secondary" onClick={loadEvents}>Try again</Button>}
+        />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Calendar size={24} />}
@@ -204,20 +221,22 @@ export default function EventsPage() {
           description={
             selectedDate
               ? "Pick another day on the calendar or clear the filter."
-              : "Create an event to get started."
-          }
-          action={
-            !permLoading && can("manage_events") && !selectedDate ? (
-              <Link href="/events/new"><Button size="sm" icon={<Plus size={14} />}>New event</Button></Link>
-            ) : undefined
+              : tab === "upcoming" && !permLoading && can("manage_events")
+                ? "Use New event to add the next one."
+                : "Nothing to show here yet."
           }
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.slice(0, 50).map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
+        <>
+          <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-[10px] border border-border bg-card p-0">
+            {filtered.slice(0, 50).map((event) => (
+              <EventRow key={event.id} event={event} canCheckIn={!permLoading && can("manage_events")} />
+            ))}
+          </ul>
+          {filtered.length > 50 && (
+            <p className="m-0 text-[13px] text-muted">Showing the first 50 of {filtered.length}. Search to narrow the list.</p>
+          )}
+        </>
       )}
     </div>
   );
