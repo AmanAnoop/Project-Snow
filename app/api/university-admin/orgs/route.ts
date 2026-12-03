@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getUniversityAdminCampuses, isUniversityAdminEmail } from "@/lib/university-admin";
+import { getUniversityAdminCampuses, isUniversityAdminUser } from "@/lib/university-admin";
 
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user?.email || !isUniversityAdminEmail(user.email)) {
+  if (!user || !isUniversityAdminUser(user)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -17,9 +17,9 @@ export async function GET() {
     .select("id, name, type, campus, council_or_league, created_at")
     .order("name");
 
-  if (campuses.length > 0) {
-    query = query.in("campus", campuses);
-  }
+  // No campus list configured means no organizations, not all of them.
+  if (campuses.length === 0) return NextResponse.json({ campuses: [], orgs: [] });
+  query = query.in("campus", campuses);
 
   const { data: orgs, error } = await query.limit(500);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -49,7 +49,7 @@ export async function GET() {
   }
 
   return NextResponse.json({
-    campuses: campuses.length > 0 ? campuses : ["all"],
+    campuses,
     orgs: (orgs ?? []).map((o) => ({
       ...o,
       memberCount: memberCounts[o.id] ?? 0,

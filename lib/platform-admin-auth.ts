@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isPlatformAdminEmail } from "@/lib/platform-admin";
+import { isPlatformAdminUser } from "@/lib/platform-admin";
 
 export async function requirePlatformAdmin(
   supabase: SupabaseClient,
@@ -11,10 +11,7 @@ export async function requirePlatformAdmin(
     return { ok: false, status: 401, error: "Unauthorized" };
   }
   // The allowlist is by email, so the address must be one the user has proven they own.
-  if (!user.email_confirmed_at) {
-    return { ok: false, status: 403, error: "Forbidden" };
-  }
-  if (!isPlatformAdminEmail(user.email)) {
+  if (!isPlatformAdminUser(user)) {
     return { ok: false, status: 403, error: "Forbidden" };
   }
   return { ok: true, email: user.email };

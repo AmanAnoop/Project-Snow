@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { createClient } from "@supabase/supabase-js";
+import { pacificToday } from "@/lib/payment-checkout";
 import { createNotification } from "@/lib/notifications";
 
 function getServiceClient() {
@@ -16,7 +17,9 @@ export async function GET(request: Request) {
   }
 
   const supabase = getServiceClient();
-  const today = new Date().toISOString().slice(0, 10);
+  // Same calendar the late fee uses, so a charge is never marked overdue
+  // while it is still the due date on the west coast.
+  const today = pacificToday();
 
   const { data: toMark, error: fetchErr } = await supabase
     .from("payments")

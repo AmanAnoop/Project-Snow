@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { isPlatformAdminEmail } from "@/lib/platform-admin";
+import { isPlatformAdminUser } from "@/lib/platform-admin";
 import { IMPERSONATE_ORG_COOKIE } from "@/lib/platform-impersonate";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { isOrgSuspended } from "@/lib/platform-feature-flags";
@@ -14,9 +14,9 @@ export default async function SuspendedPage() {
 
   const cookieStore = await cookies();
   const impersonating = Boolean(cookieStore.get(IMPERSONATE_ORG_COOKIE)?.value)
-    && isPlatformAdminEmail(user.email);
+    && isPlatformAdminUser(user);
 
-  if (impersonating || isPlatformAdminEmail(user.email)) {
+  if (impersonating || isPlatformAdminUser(user)) {
     redirect("/dashboard");
   }
 

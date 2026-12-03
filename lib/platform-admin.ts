@@ -12,3 +12,14 @@ export function isPlatformAdminEmail(email: string | null | undefined): boolean 
   if (admins.length === 0) return false;
   return admins.includes(email.toLowerCase());
 }
+
+type AdminCandidate = { email?: string | null; email_confirmed_at?: string | null } | null | undefined;
+
+/**
+ * The allowlist is by email address, so it only counts when the account has
+ * proven it owns that address. Use this, not isPlatformAdminEmail, for any
+ * access decision.
+ */
+export function isPlatformAdminUser(user: AdminCandidate): boolean {
+  return Boolean(user?.email && user.email_confirmed_at && isPlatformAdminEmail(user.email));
+}

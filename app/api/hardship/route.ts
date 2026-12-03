@@ -130,7 +130,8 @@ export async function POST(request: Request) {
     action: "hardship_request_submitted",
     resource_type: "hardship_requests",
     resource_id: requestRow.id,
-    metadata: { arrangement, reason: String(reason).slice(0, 100) },
+    // The reason is private to the finance officers; it stays in hardship_requests.
+    metadata: { arrangement },
   });
 
   return NextResponse.json(requestRow, { status: 201 });

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
-import { isPlatformAdminEmail } from "@/lib/platform-admin";
+import { isPlatformAdminUser } from "@/lib/platform-admin";
 import {
   IMPERSONATE_ORG_COOKIE,
   isPlatformImpersonationEnabled,
@@ -60,7 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const impersonating =
     Boolean(impersonateOrgId)
     && isPlatformImpersonationEnabled()
-    && isPlatformAdminEmail(user.email);
+    && isPlatformAdminUser(user);
 
   if (impersonating && impersonateOrgId) {
     const idx = orgs.findIndex((o) => o.id === impersonateOrgId);
@@ -85,7 +85,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     activeOrgRecord
     && isOrgSuspended(activeOrgRecord.settings)
     && !impersonating
-    && !isPlatformAdminEmail(user.email),
+    && !isPlatformAdminUser(user),
   );
 
   let featureFlags: Record<string, boolean> = {};
