@@ -11,7 +11,6 @@ import {
   Input, Modal, PageHeader, Select,
 } from "@/components/ui";
 import { downloadCsv, formatCurrency } from "@/lib/utils";
-import { PaymentStats } from "@/components/payments/payment-stats";
 import { PaymentList, type PaymentWithMember } from "@/components/payments/payment-list";
 import type { MemberProfile } from "@/types";
 import { PaymentDetailModal } from "@/components/payments/payment-detail-modal";
@@ -100,7 +99,6 @@ export default function PaymentsPage() {
   const totalExpected = visiblePayments.reduce((s, p) => s + Number(p.amount), 0);
   const totalCollected = visiblePayments.reduce((s, p) => s + Number(p.paid_amount), 0);
   const overdue = visiblePayments.filter((p) => p.status === "overdue");
-  const pending = visiblePayments.filter((p) => p.status === "pending");
 
   async function createCharge() {
     if (!orgId || !charge.title || !charge.amount) return;
@@ -200,22 +198,16 @@ export default function PaymentsPage() {
         }
       />
 
-      {!canViewAll && (
-        <p className="m-0 text-[13px] text-muted">
-          You are viewing your own payments. Your treasurer sees chapter-wide collections.
-        </p>
-      )}
-
       {canViewAll && (
         <dl className="m-0 grid grid-cols-3 overflow-hidden rounded-[10px] border border-border bg-card">
           {[
-            { label: "Outstanding", value: formatCurrency(Math.max(0, totalExpected - totalCollected)), tone: undefined },
+            { label: "Outstanding", value: loading ? "—" : formatCurrency(Math.max(0, totalExpected - totalCollected)), tone: undefined },
             {
               label: "Collected",
-              value: formatCurrency(totalCollected),
+              value: loading ? "—" : formatCurrency(totalCollected),
               sub: totalExpected > 0 ? `${Math.round((totalCollected / totalExpected) * 100)}% of ${formatCurrency(totalExpected)}` : undefined,
             },
-            { label: "Overdue", value: String(overdue.length), sub: overdue.length === 1 ? "charge" : "charges", tone: overdue.length > 0 ? "var(--color-error)" : undefined },
+            { label: "Overdue", value: loading ? "—" : String(overdue.length), sub: overdue.length === 1 ? "charge" : "charges", tone: overdue.length > 0 ? "var(--color-error)" : undefined },
           ].map((stat, index) => (
             <div key={stat.label} className={`min-w-0 px-3 py-3 sm:px-5 sm:py-4 ${index > 0 ? "border-l border-border" : ""}`}>
               <dt className="text-[12px] font-medium text-muted">{stat.label}</dt>
@@ -261,18 +253,29 @@ export default function PaymentsPage() {
         </>
       ) : (
         <>
-          <PaymentStats
-            totalExpected={totalExpected}
-            totalCollected={totalCollected}
-            pendingCount={pending.length}
-            overdueCount={overdue.length}
-          />
+          {!loading && visiblePayments.length > 0 && (() => {
+            const owed = Math.max(0, totalExpected - totalCollected);
+            return (
+              <div className="rounded-[10px] border border-border bg-card px-4 py-4 sm:px-5">
+                <p className="m-0 text-[13px] font-medium text-muted">{owed > 0 ? "You owe" : "You are all paid up"}</p>
+                <p className="m-0 mt-1 text-[28px] font-semibold leading-[34px]" style={{ color: overdue.length > 0 ? "var(--color-error)" : undefined }}>
+                  {formatCurrency(owed)}
+                </p>
+                {overdue.length > 0 && (
+                  <p className="m-0 mt-1 text-[13px] text-muted">
+                    {overdue.length} {overdue.length === 1 ? "charge is" : "charges are"} past due.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
           {loading ? (
             <PaymentList payments={[]} loading />
           ) : visiblePayments.length === 0 ? (
             <EmptyState icon={<DollarSign size={24} />} title="No payments" description="Your payment history will appear here." />
           ) : (
             <PaymentList
+              ownView
               payments={visiblePayments}
               stripeCheckoutEnabled={stripeCheckoutEnabled}
               onSelect={(p) => setSelectedPayment(p)}

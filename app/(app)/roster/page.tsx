@@ -103,6 +103,7 @@ export default function RosterPage() {
   }, [orgId]);
 
   const showPayment = can(myRole, "view_payments") || can(myRole, "manage_payments");
+  const canEditRoster = can(myRole, "edit_roster");
 
   const filtered = members.filter((m) => {
     const q = query.toLowerCase();
@@ -213,9 +214,9 @@ export default function RosterPage() {
     <div className="ds-page-stack">
       <PageHeader
         title={isSportsOrg(orgType) ? "Team Roster" : "Member Roster"}
-        description={`${members.length} members${invitedMembers.length ? ` · ${invitedMembers.length} invited` : ""}`}
+        description={loading ? "Loading…" : `${members.length} ${members.length === 1 ? "member" : "members"}${invitedMembers.length ? ` · ${invitedMembers.length} invited` : ""}`}
         breadcrumb={isSportsOrg(orgType) ? "Team" : "Organization"}
-        action={
+        action={canEditRoster ? (
           <div className="flex gap-2 flex-wrap">
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
             <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
@@ -231,6 +232,7 @@ export default function RosterPage() {
               ]}
             />
           </div>
+        ) : undefined
         }
       />
 
@@ -238,22 +240,24 @@ export default function RosterPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-center">
+        {canEditRoster && (
         <div className="flex gap-1 p-1 rounded-lg bg-surface-1 border border-border">
           <button
             type="button"
             className={`px-3 py-1.5 text-sm rounded-md ${rosterTab === "roster" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}
             onClick={() => setRosterTab("roster")}
           >
-            Roster ({members.length})
+            Roster{loading ? "" : ` (${members.length})`}
           </button>
           <button
             type="button"
             className={`px-3 py-1.5 text-sm rounded-md ${rosterTab === "invited" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}
             onClick={() => setRosterTab("invited")}
           >
-            Invited ({invitedMembers.length})
+            Invited{loading ? "" : ` (${invitedMembers.length})`}
           </button>
         </div>
+        )}
         {rosterTab === "roster" && (
           <>
         <SearchInput
@@ -270,6 +274,7 @@ export default function RosterPage() {
         >
           {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
+        {showPayment && (
         <select
           value={paymentFilter}
           onChange={(e) => setPaymentFilter(e.target.value)}
@@ -278,6 +283,7 @@ export default function RosterPage() {
         >
           {PAYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
+        )}
           </>
         )}
       </div>
