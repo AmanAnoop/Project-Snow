@@ -9,7 +9,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Avatar, Button, Card, Input, StatCard,
+  Avatar, Button, Card, Input,
 } from "@/components/ui";
 
 interface Attendee {
@@ -20,6 +20,12 @@ interface Attendee {
   checked_in: boolean;
   checked_in_at: string | null;
   member_profiles?: { full_name: string; profile_photo_url: string | null } | null;
+}
+
+interface RosterMember {
+  id: string;
+  full_name: string;
+  profile_photo_url: string | null;
 }
 
 interface PnmInviteAttendee {
@@ -40,6 +46,7 @@ export default function CheckInPage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [attendees, setAttendees] = useState<Attendee[]>([]);
   const [pnmInvites, setPnmInvites] = useState<PnmInviteAttendee[]>([]);
+  const [roster, setRoster] = useState<RosterMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"list" | "qr">("list");
@@ -61,7 +68,16 @@ export default function CheckInPage() {
     const eventRes = await supabase.from("events").select("id, title, starts_at, type, org_id").eq("id", eventId).single();
     const org = eventRes.data ? String((eventRes.data as Record<string, unknown>).org_id ?? "") : "";
 
-    const [rsvpRes, pnmRes] = await Promise.all([
+    const [rosterRes, rsvpRes, pnmRes] = await Promise.all([
+      // The whole active roster, so a member who never RSVP'd can still be checked in at the door.
+      org
+        ? supabase
+            .from("member_profiles")
+            .select("id, full_name, profile_photo_url")
+            .eq("org_id", org)
+            .in("membership_status", ["active", "new_member"])
+            .order("full_name")
+        : Promise.resolve({ data: [] }),
       supabase.from("event_rsvps").select("*, member_profiles(full_name, profile_photo_url)").eq("event_id", eventId).order("checked_in", { ascending: true }),
       org
         ? supabase
@@ -78,6 +94,7 @@ export default function CheckInPage() {
       setOrgId(String(ev.org_id ?? ""));
     }
     setAttendees((rsvpRes.data ?? []) as Attendee[]);
+    setRoster((rosterRes.data ?? []) as RosterMember[]);
     setPnmInvites((pnmRes.data ?? []) as unknown as PnmInviteAttendee[]);
     setLoading(false);
   }, [supabase, eventId]);
@@ -117,6 +134,37 @@ export default function CheckInPage() {
       }
     } else {
       toast.success("Checked in ✓");
+    }
+  }
+
+  /** Check in a member who has no RSVP for this event. */
+  async function checkInMember(member: RosterMember) {
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("event_rsvps")
+      .insert({
+        event_id: eventId,
+        member_id: member.id,
+        status: "going",
+        checked_in: true,
+        checked_in_at: now,
+        check_in_method: "manual",
+      })
+      .select("*, member_profiles(full_name, profile_photo_url)")
+      .single();
+    if (error) { toast.error(error.message); return; }
+    setAttendees((prev) => [data as Attendee, ...prev]);
+
+    if (orgId && event?.type) {
+      const res = await fetch("/api/attendance-points/award", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, memberId: member.id, eventId, eventType: String(event.type) }),
+      });
+      const result = res.ok ? await res.json().catch(() => null) : null;
+      toast.success(result?.awarded ? `${member.full_name} checked in, +${result.points} points` : `${member.full_name} checked in`);
+    } else {
+      toast.success(`${member.full_name} checked in`);
     }
   }
 
@@ -253,6 +301,11 @@ export default function CheckInPage() {
 
   const [walkInName, setWalkInName] = useState("");
 
+  const rsvpMemberIds = new Set(attendees.map((a) => a.member_id).filter(Boolean));
+  const withoutRsvp = roster.filter(
+    (m) => !rsvpMemberIds.has(m.id) && (!query || m.full_name.toLowerCase().includes(query.toLowerCase())),
+  );
+
   return (
     <div className="space-y-4 max-w-lg mx-auto">
       <div className="flex items-start justify-between gap-3">
@@ -267,11 +320,18 @@ export default function CheckInPage() {
         </a>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <StatCard title="Checked in" value={checked} deltaType="up" icon={<CheckCircle2 size={16} />} />
-        <StatCard title="RSVPs" value={total} icon={<List size={16} />} />
-        <StatCard title="Rate" value={total > 0 ? `${Math.round((checked / total) * 100)}%` : "—"} icon={<CheckCircle2 size={16} />} />
-      </div>
+      <dl className="m-0 grid grid-cols-3 overflow-hidden rounded-[10px] border border-border bg-card">
+        {[
+          { label: "Checked in", value: String(checked) },
+          { label: "RSVP'd going", value: String(total) },
+          { label: "Turnout", value: total > 0 ? `${Math.round((checked / total) * 100)}%` : "—" },
+        ].map((stat, index) => (
+          <div key={stat.label} className={`min-w-0 px-3 py-3 ${index > 0 ? "border-l border-border" : ""}`}>
+            <dt className="truncate text-[12px] font-medium text-muted">{stat.label}</dt>
+            <dd className="m-0 mt-1 text-[20px] font-semibold leading-7 text-foreground">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {/* Progress bar */}
       {total > 0 && (
@@ -351,7 +411,7 @@ export default function CheckInPage() {
           {/* Search */}
           <Input
             icon={<Search size={15} />}
-            placeholder="Search attendees..."
+            placeholder="Search members and guests"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -391,7 +451,7 @@ export default function CheckInPage() {
                     <Avatar name={a.member_profiles?.full_name ?? a.guest_name ?? "?"} src={a.member_profiles?.profile_photo_url} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
-                      <p className="text-xs text-muted-foreground">{a.guest_name ? "Walk-in / guest" : "RSVP: going"}</p>
+                      <p className="text-xs text-muted-foreground">{a.guest_name ? "Walk-in / guest" : `RSVP: ${String(a.status ?? "none").replace("_", " ")}`}</p>
                     </div>
                     <Button size="sm" icon={<Check size={14} />} onClick={() => checkIn(a.id)}>
                       Check in
@@ -409,9 +469,29 @@ export default function CheckInPage() {
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
                       <p className="text-xs text-green-600">Checked in {a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
                     </div>
-                    <button onClick={() => undoCheckIn(a.id)} className="text-muted-foreground hover:text-foreground">
-                      <X size={14} />
+                    <button
+                      type="button"
+                      onClick={() => undoCheckIn(a.id)}
+                      aria-label={`Undo check-in for ${a.member_profiles?.full_name ?? a.guest_name ?? "attendee"}`}
+                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={16} aria-hidden />
                     </button>
+                  </div>
+                ))}
+
+                {withoutRsvp.length > 0 && (
+                  <p className="pt-3 text-[13px] font-semibold text-muted-foreground">
+                    Members without an RSVP ({withoutRsvp.length})
+                  </p>
+                )}
+                {withoutRsvp.map((m) => (
+                  <div key={m.id} className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card">
+                    <Avatar name={m.full_name} src={m.profile_photo_url} size="sm" />
+                    <p className="m-0 min-w-0 flex-1 truncate text-sm font-medium text-foreground">{m.full_name}</p>
+                    <Button size="sm" variant="secondary" icon={<Check size={14} />} onClick={() => checkInMember(m)}>
+                      Check in
+                    </Button>
                   </div>
                 ))}
 
@@ -439,8 +519,13 @@ export default function CheckInPage() {
                       <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
                       <p className="text-xs text-green-600">PNM checked in {p.checked_in_at ? new Date(p.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
                     </div>
-                    <button onClick={() => undoPnmCheckIn(p.id)} className="text-muted-foreground hover:text-foreground">
-                      <X size={14} />
+                    <button
+                      type="button"
+                      onClick={() => undoPnmCheckIn(p.id)}
+                      aria-label={`Undo check-in for ${p.pnm_leads?.full_name ?? "PNM"}`}
+                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={16} aria-hidden />
                     </button>
                   </div>
                 ))}
