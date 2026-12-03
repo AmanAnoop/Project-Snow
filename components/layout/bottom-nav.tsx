@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Calendar,
-  Camera,
-  CheckSquare,
+  CircleDollarSign,
   Home,
   LayoutGrid,
   Menu,
+  MessageCircle,
   Plane,
   Shield,
   Trophy,
@@ -50,9 +50,8 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
         : [
             { href: homeHref, label: "Home", icon: Home },
             { href: "/events", label: "Events", icon: Calendar },
-            { href: "/social", label: "Photos", icon: Camera },
-            { href: "/payments", label: "Pay", icon: LayoutGrid },
-            { href: "/tasks", label: "Tasks", icon: CheckSquare },
+            { href: "/payments", label: "Dues", icon: CircleDollarSign },
+            { href: "/chats", label: "Messages", icon: MessageCircle },
           ];
 
   return (

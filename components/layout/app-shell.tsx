@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Dialog, SheetContent } from "@/components/ui/dialog";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { ServiceWorkerRegister } from "@/components/layout/service-worker-register";
@@ -37,6 +39,9 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const pathname = usePathname();
+  // Choosing a destination in the phone drawer closes it.
+  useEffect(() => { setSidebarOpen(false); }, [pathname]);
   const hasGreekMembership = userHasGreekOrg(orgs);
 
   return (
@@ -54,27 +59,20 @@ export function AppShell({
         />
       </div>
 
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="absolute inset-0"
-            style={{ background: "var(--modal-backdrop)" }}
-            onClick={() => setSidebarOpen(false)}
-            aria-hidden
+      {/* Phone navigation drawer: focus-trapped, closes on Escape or outside tap. */}
+      <Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <SheetContent label="Navigation" className="lg:hidden">
+          <Sidebar
+            org={org}
+            orgs={orgs}
+            profile={profile}
+            orgType={org?.type ?? "general_org"}
+            featureFlags={featureFlags}
+            onClose={() => setSidebarOpen(false)}
+            mobile
           />
-          <div className="relative z-10 h-full">
-            <Sidebar
-              org={org}
-              orgs={orgs}
-              profile={profile}
-              orgType={org?.type ?? "general_org"}
-              featureFlags={featureFlags}
-              onClose={() => setSidebarOpen(false)}
-              mobile
-            />
-          </div>
-        </div>
-      )}
+        </SheetContent>
+      </Dialog>
 
       <div className="ds-main">
         <div className="ds-main-inner">

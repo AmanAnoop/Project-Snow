@@ -273,13 +273,13 @@ export async function loadDashboardData(
   ] = await Promise.all([
     supabase
       .from("member_profiles")
-      .select("*, profiles:user_id(avatar_url)")
+      .select("*")
       .eq("org_id", orgId)
       .order("full_name"),
     supabase
       .from("member_profiles")
       .select(
-        "id, full_name, membership_status, payment_status, attendance_rate, forms_completed, forms_required, created_at, is_injured, user_id, profile_photo_url, profiles:user_id(avatar_url)",
+        "id, full_name, membership_status, payment_status, attendance_rate, forms_completed, forms_required, created_at, is_injured, user_id, profile_photo_url",
       )
       .eq("org_id", orgId)
       .eq("user_id", userId)
@@ -369,6 +369,22 @@ export async function loadDashboardData(
       .order("created_at", { ascending: false })
       .limit(200),
   ]);
+
+  // Account avatars are attached in a second query. The roster has no
+  // foreign key to profiles, so embedding them made the whole roster query
+  // fail and the dashboard showed zero members.
+  {
+    type WithAvatar = { user_id?: string | null; profiles?: { avatar_url?: string | null } | null };
+    const rosterRows = (membersRes.data ?? []) as WithAvatar[];
+    const mine = (myProfileRes.data ?? null) as WithAvatar | null;
+    const userIds = [...new Set([...rosterRows, ...(mine ? [mine] : [])].map((m) => m.user_id).filter(Boolean))] as string[];
+    if (userIds.length > 0) {
+      const { data: avatarRows } = await supabase.from("profiles").select("id, avatar_url").in("id", userIds);
+      const avatars = new Map((avatarRows ?? []).map((r) => [String(r.id), r.avatar_url as string | null]));
+      for (const m of rosterRows) if (m.user_id) m.profiles = { avatar_url: avatars.get(m.user_id) ?? null };
+      if (mine?.user_id) mine.profiles = { avatar_url: avatars.get(mine.user_id) ?? null };
+    }
+  }
 
   const members = enrichMemberPhotos(
     filterRosterMembers((membersRes.data ?? []) as MemberProfile[]),

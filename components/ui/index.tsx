@@ -1,5 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 /* ── Button ─────────────────────────────────────────────── */
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline";
@@ -351,74 +353,21 @@ export function ActionMenu({
   items: ActionMenuItem[];
   className?: string;
 }) {
-  const [open, setOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    function onDoc(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
-
   return (
-    <div ref={ref} className={cn("relative inline-block", className)}>
-      <Button
-        size="sm"
-        icon={<span style={{ fontSize: 10, marginLeft: 2 }}>▾</span>}
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-      >
-        {label}
-      </Button>
-      {open && (
-        <div
-          role="menu"
-          className="ds-card"
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "calc(100% + 6px)",
-            zIndex: 50,
-            minWidth: 200,
-            padding: 6,
-            boxShadow: "var(--shadow-lg)",
-          }}
-        >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                item.onClick();
-              }}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "8px 12px",
-                fontSize: 13,
-                border: "none",
-                borderRadius: 6,
-                background: "transparent",
-                color: "var(--color-text-primary)",
-                cursor: item.disabled ? "not-allowed" : "pointer",
-                opacity: item.disabled ? 0.5 : 1,
-              }}
-              className="hover:bg-bg-subtle"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" className={className} icon={<span style={{ fontSize: 10, marginLeft: 2 }} aria-hidden>▾</span>}>
+          {label}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {items.map((item) => (
+          <DropdownMenuItem key={item.label} disabled={item.disabled} onSelect={() => item.onClick()}>
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -696,35 +645,23 @@ const modalMax: Record<string, string> = {
 };
 
 export function Modal({ open, onClose, title, description, children, footer, size = "md" }: ModalProps) {
-  React.useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
-  }, [open]);
-
-  if (!open) return null;
-
   return (
-    <div className="ds-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={onClose}>
-      <div className="ds-modal-panel" style={{ maxWidth: modalMax[size] }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: "20px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", justifyContent: "space-between", gap: 16 }}>
-          <div>
-            <h2 id="modal-title" className="type-h2" style={{ margin: 0 }}>{title}</h2>
-            {description && <p className="type-small" style={{ margin: "8px 0 0" }}>{description}</p>}
-          </div>
-          <button type="button" className="ds-btn ds-btn-ghost ds-btn-icon" onClick={onClose} aria-label="Close dialog">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent maxWidth={modalMax[size]}>
+        <div style={{ padding: "20px 56px 16px 24px", borderBottom: "1px solid var(--color-border)" }}>
+          <DialogTitle className="type-h2" style={{ margin: 0 }}>{title}</DialogTitle>
+          {description
+            ? <DialogDescription className="type-small" style={{ margin: "8px 0 0" }}>{description}</DialogDescription>
+            : <DialogDescription className="sr-only">{title}</DialogDescription>}
         </div>
-        <div style={{ padding: "20px 24px", maxHeight: "70vh", overflowY: "auto" }}>{children}</div>
+        <div style={{ padding: "20px 24px", overflowY: "auto", flex: 1 }}>{children}</div>
         {footer && (
-          <div style={{ padding: "16px 24px", borderTop: "1px solid var(--color-border)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <div style={{ padding: "16px 24px", borderTop: "1px solid var(--color-border)", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
             {footer}
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -883,7 +820,7 @@ export function PageHeader({ title, description, action, breadcrumb, orgLabel, c
         <h1 className="type-h1" style={{ margin: 0 }}>{title}</h1>
         {description && <p className="type-body" style={{ margin: "8px 0 0", color: "var(--color-text-secondary)" }}>{description}</p>}
       </div>
-      {action && <div style={{ flexShrink: 0 }}>{action}</div>}
+      {action && <div className="ds-page-header-actions">{action}</div>}
     </header>
   );
 }
