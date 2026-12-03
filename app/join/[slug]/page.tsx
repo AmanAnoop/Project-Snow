@@ -149,7 +149,7 @@ export default function PnmInterestFormPage() {
 
         <Card>
           <div className="space-y-4">
-            <Input label="Full name *" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Alex Johnson" />
+            <Input label="Full name" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Alex Johnson" />
             <div className="grid grid-cols-2 gap-3">
               <Input label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@college.edu" />
               <Input label="Phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1 (555) 000-0000" />
