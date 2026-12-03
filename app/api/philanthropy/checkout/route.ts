@@ -3,8 +3,11 @@ import { createPhilanthropyCheckout } from "@/lib/stripe";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isStripeConfigured } from "@/lib/integrations";
+import { limitPublicRequest } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = limitPublicRequest(request, "donate-checkout", { limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
   if (!isStripeConfigured()) {
     return NextResponse.json({ error: "Stripe is not configured" }, { status: 503 });
   }
@@ -13,8 +16,8 @@ export async function POST(request: Request) {
   const body = await request.json();
   const { campaignId, amount, donorName, donorEmail, message, isAnonymous } = body;
 
-  if (!campaignId || !amount || Number(amount) <= 0) {
-    return NextResponse.json({ error: "campaignId and positive amount required" }, { status: 400 });
+  if (!campaignId || !Number.isFinite(Number(amount)) || Number(amount) < 1 || Number(amount) > 100_000) {
+    return NextResponse.json({ error: "campaignId and an amount between $1 and $100,000 required" }, { status: 400 });
   }
 
   const { data: campaign } = await supabase

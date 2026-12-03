@@ -31,6 +31,9 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/f/") ||
     pathname.startsWith("/pnm-event/") ||
     pathname.startsWith("/api/forms/share") ||
+    pathname.startsWith("/api/payments/parent") ||
+    pathname.startsWith("/api/philanthropy/checkout") ||
+    pathname.startsWith("/api/join/interest") ||
     pathname.startsWith("/api/forms/responses/public") ||
     pathname.startsWith("/api/events/pnm-invite") ||
     pathname.startsWith("/api/events/pnm-rsvp") ||

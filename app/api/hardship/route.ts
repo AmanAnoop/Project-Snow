@@ -115,8 +115,10 @@ export async function POST(request: Request) {
   await insertTaskRow(supabase, {
     org_id: orgId,
     created_by: user.id,
-    title: `Hardship request — ${memberName}`,
-    description: `Member: ${memberName}\nRequested arrangement: ${arrangement}\nAmount: $${requestedAmount ?? "—"}\nReason: ${reason}\n\n${additionalContext ?? ""}`,
+    // Tasks are readable by the whole chapter, so the task carries no name,
+    // amount or reason. Finance officers open the request itself.
+    title: "Review a dues assistance request",
+    description: "A member asked for help with dues. Open Payments → Hardship requests to review it.",
     priority: "high",
     status: "todo",
     tags: tagsWithType(["hardship", "dues", "treasurer"], "financial"),
@@ -139,7 +141,7 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { id, orgId, status, approvedAmount } = await request.json();
+  const { id, orgId, status, approvedAmount, paymentId } = await request.json();
   if (!id || !orgId || !["approved", "denied"].includes(status)) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
@@ -178,22 +180,42 @@ export async function PATCH(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // An approved amount changes exactly one charge: the one named in the
+  // request, or the member's only open charge. With several open charges and
+  // none named, nothing is changed and the treasurer adjusts the right one.
+  let adjustedPaymentId: string | null = null;
+  let adjustmentNote: string | null = null;
   if (status === "approved" && existing?.member_id && approvedAmount != null) {
     const newAmount = Math.max(0, Number(approvedAmount));
     const { data: memberPayments } = await supabase
       .from("payments")
-      .select("id, amount, paid_amount")
+      .select("id, amount, paid_amount, notes")
       .eq("org_id", orgId)
       .eq("member_id", existing.member_id)
       .in("status", ["pending", "overdue", "partial"]);
 
-    for (const p of memberPayments ?? []) {
-      const paid = Number(p.paid_amount ?? 0);
+    const open = memberPayments ?? [];
+    const target = paymentId
+      ? open.find((p) => p.id === paymentId)
+      : open.length === 1 ? open[0] : undefined;
+
+    if (target) {
+      const paid = Number(target.paid_amount ?? 0);
       const adjusted = Math.max(paid, newAmount);
-      await supabase
+      const original = Number(target.amount);
+      const note = `Hardship adjustment: was $${original.toFixed(2)}`;
+      const { error: adjustErr } = await supabase
         .from("payments")
-        .update({ amount: adjusted })
-        .eq("id", p.id);
+        .update({
+          amount: adjusted,
+          notes: target.notes ? `${target.notes}\n${note}` : note,
+          ...(adjusted <= paid ? { status: "paid", paid_at: new Date().toISOString() } : {}),
+        })
+        .eq("id", target.id);
+      if (adjustErr) return NextResponse.json({ error: adjustErr.message }, { status: 500 });
+      adjustedPaymentId = String(target.id);
+    } else if (open.length > 1) {
+      adjustmentNote = "This member has more than one open charge, so no amount was changed. Adjust the right charge in Payments.";
     }
   }
 
@@ -209,5 +231,5 @@ export async function PATCH(request: Request) {
     void triggerBudgetSyncForOrg(orgId, user.id);
   }
 
-  return NextResponse.json({ success: true, request: data });
+  return NextResponse.json({ success: true, request: data, adjustedPaymentId, adjustmentNote });
 }

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import { limitPublicRequest } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = limitPublicRequest(request, "join-interest", { limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
   const body = await request.json();
   const {
     inviteCode,

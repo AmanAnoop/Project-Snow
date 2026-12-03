@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { localInputToIso } from "@/lib/datetime-local";
 import {
   Mail, Plus, Send,
 } from "lucide-react";
@@ -119,7 +120,7 @@ export default function CommsPage() {
     const res = await fetch("/api/comms/schedule", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId, ...scheduleDraft }),
+      body: JSON.stringify({ orgId, ...scheduleDraft, scheduledFor: localInputToIso(scheduleDraft.scheduledFor) }),
     });
     if (res.ok) {
       toast.success("Message scheduled");
