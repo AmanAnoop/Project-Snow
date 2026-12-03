@@ -32,7 +32,37 @@ export const DASHBOARD_WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   chapter_links: "Chapter dashboard links",
 };
 
-export const DEFAULT_DASHBOARD_LAYOUT: DashboardWidgetId[] = [...DASHBOARD_WIDGET_IDS];
+/** Default order: the money and the week first, reference material after. */
+export const DEFAULT_DASHBOARD_LAYOUT: DashboardWidgetId[] = [
+  "stats_primary",
+  "unpaid",
+  "officer_tasks",
+  "events",
+  "announcements",
+  "deadlines",
+  "health",
+  "compliance",
+  "stats_secondary",
+  "attendance_chart",
+  "engagement_chart",
+  "photos",
+  "chapter_links",
+];
+
+/**
+ * Hidden until an officer turns them on with "Edit dashboard". The default
+ * dashboard answers "what needs me today"; these are detail views.
+ */
+export const DEFAULT_HIDDEN_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
+  "deadlines",
+  "health",
+  "compliance",
+  "stats_secondary",
+  "attendance_chart",
+  "engagement_chart",
+  "photos",
+  "chapter_links",
+];
 
 export interface DashboardLayoutPrefs {
   order: DashboardWidgetId[];
@@ -57,7 +87,9 @@ export function normalizeDashboardLayout(raw: unknown, orgId: string): Dashboard
     if (!mergedOrder.includes(id)) mergedOrder.push(id);
   }
 
-  return { order: mergedOrder, hidden };
+  // No saved layout for this chapter yet: start from the focused default.
+  const hasSaved = Array.isArray(orderRaw) || Array.isArray(hiddenRaw);
+  return { order: mergedOrder, hidden: hasSaved ? hidden : [...DEFAULT_HIDDEN_DASHBOARD_WIDGETS] };
 }
 
 export function visibleDashboardWidgets(prefs: DashboardLayoutPrefs): DashboardWidgetId[] {

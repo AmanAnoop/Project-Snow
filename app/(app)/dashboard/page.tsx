@@ -22,6 +22,7 @@ import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { OfficerDashboardShell } from "@/components/dashboard/officer-dashboard-shell";
 import { MemberSnapshot } from "@/components/dashboard/member-snapshot";
+import { NeedsAttention, type AttentionItem } from "@/components/dashboard/needs-attention";
 import type { DashboardWidgetId } from "@/lib/dashboard-layout";
 import {
   AlertTriangle, Calendar, CheckCircle2, DollarSign, FileText,
@@ -71,13 +72,69 @@ export default async function DashboardPage() {
 
   const { breakdown, composite, metricsUsed } = health;
   const {
-    activeCount, newMembers, alumniCount, totalCollected, collectionRate,
+    activeCount, alumniCount, totalCollected, collectionRate,
     overdueCount, unpaidMembers, pendingReimbs, pendingReimbAmount,
     budgetUsed, budgetTotal, budgetPct, formsIncomplete, avgAttendance,
-    tasksDue, complianceOk, totalClubHours,
+    complianceOk, totalClubHours,
   } = stats;
 
-  const urgentDeadlines = deadlineItems.filter((d) => d.overdue).length;
+  // What needs an officer today, most urgent first.
+  const outstanding = payments.reduce(
+    (sum, p) => sum + Math.max(0, Number(p.amount) - Number(p.paid_amount)),
+    0,
+  );
+  const overdueTasks = tasks.filter(
+    (t) => t.status !== "done" && t.status !== "cancelled" && t.due_date && new Date(t.due_date) < new Date(),
+  ).length;
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  const attention: AttentionItem[] = [];
+  if (overdueCount > 0) {
+    attention.push({
+      id: "overdue-dues",
+      title: `${overdueCount} ${plural(overdueCount, "charge is", "charges are")} overdue`,
+      detail: `${formatCurrency(outstanding)} still to collect across the chapter`,
+      href: "/payments",
+      action: "Send reminders",
+      tone: "urgent",
+    });
+  } else if (outstanding > 0) {
+    attention.push({
+      id: "outstanding-dues",
+      title: `${formatCurrency(outstanding)} in dues still to collect`,
+      detail: `${unpaidMembers} ${plural(unpaidMembers, "member has", "members have")} a balance`,
+      href: "/payments",
+      action: "View balances",
+      tone: "normal",
+    });
+  }
+  if (overdueTasks > 0) {
+    attention.push({
+      id: "overdue-tasks",
+      title: `${overdueTasks} ${plural(overdueTasks, "task is", "tasks are")} past due`,
+      href: "/tasks",
+      action: "Open tasks",
+      tone: "urgent",
+    });
+  }
+  if (pendingReimbs > 0) {
+    attention.push({
+      id: "reimbursements",
+      title: `${pendingReimbs} ${plural(pendingReimbs, "reimbursement is", "reimbursements are")} waiting for approval`,
+      detail: formatCurrency(pendingReimbAmount),
+      href: "/reimbursements",
+      action: "Review",
+      tone: "normal",
+    });
+  }
+  if (formsIncomplete > 0) {
+    attention.push({
+      id: "forms",
+      title: `${formsIncomplete} ${plural(formsIncomplete, "member has", "members have")} forms to finish`,
+      href: "/forms",
+      action: "See who",
+      tone: "normal",
+    });
+  }
   const showGettingStarted = isOfficer && setupSteps.some((s) => !s.done);
 
   return (
@@ -88,21 +145,16 @@ export default async function DashboardPage() {
       isOfficer={isOfficer}
       action={isOfficer ? <HealthScoreBadge composite={composite} metricsUsed={metricsUsed} /> : undefined}
     >
-      <OfficerQuickActions role={myRole} orgType={orgType} />
-
       {!isOfficer && (
         <MemberSnapshot profile={myProfile} events={events} myTasks={myTasks} />
       )}
 
+      {isOfficer && <NeedsAttention items={attention} />}
+
+      <OfficerQuickActions role={myRole} orgType={orgType} />
+
       {showGettingStarted && <GettingStarted steps={setupSteps} />}
 
-      {isOfficer && urgentDeadlines > 0 && (
-        <Alert
-          type="warning"
-          title={`${urgentDeadlines} overdue deadline${urgentDeadlines > 1 ? "s" : ""}`}
-          description="Review tasks, payments, and forms below."
-        />
-      )}
 
       {isOfficer ? (
         <OfficerDashboardShell
@@ -110,13 +162,11 @@ export default async function DashboardPage() {
           widgets={{
             deadlines: <UpcomingDeadlines items={deadlineItems} />,
             stats_primary: (
-              <div className="ds-stat-grid ds-stat-grid-accent" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}>
-                <StatCard accent title="Members" value={members.length} delta={`${activeCount} active`} icon={<Users size={18} aria-hidden />} />
-                <StatCard title="New members" value={newMembers} icon={<Users size={18} aria-hidden />} />
-                <StatCard title="Dues collected" value={formatCurrency(totalCollected)} delta={`${collectionRate}%`} deltaType={collectionRate >= 75 ? "up" : "down"} icon={<DollarSign size={18} />} />
-                <StatCard title="Upcoming events" value={events.length} icon={<Calendar size={18} />} />
-                <StatCard title="Tasks due soon" value={tasksDue} deltaType={tasksDue > 3 ? "down" : "neutral"} icon={<CheckCircle2 size={18} />} />
-                <StatCard title="Avg attendance" value={`${avgAttendance}%`} deltaType={avgAttendance >= 75 ? "up" : "down"} icon={<TrendingUp size={18} />} />
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard title="Members" value={members.length} delta={`${activeCount} active`} icon={<Users size={18} aria-hidden />} />
+                <StatCard title="Dues collected" value={formatCurrency(totalCollected)} delta={`${collectionRate}%`} deltaType={collectionRate >= 75 ? "up" : "down"} icon={<DollarSign size={18} aria-hidden />} />
+                <StatCard title="Upcoming events" value={events.length} icon={<Calendar size={18} aria-hidden />} />
+                <StatCard title="Avg attendance" value={`${avgAttendance}%`} deltaType={avgAttendance >= 75 ? "up" : "down"} icon={<TrendingUp size={18} aria-hidden />} />
               </div>
             ),
             stats_secondary: (
