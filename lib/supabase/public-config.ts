@@ -270,13 +270,12 @@ export function isSupabaseConfigured(): boolean {
 }
 
 export function getPublicAppOrigin(fallbackOrigin?: string): string {
-  const configured =
-    sanitizeEnv(process.env.NEXT_PUBLIC_APP_URL) ||
-    sanitizeEnv(process.env.APP_URL) ||
-    // Parenthesised on purpose: without it the whole chain was the ternary's
-    // condition and a configured app URL was replaced by the Vercel host.
-    (sanitizeEnv(process.env.VERCEL_URL) ? `https://${sanitizeEnv(process.env.VERCEL_URL)}` : "");
+  const configured = sanitizeEnv(process.env.NEXT_PUBLIC_APP_URL) || sanitizeEnv(process.env.APP_URL);
   if (configured) return configured.replace(/\/$/, "");
+  // The caller's own origin comes before VERCEL_URL: that variable is the
+  // per-deployment host (touse-os-abc123.vercel.app), which is not in the
+  // sign-in redirect allow-list and is not where the user's cookies live.
   if (fallbackOrigin) return fallbackOrigin.replace(/\/$/, "");
-  return "";
+  const vercel = sanitizeEnv(process.env.VERCEL_PROJECT_PRODUCTION_URL) || sanitizeEnv(process.env.VERCEL_URL);
+  return vercel ? `https://${vercel}`.replace(/\/$/, "") : "";
 }

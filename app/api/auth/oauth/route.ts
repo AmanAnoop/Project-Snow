@@ -1,69 +1,49 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { friendlyAuthError } from "@/lib/auth-errors";
-import {
-  getPublicAppOrigin,
-  validateSupabaseServerConfig,
-} from "@/lib/supabase/public-config";
+import { isOAuthProviderEnabled, requestOrigin, safeNextPath } from "@/lib/auth-providers";
+import { validateSupabaseServerConfig } from "@/lib/supabase/public-config";
 import { createSupabaseRouteHandlerClient } from "@/lib/supabase/route-handler";
 
-const PROVIDERS = new Set(["google", "apple"]);
-
-function sanitizeNext(next: string | null): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//")) {
-    return "/home";
-  }
-  return next;
-}
-
-/** Start Google or Apple OAuth — redirects to the provider. */
+/** Start social sign-in: redirects to the provider. */
 export async function GET(request: NextRequest) {
+  const origin = requestOrigin(request);
+  const toLogin = (query: string) => NextResponse.redirect(new URL(`/login?${query}`, origin));
+
   const config = validateSupabaseServerConfig();
-  if (!config.ok) {
-    return NextResponse.redirect(
-      new URL("/login?error=supabase_not_configured", request.url),
-    );
-  }
+  if (!config.ok) return toLogin("error=supabase_not_configured");
 
   const { searchParams } = request.nextUrl;
   const provider = searchParams.get("provider")?.toLowerCase();
-  const next = sanitizeNext(searchParams.get("next"));
+  const next = safeNextPath(searchParams.get("next"), "/home");
 
-  if (!provider || !PROVIDERS.has(provider)) {
-    return NextResponse.redirect(
-      new URL("/login?error=oauth_invalid_provider", request.url),
-    );
-  }
+  if (!isOAuthProviderEnabled(provider)) return toLogin("error=oauth_invalid_provider");
 
   try {
     const supabase = await createSupabaseRouteHandlerClient();
-    const origin =
-      getPublicAppOrigin(request.headers.get("origin") ?? undefined) ||
-      request.nextUrl.origin;
+    // Must be the host the browser is on: the login is completed with a
+    // cookie stored for this host. A configured app URL or the Vercel
+    // deployment host would send the user somewhere that cookie is missing.
     const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(next)}`;
 
     const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: provider as "google" | "apple",
+      provider,
       options: {
         redirectTo,
         skipBrowserRedirect: true,
-        ...(provider === "google"
-          ? { queryParams: { access_type: "offline", prompt: "consent" } }
-          : {}),
+        // Let people pick the account; do not force the consent screen on
+        // every sign-in (nothing here uses a Google refresh token).
+        ...(provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
       },
     });
 
     if (error) {
-      const msg = encodeURIComponent(friendlyAuthError(error.message));
-      return NextResponse.redirect(new URL(`/login?error=oauth&message=${msg}`, request.url));
+      return toLogin(`error=oauth&message=${encodeURIComponent(friendlyAuthError(error.message))}`);
     }
-
-    if (!data?.url) {
-      return NextResponse.redirect(new URL("/login?error=oauth", request.url));
-    }
+    if (!data?.url) return toLogin("error=oauth");
 
     return NextResponse.redirect(data.url);
   } catch (e) {
     console.error("[api/auth/oauth]", e);
-    return NextResponse.redirect(new URL("/login?error=oauth", request.url));
+    return toLogin("error=oauth");
   }
 }
