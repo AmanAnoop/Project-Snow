@@ -4,6 +4,8 @@ import twilio from "twilio";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { formatChapterSms } from "@/lib/sms-branding";
 import { getPlatformSecretSync, ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
+import { createServiceClient } from "@/lib/supabase/server";
+import { normalizePhone } from "@/lib/phone";
 
 let twilioClient: ReturnType<typeof twilio> | null = null;
 
@@ -48,10 +50,18 @@ export async function sendSms(
     };
   }
 
+  // Every text the platform sends goes through here, so this is the one
+  // place the opt-out list is enforced.
+  const phone = normalizePhone(to);
+  if (!phone) return { sid: "", status: "failed", error: "Invalid phone number" };
+  if (await isSmsOptedOut(phone)) {
+    return { sid: "", status: "opted_out", error: "This number has opted out of texts" };
+  }
+
   const brandedBody = formatChapterSms(body, opts?.orgName);
 
   try {
-    const msg = await client.messages.create({ ...messageFrom(), to, body: brandedBody });
+    const msg = await client.messages.create({ ...messageFrom(), to: phone, body: brandedBody });
     return { sid: msg.sid, status: msg.status };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
@@ -94,6 +104,21 @@ export async function sendMassSms(
   }
 
   return results;
+}
+
+/** True when this number replied STOP. Fails closed: if the list cannot be read, nothing is sent. */
+export async function isSmsOptedOut(phone: string): Promise<boolean> {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return true;
+  const service = await createServiceClient();
+  const { data, error } = await service.from("sms_opt_outs").select("phone").eq("phone", normalized).maybeSingle();
+  // 42P01: the table is not there yet (migration 067 not applied) — behave as before.
+  if (error) return error.code !== "42P01" && error.code !== "PGRST205";
+  return Boolean(data);
+}
+
+export function isOptIn(body: string) {
+  return /^(start|unstop|yes)$/i.test(body.trim());
 }
 
 export function isOptOut(body: string) {
