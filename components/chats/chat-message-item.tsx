@@ -54,9 +54,12 @@ export function ChatMessageItem({
   return (
     <article
       className={cn(
-        "group relative rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4",
+        "group relative",
+        // Announcement walls keep one card per post; conversations are a plain list.
+        isWall
+          ? "rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4"
+          : "rounded-md px-2 py-1.5 hover:bg-[var(--ds-bg)]",
         message.is_pinned && "ring-1 ring-[var(--org-primary)]/40",
-        isWall && "shadow-sm",
       )}
     >
       <div className="flex items-start gap-3">
@@ -105,7 +108,9 @@ export function ChatMessageItem({
           <Button
             variant="ghost"
             size="sm"
-            className="opacity-0 group-hover:opacity-100"
+            // Hover does not exist on a phone, so the menu is always visible there.
+            className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Message actions"
           >
