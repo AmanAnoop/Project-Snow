@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 export interface ScheduledMessageRow {
@@ -44,6 +44,32 @@ export async function processDueScheduledMessages(
   for (const msg of (due ?? []) as ScheduledMessageRow[]) {
     const audience = audienceKey(msg.audience);
 
+    // Checks that leave the message for a later run come before the claim.
+    if (msg.channel === "sms") {
+      if (!isTwilioConfigured()) {
+        errors.push(`SMS scheduled message ${msg.id}: Twilio not configured`);
+        skipped++;
+        continue;
+      }
+      if (options?.respectQuietHours && (await isOrgInQuietHours(msg.org_id))) {
+        skipped++;
+        continue;
+      }
+    }
+
+    // Take the message. If another run got there first, leave it alone:
+    // sending twice is worse than sending a few minutes late.
+    const { data: claimed, error: claimError } = await supabase.rpc("claim_scheduled_message", { p_id: msg.id });
+    if (claimError) {
+      errors.push(`Message ${msg.id}: could not claim (${claimError.message})`);
+      skipped++;
+      continue;
+    }
+    if (claimed !== true) {
+      skipped++;
+      continue;
+    }
+
     try {
       if (msg.channel === "announcement") {
         await supabase.from("announcements").insert({
@@ -64,15 +90,6 @@ export async function processDueScheduledMessages(
           });
         }
       } else if (msg.channel === "sms") {
-        if (!isTwilioConfigured()) {
-          errors.push(`SMS scheduled message ${msg.id}: Twilio not configured`);
-          skipped++;
-          continue;
-        }
-        if (options?.respectQuietHours && isWithinQuietHours(new Date())) {
-          skipped++;
-          continue;
-        }
         const { data: members } = await supabase
           .from("member_profiles")
           .select("full_name, phone")
@@ -88,9 +105,7 @@ export async function processDueScheduledMessages(
           }));
 
         if (recipients.length === 0) {
-          errors.push(`SMS scheduled message ${msg.id}: no recipients with phone numbers`);
-          skipped++;
-          continue;
+          throw new Error("no recipients with phone numbers");
         }
 
         const orgName = await getOrgSmsDisplayName(supabase, msg.org_id);
@@ -103,9 +118,7 @@ export async function processDueScheduledMessages(
           metadata: { scheduled_message_id: msg.id, recipient_count: recipients.length },
         });
       } else {
-        errors.push(`Unknown channel: ${msg.channel}`);
-        skipped++;
-        continue;
+        throw new Error(`Unknown channel: ${msg.channel}`);
       }
 
       await supabase
@@ -118,6 +131,9 @@ export async function processDueScheduledMessages(
       const message = e instanceof Error ? e.message : "Unknown error";
       errors.push(`Message ${msg.id}: ${message}`);
       skipped++;
+      // Claimed but not delivered: mark it failed so it is visible and is
+      // not retried blindly (part of the audience may already have it).
+      await supabase.from("scheduled_messages").update({ status: "failed" }).eq("id", msg.id);
     }
   }
 

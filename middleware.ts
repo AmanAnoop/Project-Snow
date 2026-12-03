@@ -61,6 +61,13 @@ export default async function middleware(request: NextRequest) {
     return withSessionCookies(redirect, latestCookies);
   }
 
+  if (!isPublicPath(pathname) && !user && pathname.startsWith("/api/")) {
+    // A fetch() cannot follow a redirect to a sign-in page; it would get
+    // HTML back and fail in confusing ways. Say what happened instead.
+    const denied = NextResponse.json({ error: "Your session has ended. Sign in again." }, { status: 401 });
+    return withSessionCookies(denied, latestCookies);
+  }
+
   if (!isPublicPath(pathname) && !user) {
     const redirectUrl = new URL("/onboarding", request.url);
     redirectUrl.searchParams.set("next", pathname);

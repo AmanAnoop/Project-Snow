@@ -4,6 +4,8 @@ import { canManageChats, canPostInRoom, ensureRoomMember } from "@/lib/chat-acce
 import { getOrgRole } from "@/lib/point-access";
 import { createNotification } from "@/lib/notifications";
 
+const CHAT_PAGE_SIZE = 100;
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ roomId: string }> },
@@ -21,14 +23,26 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { data: messages, error } = await supabase
+  // Newest page first, then flipped to reading order. Loading the oldest
+  // 1000 meant a busy room stopped showing anything new.
+  const search = new URL(request.url).searchParams;
+  const before = search.get("before");
+  const limit = Math.min(Math.max(Number(search.get("limit")) || CHAT_PAGE_SIZE, 1), 200);
+
+  let query = supabase
     .from("chat_messages")
     .select("*")
     .eq("room_id", roomId)
-    .order("created_at", { ascending: true })
-    .limit(1000);
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (before && !Number.isNaN(Date.parse(before))) query = query.lt("created_at", before);
+  if (q) query = query.ilike("body", `%${q.replace(/[%_\\]/g, "\\$&")}%`);
+
+  const { data: page, error } = await query;
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const messages = (page ?? []).slice().reverse();
 
   const ids = (messages ?? []).map((m) => m.id);
   const [{ data: reactions }, { data: reads }] = await Promise.all([
@@ -54,15 +68,11 @@ export async function GET(
     readMap.set(r.message_id, list);
   }
 
-  let result = (messages ?? []).map((m) => ({
+  const result = (messages ?? []).map((m) => ({
     ...m,
     reactions: reactionMap.get(m.id) ?? [],
     read_by: readMap.get(m.id) ?? [],
   }));
-
-  if (q) {
-    result = result.filter((m) => m.body.toLowerCase().includes(q));
-  }
 
   await supabase
     .from("chat_room_members")

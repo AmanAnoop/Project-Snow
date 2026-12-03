@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 export async function POST(request: Request) {
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   }
 
   // Enforce quiet hours
-  if (isWithinQuietHours(new Date())) {
+  if ((await isOrgInQuietHours(orgId))) {
     return NextResponse.json({
       error: "Quiet hours active (9pm–9am). Messages will not be sent during this time.",
     }, { status: 429 });

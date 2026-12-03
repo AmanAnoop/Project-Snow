@@ -1,3 +1,4 @@
+import { normalizeInjurySeverity } from "@/lib/injury-guidance";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     context: context ?? "practice",
     body_area: bodyArea,
     injury_type: injuryType || null,
-    severity: severity ?? "mild",
+    severity: normalizeInjurySeverity(severity),
     description: description ?? "",
     action_taken: actionTaken || null,
     trainer_referred: Boolean(trainerReferred),

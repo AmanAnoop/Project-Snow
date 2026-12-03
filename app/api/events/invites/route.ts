@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { generatePnmInviteToken, pnmInviteUrl } from "@/lib/pnm-invite";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 async function roleForOrg(
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
   }
 
   let smsSent = 0;
-  if (notifySms && toAdd.length > 0 && isTwilioConfigured() && !isWithinQuietHours(new Date())) {
+  if (notifySms && toAdd.length > 0 && isTwilioConfigured() && !(await isOrgInQuietHours(orgId))) {
     const [{ data: event }, { data: leads }] = await Promise.all([
       supabase.from("events").select("title, starts_at").eq("id", eventId).single(),
       supabase

@@ -1,3 +1,4 @@
+import { isWithinQuietHours as isWithinQuietHoursIn } from "@/lib/quiet-hours";
 import "server-only";
 
 import twilio from "twilio";
@@ -129,14 +130,17 @@ export function isHelpRequest(body: string) {
   return /^(help|info)$/i.test(body.trim());
 }
 
-export function isWithinQuietHours(
-  date: Date,
-  quietStart = 21,
-  quietEnd = 9,
-): boolean {
-  const hour = date.getHours();
-  if (quietStart > quietEnd) {
-    return hour >= quietStart || hour < quietEnd;
+export { isWithinQuietHours } from "@/lib/quiet-hours";
+
+/** Quiet hours in the chapter's own time zone (organizations.timezone). */
+export async function isOrgInQuietHours(orgId: string, date = new Date()): Promise<boolean> {
+  let timeZone: string | null = null;
+  try {
+    const service = await createServiceClient();
+    const { data } = await service.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+    timeZone = (data?.timezone as string | null) ?? null;
+  } catch {
+    // fall through to the cautious both-coasts check
   }
-  return hour >= quietStart && hour < quietEnd;
+  return isWithinQuietHoursIn(date, timeZone);
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendInviteEmail } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendSms, isWithinQuietHours } from "@/lib/twilio";
+import { sendSms, isOrgInQuietHours } from "@/lib/twilio";
 import { can, GREEK_ROLES, SPORTS_ROLES, type RoleName } from "@/lib/permissions";
 
 const MAX_INVITES = 100;
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       : [];
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
   const joinLink = `${appUrl}/signup`;
-  const smsAllowed = Boolean(sendSmsInvite) && isTwilioConfigured() && !isWithinQuietHours(new Date());
+  const smsAllowed = Boolean(sendSmsInvite) && isTwilioConfigured() && !(await isOrgInQuietHours(orgId));
 
   const results: Array<{ email: string; ok: boolean; error?: string; smsSent?: boolean }> = [];
   let sentCount = 0;

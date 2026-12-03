@@ -36,7 +36,7 @@ export function InjuriesClient() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     memberId: "", incidentDate: new Date().toISOString().slice(0, 10),
-    context: "practice", injuryType: "muscle_strain", bodyArea: "", severity: "mild", description: "",
+    context: "practice", injuryType: "muscle_strain", bodyArea: "", severity: "minor", description: "",
   });
 
   const load = useCallback(async (oid: string) => {

@@ -16,7 +16,7 @@ export const INJURY_TYPES: Array<{ value: InjuryType; label: string }> = [
 ];
 
 export const INJURY_SEVERITY = [
-  { value: "mild", label: "Mild" },
+  { value: "minor", label: "Minor" },
   { value: "moderate", label: "Moderate" },
   { value: "severe", label: "Severe" },
 ] as const;
@@ -36,4 +36,11 @@ export const INJURY_GUIDANCE: Record<InjuryType, string> = {
 
 export function guidanceForInjuryType(type: string): string {
   return INJURY_GUIDANCE[type as InjuryType] ?? INJURY_GUIDANCE.other;
+}
+
+/** The values the database accepts. "mild" was offered by an older form. */
+export function normalizeInjurySeverity(value: unknown): "minor" | "moderate" | "severe" | "critical" {
+  const v = String(value ?? "").trim().toLowerCase();
+  if (v === "moderate" || v === "severe" || v === "critical") return v;
+  return "minor";
 }
