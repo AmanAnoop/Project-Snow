@@ -1884,3 +1884,12 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
   --ds-text-muted: var(--color-text-secondary);
   --org-primary: var(--color-org-primary);
 }
+
+/* Chapter colour used as text. Dark chapter colours are unreadable on the dark
+   theme, so text uses a lightened mix there. Fills keep the real colour. */
+:root { --color-org-text: var(--color-org-primary); }
+[data-theme="dark"] { --color-org-text: color-mix(in srgb, var(--color-org-primary) 40%, #ffffff); }
+.ds-page-header-org { color: var(--color-org-text); }
+[data-theme="dark"] .ds-btn:focus-visible,
+[data-theme="dark"] a:focus-visible,
+[data-theme="dark"] button:focus-visible { outline-color: var(--color-org-text); }

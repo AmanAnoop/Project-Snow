@@ -2,6 +2,8 @@ import type { Config } from "tailwindcss";
 
 /** Layout-only Tailwind — all colors via CSS variables in globals.css */
 const config: Config = {
+  // `dark:` classes follow the app's own theme switch, not the OS setting.
+  darkMode: ["selector", '[data-theme="dark"]'],
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",

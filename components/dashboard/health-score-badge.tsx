@@ -14,9 +14,9 @@ export function HealthScoreBadge({ composite, metricsUsed, href = "/health" }: H
   const displayScore = composite === null ? "—" : composite;
 
   const borderClass =
-    healthMeta.color === "green" ? "border-green-200 bg-green-50 dark:bg-green-950/20" :
-    healthMeta.color === "yellow" ? "border-yellow-200 bg-yellow-50 dark:bg-yellow-950/20" :
-    healthMeta.color === "red" ? "border-red-200 bg-red-50 dark:bg-red-950/20" :
+    healthMeta.color === "green" ? "border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/20" :
+    healthMeta.color === "yellow" ? "border-yellow-200 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-950/20" :
+    healthMeta.color === "red" ? "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/20" :
     "border-border bg-surface-1";
 
   const iconClass =
