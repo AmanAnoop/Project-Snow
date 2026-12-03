@@ -7,9 +7,11 @@ installed from npm are listed in `package.json` and are not repeated here.
 |---|---|---|---|---|
 | Dialog and sheet primitives | `components/ui/dialog.tsx` | [shadcn/ui](https://github.com/shadcn-ui/ui) `dialog`, `sheet` | MIT | Adapted to this project's CSS variables; phone bottom-sheet layout added. |
 | Dropdown menu primitives | `components/ui/dropdown-menu.tsx` | [shadcn/ui](https://github.com/shadcn-ui/ui) `dropdown-menu` | MIT | Trimmed to the parts in use. |
+| Typefaces on `/design-lab`: Bricolage Grotesque, Hanken Grotesk, JetBrains Mono, Inter | `app/design-lab/page.tsx` (loaded through `next/font/google`) | Google Fonts | SIL Open Font License 1.1 | Fonts only, self-hosted by Next.js at build time. No component code was copied for the design lab. |
 
 Patterns studied without copying code:
 
 | What | Source | License |
 |---|---|---|
 | Membership helper functions, protect-field triggers, pgTAP identity switching (migrations 063–069, `supabase/tests`) | [usebasejump/basejump](https://github.com/usebasejump/basejump) | MIT |
+| Event page, guest list, payment and chat layouts (design lab research; no code or assets taken) | Partiful, Luma, Cash App, Venmo, Linear, GroupMe, iMessage | Proprietary; studied only |
