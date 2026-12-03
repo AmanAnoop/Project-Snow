@@ -6,6 +6,13 @@ Kept current as work lands.
 
 ## 1. Sign-in (Google, email links)
 
+**Status (2026-12-02):** Google sign-in is set up and working on the live
+site. Done: Google Cloud project `touseos` (consent screen published, web
+client created), Supabase Google provider enabled, Site URL set to
+`https://touse-os.vercel.app`, redirect URLs added. Still to do from this
+section: the email templates, "Confirm email", custom SMTP, and
+`NEXT_PUBLIC_APP_URL` in Vercel. The values below are kept for reference.
+
 Supabase project: `giwnjysprfizhspzfakz` (the one the live site points at).
 
 ### Google Cloud console (APIs & Services)
@@ -92,5 +99,9 @@ Supabase project: `giwnjysprfizhspzfakz` (the one the live site points at).
       allowance per organization (default 1000).
 - [ ] Vercel (only if university admins are used): `UNIVERSITY_ADMIN_CAMPUSES`
       must list the campuses; an empty list now shows no organizations.
-- [ ] GitHub: make the repository private (check the Vercel plan first:
-      Hobby does not deploy other people's commits from a private repo).
+- [ ] GitHub repository visibility. While Vercel is on the free plan the
+      repository has to stay public: when it was made private, Vercel
+      refused to deploy commits from anyone but the Vercel account owner.
+      To make it private, first either upgrade Vercel to Pro and add the
+      other committers, or create a Deploy Hook (Vercel, Settings, Git) and
+      store it as the GitHub secret `VERCEL_DEPLOY_HOOK`.
