@@ -84,7 +84,7 @@ export default async function AdminPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Shield size={16} className="text-greek-600" />
-            <span className="text-xs font-bold text-greek-600 uppercase tracking-wide">Admin</span>
+            <span className="text-xs font-medium text-greek-600">Admin</span>
           </div>
           <h1 className="text-2xl font-bold text-foreground">{String(org.name)}</h1>
           <p className="text-sm text-muted-foreground capitalize">{orgTypeLabel(String(org.type))} · {String(org.campus ?? "Campus")} · Role: {role.replace("_", " ")}</p>
@@ -128,7 +128,7 @@ export default async function AdminPage() {
           <CardHeader title="Member breakdown" icon={<Users size={16} />} />
           <div className="space-y-3">
             <div>
-              <p className="text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wide">By status</p>
+              <p className="text-xs text-muted-foreground mb-2 font-medium">By status</p>
               {Object.entries(STATUS_DISTRIBUTION).map(([status, count]) => (
                 <div key={status} className="flex items-center justify-between py-1">
                   <span className="text-xs capitalize">{status.replace(/_/g, " ")}</span>
@@ -142,7 +142,7 @@ export default async function AdminPage() {
               ))}
             </div>
             <div>
-              <p className="text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wide">By payment</p>
+              <p className="text-xs text-muted-foreground mb-2 font-medium">By payment</p>
               {[
                 { label: "Current", count: members.filter((m: Record<string, unknown>) => m.payment_status === "current").length, color: "bg-green-500" },
                 { label: "Overdue", count: members.filter((m: Record<string, unknown>) => m.payment_status === "overdue").length, color: "bg-red-500" },

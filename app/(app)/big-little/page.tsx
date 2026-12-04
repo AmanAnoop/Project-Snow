@@ -231,7 +231,7 @@ export default function BigLittlePage() {
           <CardHeader title="Unmatched members" description="Members still waiting for a big or little" icon={<Users size={16} />} />
           <div className="big-little-unmatched-grid">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+              <p className="text-xs font-medium text-muted-foreground mb-2">
                 Without a little ({unmatchedBigs.length})
               </p>
               <div className="space-y-2">
@@ -252,7 +252,7 @@ export default function BigLittlePage() {
               </div>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+              <p className="text-xs font-medium text-muted-foreground mb-2">
                 Without a big ({unmatchedLittles.length})
               </p>
               <div className="space-y-2">

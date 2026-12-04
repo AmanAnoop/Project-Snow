@@ -385,7 +385,7 @@ export default function GreekMatchPage() {
           <div className="space-y-4">
             {currentProfile.bio && (
               <div>
-                <p className="text-xs text-muted-foreground font-semibold uppercase mb-1">About</p>
+                <p className="text-xs text-muted-foreground font-medium mb-1">About</p>
                 <p className="text-sm text-foreground">{currentProfile.bio}</p>
               </div>
             )}
@@ -397,7 +397,7 @@ export default function GreekMatchPage() {
             </div>
             {currentProfile.interests.length > 0 && (
               <div>
-                <p className="text-xs text-muted-foreground font-semibold uppercase mb-2">Interests</p>
+                <p className="text-xs text-muted-foreground font-medium mb-2">Interests</p>
                 <div className="flex flex-wrap gap-2">
                   {currentProfile.interests.map((i) => (
                     <span key={i} className="text-sm bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 rounded-full px-3 py-1">{i}</span>

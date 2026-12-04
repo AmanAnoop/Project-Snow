@@ -169,12 +169,10 @@ export function FinanceDashboard({
           <Alert
             type="info"
             title="Finish finance setup"
-            description="Connect Stripe and your chapter bank to sync dues and transactions automatically. Budget charts and line items work without setup."
+            description="Connect Stripe and your chapter bank to bring in dues and transactions automatically. Budgets work without it."
+            action={<Button size="sm" variant="secondary" onClick={onOpenSetup}>Finish setup</Button>}
           />
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onOpenSetup}>Open setup wizard</Button>
-            <BankConnectCard orgId={orgId} variant="compact" onConnected={loadDashboard} />
-          </div>
+          <BankConnectCard orgId={orgId} variant="compact" onConnected={loadDashboard} />
         </div>
       )}
 
@@ -243,7 +241,7 @@ export function FinanceDashboard({
         <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => { loadDashboard(); loadTransactions(); }}>
           Refresh
         </Button>
-        <Button loading={reminding} icon={<Send className="h-4 w-4" />} onClick={remindUnpaid}>
+        <Button variant="secondary" loading={reminding} icon={<Send className="h-4 w-4" />} onClick={remindUnpaid}>
           Remind unpaid
         </Button>
         <a

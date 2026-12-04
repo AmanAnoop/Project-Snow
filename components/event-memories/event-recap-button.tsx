@@ -73,7 +73,7 @@ export function EventRecapButton({
             </p>
             <Card padding="sm">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold uppercase text-muted-foreground">Feed caption</p>
+                <p className="text-xs font-medium text-muted-foreground">Feed caption</p>
                 <Button size="sm" variant="secondary" icon={<Copy size={12} />} onClick={() => copyText(recap.feedCaption, "Caption")}>
                   Copy
                 </Button>
@@ -82,7 +82,7 @@ export function EventRecapButton({
             </Card>
             <Card padding="sm">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold uppercase text-muted-foreground">Story slides</p>
+                <p className="text-xs font-medium text-muted-foreground">Story slides</p>
                 <Button
                   size="sm"
                   variant="secondary"

@@ -74,7 +74,7 @@ export function EventsCalendarGrid({
 
       <div className="grid grid-cols-7 border-b border-border bg-surface-1">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-          <div key={d} className="text-center text-[10px] font-semibold uppercase tracking-wide text-muted-foreground py-2">
+          <div key={d} className="text-center text-[11px] font-medium text-muted-foreground py-2">
             {d}
           </div>
         ))}

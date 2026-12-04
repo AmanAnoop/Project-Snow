@@ -201,7 +201,7 @@ export function SidebarEditorPanel({
       <div className="space-y-4">
         {defaultSections.map((section) => (
           <Card key={section.id} padding="sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">{section.title}</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">{section.title}</p>
             <ul className="space-y-1">
               {orderedSectionItems(section, prefs).map((item) => {
                 const hidden = prefs.hiddenHrefs.includes(item.href) && !isProtectedNavHref(item.href, product);
@@ -249,11 +249,11 @@ export function SidebarEditorPanel({
       </div>
 
       <Card padding="sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Preview</p>
+        <p className="text-xs font-medium text-muted-foreground mb-2">Preview</p>
         <div className="rounded-lg bg-[var(--color-sidebar)] p-3 space-y-3">
           {previewSections.map((section) => (
             <div key={section.id}>
-              <p className="text-[10px] uppercase tracking-wider text-white/40 mb-1 px-2">{section.title}</p>
+              <p className="text-[11px] text-white/40 mb-1 px-2">{section.title}</p>
               {section.items.map((item) => (
                 <div key={item.href} className="flex items-center gap-2 px-2 py-1.5 text-xs text-white/80">
                   <span className="opacity-70">{sidebarIcon(item.icon)}</span>

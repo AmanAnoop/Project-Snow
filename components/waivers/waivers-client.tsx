@@ -180,7 +180,7 @@ export function WaiversClient() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-left text-xs text-muted-foreground uppercase">
+                <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th className="py-2 pr-4">Player</th>
                   {requiredTypes.map((k) => (
                     <th key={k} className="py-2 px-1 text-center">{waiverTypeLabel(k).split(" ")[0]}</th>

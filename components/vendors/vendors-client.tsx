@@ -154,7 +154,7 @@ export function VendorsClient() {
                     {vendor.notes && <p className="text-xs text-muted-foreground italic mt-1">{vendor.notes}</p>}
                     {(vendor.usage_history?.length ?? 0) > 0 && (
                       <div className="mt-2 space-y-1">
-                        <p className="text-[10px] font-semibold uppercase text-muted-foreground">Recent usage</p>
+                        <p className="text-[11px] font-medium text-muted-foreground">Recent usage</p>
                         {vendor.usage_history!.slice(0, 3).map((u) => (
                           <p key={u.id} className="text-xs text-muted-foreground">
                             {u.event_label}

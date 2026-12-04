@@ -263,8 +263,8 @@ export default function CommsPage() {
           {twilioLive === false && (
             <Alert
               type="warning"
-              title="Twilio SMS not configured"
-              description="Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_MESSAGING_SERVICE_SID in your deployment. See Settings → Integrations."
+              title="Texting is not set up yet"
+              description="Texts will not send until an officer connects a phone number in Settings, under Integrations."
               className="mb-3"
             />
           )}
@@ -361,8 +361,8 @@ export default function CommsPage() {
       {resendLive === false && (
         <Alert
           type="info"
-          title="Email dev mode"
-          description="Without RESEND_API_KEY, email blasts are saved as announcements only (not delivered). See Settings → Integrations → Email (Resend) for setup."
+          title="Email is not set up yet"
+          description="Email blasts are saved as announcements but not delivered until an officer connects email in Settings, under Integrations."
         />
       )}
 
@@ -394,11 +394,11 @@ export default function CommsPage() {
           <Textarea label="Email body" placeholder="Write your email..." value={emailDraft.body} onChange={(e) => setEmailDraft({ ...emailDraft, body: e.target.value })} className="min-h-[180px]" />
           <Alert
             type="info"
-            title={resendLive ? "Live email via Resend" : "Dev mode — no delivery"}
+            title={resendLive ? "This will send real email" : "Email is not set up yet"}
             description={
               resendLive
-                ? "Emails will be sent through Resend to the selected audience."
-                : "Without RESEND_API_KEY, this saves an announcement only. Add Resend in Settings → Integrations to deliver mail."
+                ? "It goes to everyone in the audience you pick."
+                : "This saves an announcement only. Connect email in Settings, under Integrations, to deliver it."
             }
           />
         </div>

@@ -27,7 +27,7 @@ export function ProductHomeShortcuts({
 
   return (
     <Card padding="sm">
-      <p className="text-xs font-semibold text-muted-foreground uppercase mb-3">{title}</p>
+      <p className="text-xs font-medium text-muted-foreground mb-3">{title}</p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {links.map((link) => (
           <Link

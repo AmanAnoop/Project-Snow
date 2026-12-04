@@ -217,7 +217,7 @@ export default function PnmPage() {
           {byStage.filter((s) => ["lead","contacted","invited","attended","interested","high_priority","bid_discussion"].includes(s.stage)).map(({ stage, leads: stageLeads }) => (
             <div key={stage} className="flex-shrink-0 w-56">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {stage.replace(/_/g, " ")}
                 </span>
                 <Badge label={String(stageLeads.length)} color={STATUS_COLOR[stage] as "green"} />

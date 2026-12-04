@@ -195,7 +195,7 @@ export default function UniversityAdminPage() {
             </div>
             {orgDetail.recentIncidents.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Recent incidents</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">Recent incidents</p>
                 <ul className="space-y-1 text-sm">
                   {orgDetail.recentIncidents.map((i) => (
                     <li key={i.id} className="flex justify-between gap-2">
@@ -208,7 +208,7 @@ export default function UniversityAdminPage() {
             )}
             {orgDetail.recentEvents.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Recent events</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">Recent events</p>
                 <ul className="space-y-1 text-sm">
                   {orgDetail.recentEvents.map((e) => (
                     <li key={e.id}>{e.title} · {formatDate(e.starts_at)}</li>

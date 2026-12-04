@@ -221,7 +221,7 @@ export default function TransitionPage() {
               { label: "Recommendations", value: selectedBinder.recommendations },
             ].filter((s) => s.value).map((section) => (
               <div key={section.label}>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{section.label}</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">{section.label}</p>
                 <div className="whitespace-pre-wrap text-sm text-foreground bg-surface-1 rounded-lg p-4">
                   {section.value}
                 </div>

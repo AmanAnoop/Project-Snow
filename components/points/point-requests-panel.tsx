@@ -171,7 +171,7 @@ export function PointRequestsPanel({
 
       {canManage && pending.length > 0 && (
         <div className="space-y-2 mb-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{pending.length} waiting</p>
+          <p className="text-xs font-medium text-muted-foreground">{pending.length} waiting</p>
           {pending.map((r) => (
             <RequestRow key={r.id} r={r} showActions />
           ))}

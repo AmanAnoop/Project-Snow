@@ -13,7 +13,7 @@ export function LegalDocumentLayout({
     <div className="min-h-screen bg-background">
       <div className="max-w-2xl mx-auto px-6 py-10 space-y-8">
         <header className="space-y-2 border-b border-border pb-6">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">TouseOS</p>
+          <p className="text-xs font-medium text-muted-foreground">TouseOS</p>
           <h1 className="text-2xl font-bold text-foreground">{title}</h1>
           <p className="text-sm text-muted-foreground">Last updated: {updated}</p>
           <p className="text-sm text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
