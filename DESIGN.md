@@ -1,8 +1,10 @@
 # TouseOS design rules
 
-The direction is **calm and premium**: light, dense, thin lines instead of
-boxes, one accent color that belongs to the chapter. A working reference of
-the four key screens lives at `/design-lab` (direction B).
+The direction is **night out, one typeface** (picked 2026-12-04): a dark
+background, soft rounded cards, pill buttons, Geist for every word and
+number, and one accent color that belongs to the chapter. The reference
+screens live at `/design-lab/v2` ("B. One typeface: all Geist"). Dark is the
+default; light stays available in Settings.
 
 Every screen follows this file. If a screen needs something this file does
 not cover, add the rule here in the same pull request.
@@ -36,14 +38,14 @@ Tokens are CSS variables in `app/globals.css`, exposed to Tailwind in
 
 | Purpose | Tailwind | Variable | Light | Dark |
 |---|---|---|---|---|
-| Page background | `bg-bg` | `--color-bg` | `#FCFCFB` | `#0F1117` |
-| Subtle surface, hover | `bg-bg-subtle` | `--color-bg-subtle` | `#F5F5F3` | `#161B22` |
-| Raised surface (card, dialog) | `bg-bg-raised` | `--color-bg-raised` | `#FFFFFF` | `#1C2128` |
-| Hairline | `border-border` | `--color-border` | `#E9E8E4` | `#2A2F3A` |
-| Text | `text-foreground` | `--color-text-primary` | `#1B1B1A` | `#E8E6E1` |
-| Secondary text | `text-muted` | `--color-text-secondary` | `#63625D` | `#A3A09A` |
-| Hints, counts | `text-tertiary` | `--color-text-tertiary` | `#77746C` | `#7D7A75` |
-| Main action | `bg-ink text-ink-foreground` | `--color-ink` | `#1B1B1A` | `#F1EFEA` |
+| Page background | `bg-bg` | `--color-bg` | `#FCFCFB` | `#0C0C10` |
+| Subtle surface, hover | `bg-bg-subtle` | `--color-bg-subtle` | `#F5F5F3` | `#1F1F27` |
+| Raised surface (card, dialog) | `bg-bg-raised` | `--color-bg-raised` | `#FFFFFF` | `#17171D` |
+| Hairline | `border-border` | `--color-border` | `#E9E8E4` | `#26262F` |
+| Text | `text-foreground` | `--color-text-primary` | `#1B1B1A` | `#F6F3EA` |
+| Secondary text | `text-muted` | `--color-text-secondary` | `#63625D` | `#A09EAB` |
+| Hints, counts | `text-tertiary` | `--color-text-tertiary` | `#77746C` | `#8E8C99` |
+| Main action | `bg-ink text-ink-foreground` | `--color-ink` | `#1B1B1A` | `#F6F3EA` |
 | Chapter accent | `bg-primary`, `text-[var(--color-org-text)]` | `--color-org-primary` | per chapter | per chapter |
 | Success / warning / error / info | `text-success` etc. | `--color-success` etc. | see file | see file |
 
@@ -54,8 +56,9 @@ in dark mode to stay readable. Status colors always come with a word
 
 ### Type
 
-One family (Inter) for everything; JetBrains Mono for money in tables,
-counts and codes (`font-mono tabular-nums`).
+One family (Geist, self-hosted through `next/font` in `app/layout.tsx`) for
+everything, including money and codes. `font-mono` is kept as a class name
+but now means Geist with tabular figures.
 
 | Role | Class | Size / weight |
 |---|---|---|
@@ -80,10 +83,11 @@ are 24–32px apart. Page padding is 16px on a phone and 32px on desktop.
 
 | Use | Class | Value |
 |---|---|---|
-| Badges, small chips | `rounded-sm` | 5px |
-| Buttons, inputs | `rounded-control` | 7px |
-| Cards, dialogs | `rounded-card` | 10px |
-| Sheets, large panels | `rounded-lg` | 14px |
+| Badges, small chips | `rounded-sm` | 8px |
+| Inputs | `rounded-control` | 12px |
+| Buttons | `rounded-full` | pill |
+| Cards, dialogs | `rounded-card` | 20px |
+| Sheets, large panels | `rounded-lg` | 24px |
 | Avatars, progress | `rounded-full` | |
 
 ### Shadow
