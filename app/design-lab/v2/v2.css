@@ -124,3 +124,20 @@
 .d-tab-on { color: var(--text); font-weight: 700; }
 .d-night .d-tab-on { color: var(--accent); }
 .d-scroll > * { flex: none; }
+
+/* The mix: colours and shapes of Night out, type of Editorial. */
+.d-mix {
+  --bg: #0c0c10; --surface: #17171d; --raised: #1f1f27; --text: #f6f3ea; --muted: #a09eab; --line: #26262f;
+  --accent: #f2c14e; --accent-fg: #1a1405; --btn: #f6f3ea; --btn-fg: #0c0c10; --mine: #1fa35a; --mine-fg: #fff;
+  --r-card: 24px; --r-btn: 999px; --card-border: 0; --card-bg: var(--surface);
+  --f-head: var(--f-instrument); --f-body: var(--f-geist); --f-num: var(--f-instrument);
+  --head-weight: 400; --head-track: -0.015em; --head-style: normal; --title-size: 60px;
+  --cover: radial-gradient(120% 90% at 100% 0%, #f2c14e 0%, #e2622b 38%, #0e6b3a 78%, #06301a 100%); --cover-fg: #fff;
+  --photo: linear-gradient(135deg, #3b2f55, #b5543a);
+  --stack-ring: #17171d; --stack-more-bg: #2a2a33; --stack-more-fg: #f6f3ea;
+}
+.d-mix .d-num-ok { color: #4fd08a; }
+.d-mix .d-tab-on { color: var(--accent); }
+.d-mix .d-top-title { font-size: 28px; }
+.d-mix .d-h3 { font-size: 26px; }
+.d-mix .d-owe-num { font-size: 34px; }
