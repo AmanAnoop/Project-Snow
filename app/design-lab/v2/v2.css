@@ -153,3 +153,15 @@
 .d-serif .d-specimen-body { font-size: 16px; }
 
 .d-sans { --f-head: var(--f-geist); --f-body: var(--f-geist); --f-num: var(--f-geist); --head-weight: 700; --head-track: -0.04em; --title-size: 50px; }
+
+/* Between Calm and Editorial: warm light paper, soft cards, one typeface. */
+.d-between {
+  --bg: #faf7f1; --surface: #ffffff; --raised: #f0ebe1; --text: #1d1b18; --muted: #68625a; --line: #e6e0d4;
+  --accent: #0e6b3a; --accent-fg: #ffffff; --btn: #1d1b18; --btn-fg: #faf7f1; --mine: #0e6b3a; --mine-fg: #fff;
+  --r-card: 14px; --r-btn: 999px; --card-border: 1px solid var(--line); --card-bg: var(--surface);
+  --f-head: var(--f-instrument-sans); --f-body: var(--f-instrument-sans); --f-num: var(--f-instrument-sans);
+  --head-weight: 600; --head-track: -0.03em; --head-style: normal; --title-size: 46px;
+  --cover: linear-gradient(170deg, #1c5a3a 0%, #0e2a1b 100%); --cover-fg: #faf7f1;
+  --photo: linear-gradient(135deg, #d6cbb4, #9aa58c);
+  --stack-ring: #ffffff; --stack-more-bg: #f0ebe1;
+}
