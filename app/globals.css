@@ -1998,3 +1998,14 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 /* Labels are sentence case in the calm direction. */
 .type-label { text-transform: none; letter-spacing: 0; font-size: 12px; }
 .type-h3 { text-transform: none; letter-spacing: 0; }
+
+/* Landing page: one soft entrance and a turning plus sign. Off under reduced motion (global rule). */
+@keyframes landing-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.landing-in { animation: landing-in var(--dur-slow) var(--ease-out) both; }
+.landing-in-2 { animation-delay: 120ms; }
+.landing-faq summary::-webkit-details-marker { display: none; }
+.landing-faq-mark { transition: transform var(--dur-base) var(--ease-out); }
+.landing-faq[open] .landing-faq-mark { transform: rotate(45deg); }

@@ -282,7 +282,7 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
       {step === 1 && (
         <div className="ds-page-stack" style={{ gap: 16 }}>
           {[
-            { title: "Start a new chapter", detail: "You are the first officer here. Takes about two minutes.", onClick: () => setStep(2) },
+            { title: "Start a new chapter", detail: "You are the first officer here. Takes a few minutes.", onClick: () => setStep(2) },
             { title: "Join my chapter", detail: "Use the invite code or link an officer sent you.", onClick: () => setStep(4) },
           ].map((choice) => (
             <button
