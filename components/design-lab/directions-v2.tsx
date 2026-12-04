@@ -16,10 +16,18 @@ type Direction = { id: string; name: string; fonts: string; pitch: string; tone:
 
 const DIRECTIONS: Direction[] = [
   {
-    id: "mix",
-    name: "Your pick: Night out look, Editorial type",
-    fonts: "Instrument Serif + Geist",
-    pitch: "The dark, social look of direction 2 with the serif headlines of direction 3.",
+    id: "serif",
+    name: "A. One typeface: all serif",
+    fonts: "Instrument Serif for everything",
+    pitch: "The Night out look with the serif used for every word, including buttons, labels and messages.",
+    tone: "vivid",
+    sample: "Saturday. Be there.",
+  },
+  {
+    id: "sans",
+    name: "B. One typeface: all Geist",
+    fonts: "Geist for everything",
+    pitch: "The same look with one clean sans for every word. Headlines get their weight from size and boldness.",
     tone: "vivid",
     sample: "Saturday. Be there.",
   },
