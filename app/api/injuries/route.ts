@@ -1,3 +1,4 @@
+import { normalizeInjurySeverity } from "@/lib/injury-guidance";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
 
   const body = await request.json();
   const {
-    orgId, memberId, incidentDate, context, bodyArea, severity,
+    orgId, memberId, incidentDate, context, injuryType, bodyArea, severity,
     description, actionTaken, trainerReferred, returnToPlayDate,
   } = body;
 
@@ -39,7 +40,8 @@ export async function POST(request: Request) {
     incident_date: incidentDate,
     context: context ?? "practice",
     body_area: bodyArea,
-    severity: severity ?? "minor",
+    injury_type: injuryType || null,
+    severity: normalizeInjurySeverity(severity),
     description: description ?? "",
     action_taken: actionTaken || null,
     trainer_referred: Boolean(trainerReferred),

@@ -16,6 +16,7 @@ export interface BudgetLineRow {
 interface BudgetLineTableProps {
   lines: BudgetLineRow[];
   showType?: boolean;
+  readOnly?: boolean;
   totals?: {
     budgetedLabel: string;
     actualLabel: string;
@@ -29,6 +30,7 @@ interface BudgetLineTableProps {
 export function BudgetLineTable({
   lines,
   showType = true,
+  readOnly = false,
   totals,
   onUpdateBudgeted,
   onUpdateActual,
@@ -41,7 +43,7 @@ export function BudgetLineTable({
           <thead>
             <tr className="border-b border-border">
               {["Category", ...(showType ? ["Type"] : []), "Description", "Budgeted", "Actual", "Variance", ""].map((h) => (
-                <th key={h} className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
+                <th key={h} className="text-left py-3 px-4 text-xs font-medium text-muted-foreground">{h}</th>
               ))}
             </tr>
           </thead>
@@ -61,7 +63,9 @@ export function BudgetLineTable({
                   <td className="py-3 px-4">
                     <input
                       type="number"
-                      className="w-24 h-7 border border-border rounded-md bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      readOnly={readOnly}
+                      disabled={readOnly}
+                      className="w-24 h-7 border border-border rounded-md bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
                       value={line.budgeted}
                       onChange={(e) => onUpdateBudgeted(line.id, parseFloat(e.target.value) || 0)}
                       onBlur={(e) => onUpdateBudgeted(line.id, parseFloat(e.target.value) || 0)}
@@ -70,7 +74,9 @@ export function BudgetLineTable({
                   <td className="py-3 px-4">
                     <input
                       type="number"
-                      className="w-24 h-7 border border-border rounded-md bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      readOnly={readOnly}
+                      disabled={readOnly}
+                      className="w-24 h-7 border border-border rounded-md bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
                       value={line.actual}
                       onChange={(e) => onUpdateActual(line.id, parseFloat(e.target.value) || 0)}
                       onBlur={(e) => onUpdateActual(line.id, parseFloat(e.target.value) || 0)}
@@ -80,9 +86,11 @@ export function BudgetLineTable({
                     {variance >= 0 ? "+" : ""}{formatCurrency(variance)}
                   </td>
                   <td className="py-3 px-4">
-                    <button onClick={() => onDelete(line.id)} className="text-muted-foreground hover:text-red-500">
-                      <Trash2 size={14} />
-                    </button>
+                    {!readOnly && (
+                      <button onClick={() => onDelete(line.id)} className="text-muted-foreground hover:text-red-500">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );

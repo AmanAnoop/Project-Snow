@@ -33,7 +33,7 @@ export function LeagueStandings({ standings, onDeleteGame }: LeagueStandingsProp
               <thead>
                 <tr className="border-b border-border">
                   {["Date", "Opponent", "Score", "Result", ""].map((h) => (
-                    <th key={h} className="text-left py-2 px-3 text-xs font-semibold text-muted-foreground uppercase">{h}</th>
+                    <th key={h} className="text-left py-2 px-3 text-xs font-medium text-muted-foreground">{h}</th>
                   ))}
                 </tr>
               </thead>

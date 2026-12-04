@@ -1,75 +1,74 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getAnthropicClient, ANTHROPIC_DEFAULT_MODEL, isAnthropicConfigured } from "@/lib/anthropic";
+import { buildAiOrgContext } from "@/lib/ai-org-context";
+import { requirePlatformFeature } from "@/lib/platform-api-guard";
+import { prepareAiInput } from "@/lib/ai-input";
+import { AI_LIMIT_MESSAGE, reserveAiQuota } from "@/lib/ai-quota";
+
+const SYSTEM_PROMPT = `You are TouseOS AI for campus organizations (Greek life, club sports, general clubs).
+Help with dues reminders, event recaps, philanthropy reports, and budget explanations.
+Never make final decisions on discipline, risk, medical, or recruitment acceptance.
+Remind users to review and personalize generated content.`;
 
 export async function POST(request: Request) {
+  const blocked = await requirePlatformFeature("ai_assistant");
+  if (blocked) return blocked;
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { messages, orgId } = await request.json();
+  const body = await request.json().catch(() => ({}));
+  const orgId = typeof body.orgId === "string" ? body.orgId : undefined;
 
-  let documentContext = "";
+  const input = prepareAiInput(body.messages, body.task);
+  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+
+  let orgContext = "";
   if (orgId) {
-    const { data: docs } = await supabase.from("documents").select("title, category").eq("org_id", orgId).limit(20);
-    if (docs?.length) {
-      documentContext = "\n\nUploaded org documents available: " + docs.map((d: { title: string; category: string }) => `${d.title} (${d.category})`).join(", ") + ". Cite these when answering policy questions and note that full text search requires opening the Document Center.";
-    }
+    const { data: membership } = await supabase
+      .from("org_members")
+      .select("role")
+      .eq("org_id", orgId)
+      .eq("user_id", user.id)
+      .neq("status", "removed")
+      .maybeSingle();
+    if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    orgContext = await buildAiOrgContext(supabase, orgId);
   }
 
-  if (!process.env.OPENAI_API_KEY) {
+  if (!isAnthropicConfigured()) {
     return NextResponse.json({
-      response: "AI assistant requires an OpenAI API key. Add OPENAI_API_KEY to your environment variables in Vercel or .env.local to enable this feature.\n\nCapabilities once configured:\n• Caption generator for Instagram posts\n• Event planning assistant\n• Officer transition binder generator\n• Alumni newsletter writer\n• Budget planning assistant\n• PNM text message templates\n• Meeting summary generator",
+      response:
+        "AI assistant requires ANTHROPIC_API_KEY on the server. Add it to .env.local to enable dues reminders, event recaps, philanthropy reports, and budget explanations.",
     });
+  }
+
+  const client = await getAnthropicClient();
+  if (!client) {
+    return NextResponse.json({ error: "AI not configured" }, { status: 503 });
+  }
+
+  // Counted in the database, so the limit holds across server instances.
+  if (!(await reserveAiQuota(user.id))) {
+    return NextResponse.json({ error: AI_LIMIT_MESSAGE }, { status: 429 });
   }
 
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [
-          {
-            role: "system",
-            content: `You are TouseOS AI, a helpful assistant for Greek life organizations and club sports teams. You help with:
-- Writing Instagram captions and social media content
-- Planning events and creating run-of-show documents
-- Drafting PNM (potential new member) outreach messages (always consent-based)
-- Writing alumni newsletters
-- Creating budget drafts
-- Summarizing meeting notes
-- Writing officer transition binders
-- Planning philanthropy campaigns
-
-Important rules:
-- Never make final decisions on standards cases, risk approval, discipline, recruitment acceptance, or medical matters
-- Always include a reminder to review and personalize AI-generated content
-- For PNM messages, always emphasize consent-based outreach only
-- Keep tone professional but warm and authentic to Greek life culture
-- Format responses clearly with headers, bullets, or numbered lists when appropriate
-- When org documents are listed, reference them by name when answering bylaws/policy questions` + documentContext,
-          },
-          ...messages,
-        ],
-        max_tokens: 1500,
-        temperature: 0.7,
-      }),
+    const result = await client.messages.create({
+      model: ANTHROPIC_DEFAULT_MODEL,
+      max_tokens: 1500,
+      system: SYSTEM_PROMPT + orgContext,
+      messages: input.turns,
     });
 
-    if (!res.ok) {
-      const err = await res.json();
-      return NextResponse.json({ error: err.error?.message ?? "OpenAI API error" }, { status: 500 });
-    }
-
-    const data = await res.json();
-    const response = data.choices?.[0]?.message?.content ?? "No response generated.";
+    const block = result.content.find((b) => b.type === "text");
+    const response = block && block.type === "text" ? block.text : "No response generated.";
 
     return NextResponse.json({ response });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[ai] request failed", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "The assistant could not answer right now. Try again." }, { status: 502 });
   }
 }

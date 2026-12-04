@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { targetUserId, action } = await request.json();
+  const { targetUserId, action, reportReason } = await request.json();
   if (!targetUserId || !action) {
     return NextResponse.json({ error: "targetUserId and action required" }, { status: 400 });
   }
@@ -24,24 +25,16 @@ export async function POST(request: Request) {
   let isMatch = false;
 
   if (action === "like" || action === "super_like") {
-    // Check if target already liked back
-    const { data: reciprocal } = await supabase
-      .from("greekmatch_interactions")
+    // The database creates the match when both people have liked each
+    // other (migration 071); here we only read whether that happened.
+    const [a, b] = [user.id, targetUserId].sort();
+    const { data: match } = await supabase
+      .from("greekmatch_matches")
       .select("id")
-      .eq("actor_id", targetUserId)
-      .eq("target_id", user.id)
-      .in("action", ["like", "super_like"])
+      .eq("user_a_id", a)
+      .eq("user_b_id", b)
       .maybeSingle();
-
-    if (reciprocal) {
-      // Create match (sorted user IDs for uniqueness)
-      const [a, b] = [user.id, targetUserId].sort();
-      await supabase.from("greekmatch_matches").upsert(
-        { user_a_id: a, user_b_id: b },
-        { onConflict: "user_a_id,user_b_id" },
-      );
-      isMatch = true;
-    }
+    isMatch = Boolean(match);
   }
 
   if (action === "block") {
@@ -49,6 +42,21 @@ export async function POST(request: Request) {
       { blocker_id: user.id, blocked_id: targetUserId },
       { onConflict: "blocker_id,blocked_id" },
     );
+  }
+
+  if (action === "report") {
+    const membership = await loadActiveMembershipServer(user.id);
+
+    if (membership?.orgId) {
+      await supabase.from("audit_logs").insert({
+        org_id: membership.orgId,
+        actor_id: user.id,
+        action: "greekmatch_report",
+        resource_type: "greekmatch_profiles",
+        resource_id: targetUserId,
+        metadata: { reason: reportReason ?? "unspecified", status: "open" },
+      });
+    }
   }
 
   return NextResponse.json({ success: true, isMatch });

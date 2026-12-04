@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { dispatchPushForNotification } from "@/lib/push-notifications";
+import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -50,34 +49,4 @@ export async function PATCH(request: Request) {
   }
 
   return NextResponse.json({ error: "id or markAll required" }, { status: 400 });
-}
-
-// Create notification (service role only — called server-side)
-export async function POST(request: Request) {
-  const supabase = await createServiceClient();
-
-  const body = await request.json();
-  const { userId, orgId, type, title, body: msgBody, link, sendPush } = body;
-
-  const { data, error } = await supabase.from("notifications").insert({
-    user_id: userId,
-    org_id: orgId || null,
-    type,
-    title,
-    body: msgBody || null,
-    link: link || null,
-  }).select().single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  if (sendPush !== false) {
-    await dispatchPushForNotification(supabase, {
-      userId,
-      title,
-      body: msgBody,
-      link,
-    });
-  }
-
-  return NextResponse.json(data, { status: 201 });
 }

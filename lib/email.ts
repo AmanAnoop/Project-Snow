@@ -1,10 +1,16 @@
+import { escapeHtml, memberJoinUrl } from "@/lib/invite-links";
+import "server-only";
+
 import { Resend } from "resend";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getPlatformSecretSync } from "@/lib/platform-secrets";
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? "TouseOS <onboarding@resend.dev>";
+export function getResendFromEmail(): string {
+  return getPlatformSecretSync("RESEND_FROM_EMAIL") ?? "TouseOS <onboarding@resend.dev>";
+}
 
 export function getResendClient() {
-  const key = process.env.RESEND_API_KEY;
+  const key = getPlatformSecretSync("RESEND_API_KEY");
   if (!key) return null;
   return new Resend(key);
 }
@@ -57,8 +63,13 @@ export async function sendBulkEmail(options: {
   subject: string;
   html: string;
 }): Promise<{ sent: number; failed: number; mode: "live" | "log" }> {
+  if (options.to.length === 0) {
+    return { sent: 0, failed: 0, mode: "log" };
+  }
+
   const resend = getResendClient();
-  if (!resend || options.to.length === 0) {
+  if (!resend) {
+    console.info("[email:blast]", options.subject, `→ ${options.to.length} recipient(s)`);
     return { sent: 0, failed: 0, mode: "log" };
   }
 
@@ -71,7 +82,7 @@ export async function sendBulkEmail(options: {
     try {
       await resend.batch.send(
         batch.map((email) => ({
-          from: FROM_EMAIL,
+          from: getResendFromEmail(),
           to: email,
           subject: options.subject,
           html: options.html,
@@ -86,9 +97,42 @@ export async function sendBulkEmail(options: {
   return { sent, failed, mode: "live" };
 }
 
+export async function sendInviteEmail(options: {
+  to: string;
+  orgName: string;
+  inviteCode: string;
+  appUrl?: string;
+}): Promise<{ sent: boolean; mode: "live" | "log" }> {
+  const base = options.appUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const link = memberJoinUrl(base, options.inviteCode);
+  const html = `
+    <p style="font-family:sans-serif;font-size:14px;">You've been invited to join <strong>${escapeHtml(options.orgName)}</strong> on TouseOS.</p>
+    <p style="font-family:sans-serif;font-size:14px;"><a href="${link}">Join ${escapeHtml(options.orgName)}</a></p>
+    <p style="font-family:sans-serif;font-size:14px;">If the link does not open, go to ${base}/onboarding, choose "Join with invite code" and enter <strong>${escapeHtml(options.inviteCode)}</strong>.</p>
+  `;
+  const resend = getResendClient();
+  if (!resend) {
+    console.info("[email:invite]", options.to, options.inviteCode);
+    return { sent: false, mode: "log" };
+  }
+  try {
+    await resend.emails.send({
+      from: getResendFromEmail(),
+      to: options.to,
+      subject: `Invitation to join ${options.orgName} on TouseOS`,
+      html,
+    });
+    return { sent: true, mode: "live" };
+  } catch {
+    return { sent: false, mode: "log" };
+  }
+}
+
 export function textToHtml(text: string): string {
-  return text
+  const escape = (value: string) =>
+    value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+  return String(text)
     .split("\n")
-    .map((line) => `<p style="margin:0 0 8px;font-family:sans-serif;font-size:14px;">${line || "&nbsp;"}</p>`)
+    .map((line) => `<p style="margin:0 0 8px;font-family:sans-serif;font-size:14px;">${escape(line) || "&nbsp;"}</p>`)
     .join("");
 }
