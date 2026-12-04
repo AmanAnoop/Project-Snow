@@ -15,5 +15,7 @@ describe("avatar helpers", () => {
     expect(avatarInitials("  cole   barrett jr ")).toBe("CB");
     expect(avatarInitials("Prince")).toBe("P");
     expect(avatarInitials("")).toBe("?");
+    expect(avatarInitials("Talan (Demo President)")).toBe("T");
+    expect(avatarInitials("Zoë Álvarez")).toBe("ZÁ");
   });
 });

@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Button, EmptyState, PageHeader, SearchInput,
+  Avatar, Button, EmptyState, ErrorState, PageHeader, SearchInput, Skeleton,
 } from "@/components/ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CreateRoomModal } from "@/components/chats/create-room-modal";
@@ -25,10 +25,11 @@ interface ChatsPageClientProps {
   role: RoleName;
 }
 
-export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClientProps) {
+export function ChatsPageClient({ orgId, userId, role }: ChatsPageClientProps) {
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [dmOpen, setDmOpen] = useState(false);
@@ -37,8 +38,14 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
 
   const loadRooms = useCallback(async () => {
     setLoading(true);
-    const res = await fetch(`/api/chats/rooms?org_id=${encodeURIComponent(orgId)}`);
-    if (res.ok) setRooms(await res.json());
+    setLoadFailed(false);
+    try {
+      const res = await fetch(`/api/chats/rooms?org_id=${encodeURIComponent(orgId)}`);
+      if (res.ok) setRooms(await res.json());
+      else setLoadFailed(true);
+    } catch {
+      setLoadFailed(true);
+    }
     setLoading(false);
   }, [orgId]);
 
@@ -94,7 +101,6 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
     <div>
       <PageHeader
         title="Messages"
-        description={`Group chats and direct messages for ${orgName}.`}
         action={(
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={<MessageCircle size={14} />} onClick={() => setDmOpen(true)}>
@@ -110,50 +116,61 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
       />
 
       <div className="mb-4">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search chats…" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search chats" />
       </div>
 
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => <div key={i} className="ds-skeleton h-20 rounded-xl" />)}
+        <div aria-busy="true" aria-label="Loading chats">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="flex min-h-[64px] items-center gap-3 border-b border-border py-2">
+              <Skeleton className="h-10 w-10 rounded-full" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3.5" style={{ maxWidth: 160 }} />
+                <Skeleton className="h-3" style={{ maxWidth: 240 }} />
+              </div>
+            </div>
+          ))}
         </div>
+      ) : loadFailed ? (
+        <ErrorState title="Could not load your chats" description="Check your connection and try again." onRetry={loadRooms} />
       ) : filtered.length === 0 ? (
         <EmptyState
-          title={query ? "No chats match your search" : "No conversations yet"}
-          description={canManage
-            ? "Start a group chat for your chapter or message a member directly."
-            : "Message a member or wait for an officer to add you to a group."}
-          action={(
-            <div className="flex gap-2">
-              <Button onClick={() => setDmOpen(true)}>Message someone</Button>
-              {canManage && <Button variant="secondary" onClick={() => setCreateOpen(true)}>Create group</Button>}
-            </div>
+          title={query ? "No chats match that search" : "No conversations yet"}
+          description={query ? undefined : canManage
+            ? "Start a group chat for the chapter or message a member."
+            : "Message a member, or wait for an officer to add you to a group."}
+          action={query ? undefined : (
+            <Button size="sm" variant="secondary" onClick={() => setDmOpen(true)}>Message someone</Button>
           )}
         />
       ) : (
-        <ul className="m-0 list-none divide-y divide-[var(--ds-border)] overflow-hidden rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-0">
+        <ul className="m-0 list-none p-0">
           {filtered.map((room) => (
-            <li key={room.id} className="flex items-stretch">
+            <li key={room.id} className="flex items-stretch border-b border-border">
               <Link
                 href={`/chats/${room.id}`}
-                className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 text-inherit no-underline hover:bg-[var(--ds-bg)]"
+                className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 py-2 text-inherit no-underline transition-colors duration-fast hover:bg-bg-subtle"
               >
-                <span
-                  aria-hidden
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-                  style={{ background: room.accent_color ?? "var(--org-primary)", color: "var(--color-text-on-brand, #fff)" }}
-                >
-                  {room.room_type === "dm" ? <MessageCircle size={18} /> : <Users size={18} />}
-                </span>
+                {room.room_type === "dm" ? (
+                  <Avatar name={room.name} size="md" />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+                    style={{ background: room.accent_color ?? "var(--color-org-primary)", color: "var(--color-text-on-brand, #fff)" }}
+                  >
+                    <Users size={18} />
+                  </span>
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className={`truncate text-[15px] leading-[22px] text-[var(--ds-text)] ${room.unread_count > 0 ? "font-semibold" : "font-medium"}`}>
+                    <span className={`truncate text-sm text-foreground ${room.unread_count > 0 ? "font-semibold" : "font-medium"}`}>
                       {room.name}
                     </span>
-                    {room.pinned_to_top && <Pin size={12} aria-label="Pinned" className="shrink-0 text-[var(--ds-text-muted)]" />}
-                    {room.muted && <BellOff size={12} aria-label="Muted" className="shrink-0 text-[var(--ds-text-muted)]" />}
+                    {room.pinned_to_top && <Pin size={12} aria-label="Pinned" className="shrink-0 text-muted" />}
+                    {room.muted && <BellOff size={12} aria-label="Muted" className="shrink-0 text-muted" />}
                   </span>
-                  <span className={`block truncate text-[13px] leading-[18px] ${room.unread_count > 0 ? "text-[var(--ds-text)]" : "text-[var(--ds-text-muted)]"}`}>
+                  <span className={`block truncate text-xs ${room.unread_count > 0 ? "text-foreground" : "text-muted"}`}>
                     {room.last_message
                       ? `${room.last_message.sender_name ? `${room.last_message.sender_name}: ` : ""}${room.last_message.body}`
                       : "No messages yet"}
@@ -161,12 +178,12 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   {room.last_message?.created_at && (
-                    <span className="text-[12px] text-[var(--ds-text-muted)]">{timeAgo(room.last_message.created_at)}</span>
+                    <span className="text-[12px] text-muted">{timeAgo(room.last_message.created_at)}</span>
                   )}
                   {room.unread_count > 0 && (
                     <span
-                      className="min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-semibold leading-5"
-                      style={{ background: "var(--org-primary)", color: "var(--color-text-on-brand, #fff)" }}
+                      className="min-w-[20px] rounded-full px-1.5 text-center font-mono text-[11px] font-semibold leading-5"
+                      style={{ background: "var(--color-org-primary)", color: "var(--color-text-on-brand, #fff)" }}
                       aria-label={`${room.unread_count} unread`}
                     >
                       {room.unread_count}
@@ -179,7 +196,7 @@ export function ChatsPageClient({ orgId, orgName, userId, role }: ChatsPageClien
                   <button
                     type="button"
                     aria-label={`Options for ${room.name}`}
-                    className="flex w-11 shrink-0 items-center justify-center border-0 bg-transparent text-[var(--ds-text-muted)] hover:bg-[var(--ds-bg)] hover:text-[var(--ds-text)]"
+                    className="flex w-11 shrink-0 items-center justify-center border-0 bg-transparent text-muted hover:bg-bg-subtle hover:text-foreground"
                   >
                     <MoreHorizontal size={16} aria-hidden />
                   </button>
