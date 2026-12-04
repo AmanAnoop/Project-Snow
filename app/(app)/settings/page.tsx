@@ -2,13 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { LogOut, Shield } from "lucide-react";
+import { LogOut } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import {
-  Button, Card, CardHeader,
-  PageHeader, Tabs,
+  Badge, Button, PageHeader, Section, Tabs,
 } from "@/components/ui";
 import { OrgProfileForm, type OrgProfileFormData } from "@/components/settings/org-profile-form";
 import { useOrg } from "@/hooks/use-org";
@@ -124,7 +123,7 @@ export default function SettingsPage() {
   async function copyInviteCode() {
     if (!org?.invite_code) return;
     await navigator.clipboard.writeText(String(org.invite_code));
-    toast.success("Invite code copied!");
+    toast.success("Invite code copied");
   }
 
   async function regenerateInviteCode() {
@@ -197,7 +196,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
-      <PageHeader title="Settings" description="Manage organization profile, members, and integrations" />
+      <PageHeader title="Settings" />
 
       <Tabs
         tabs={[
@@ -206,7 +205,7 @@ export default function SettingsPage() {
           { id: "navigation", label: "Navigation" },
           { id: "integrations", label: "Integrations" },
           ...(isAdmin || platformAdmin ? [{ id: "keys", label: "API keys" }] : []),
-          { id: "danger", label: "Danger zone" },
+          { id: "danger", label: "Account" },
         ]}
         active={tab}
         onChange={setTab}
@@ -215,12 +214,13 @@ export default function SettingsPage() {
       {tab === "profile" && (
         <div className="space-y-4">
           {isAdmin && Boolean(org?.platform_plan) && (
-            <Card padding="sm">
-              <p className="text-xs text-muted-foreground font-medium mb-1">TouseOS plan</p>
-              <p className="text-sm font-medium capitalize">
-                {String(org?.platform_plan)} · {String(org?.platform_plan_status ?? "active")}
-              </p>
-            </Card>
+            <div className="flex min-h-11 items-center justify-between gap-4 border-b border-border text-sm">
+              <span className="text-muted">TouseOS plan</span>
+              <span className="flex items-center gap-2 capitalize text-foreground">
+                {String(org?.platform_plan)}
+                <Badge label={String(org?.platform_plan_status ?? "active").replace(/^./, (c) => c.toUpperCase())} color={String(org?.platform_plan_status ?? "active") === "active" ? "green" : "yellow"} />
+              </span>
+            </div>
           )}
           <OrgProfileForm
             form={orgForm}
@@ -258,13 +258,12 @@ export default function SettingsPage() {
 
       {tab === "integrations" && (
         <div className="ds-page-stack max-w-3xl">
-          <Card>
-            <CardHeader title="Appearance" description="Light and dark mode for the workspace" />
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <Section title="Appearance">
+            <div className="flex min-h-12 items-center justify-between gap-4 border-b border-border text-sm">
+              <span className="text-foreground">Light or dark mode</span>
               <ThemeToggle />
-              <p className="type-small" style={{ margin: 0 }}>Toggle theme (also in sidebar on desktop)</p>
             </div>
-          </Card>
+          </Section>
           <IntegrationsHub
             orgId={orgId}
             stripeAccountId={org?.stripe_account_id ? String(org.stripe_account_id) : null}
@@ -275,13 +274,6 @@ export default function SettingsPage() {
 
       {tab === "keys" && (isAdmin || platformAdmin) && (
         <div className="ds-page-stack max-w-3xl">
-          <Card padding="sm">
-            <p className="text-sm text-muted-foreground">
-              For local dev, put all keys in one file: <code className="text-xs bg-surface-2 px-1.5 py-0.5 rounded">config/keys/keys.env</code>
-              {" "}(copy from <code className="text-xs bg-surface-2 px-1.5 py-0.5 rounded">config/keys/keys.env.example</code>).
-              Run <code className="text-xs bg-surface-2 px-1.5 py-0.5 rounded">npm run keys:check</code> to validate.
-            </p>
-          </Card>
           {platformAdmin ? (
             <PlatformKeysPanel />
           ) : (
@@ -292,23 +284,25 @@ export default function SettingsPage() {
 
       {tab === "danger" && (
         <div className="space-y-4">
-          <Card>
-            <CardHeader title="Sign out" icon={<LogOut size={16} />} />
-            <p className="text-sm text-muted-foreground mb-3">Sign out of your TouseOS account on this device.</p>
-            <Button variant="secondary" icon={<LogOut size={14} />} onClick={signOut}>Sign out</Button>
-          </Card>
+          <Section title="This device">
+            <div className="flex min-h-14 items-center justify-between gap-4 border-b border-border py-2">
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">Sign out</span>
+                <span className="block text-xs text-muted">You stay signed in on your other devices.</span>
+              </span>
+              <Button variant="secondary" size="sm" icon={<LogOut size={14} />} onClick={signOut}>Sign out</Button>
+            </div>
+          </Section>
 
           {isAdmin && (
-            <Card className="border-red-200 dark:border-red-900">
-              <CardHeader title="Danger zone" description="Irreversible actions. Proceed carefully." icon={<Shield size={16} className="text-red-500" />} />
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-3 rounded-lg border border-red-200 dark:border-red-900">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">Archive organization</p>
-                    <p className="text-xs text-muted-foreground">Hides the org from member view. Data is preserved.</p>
-                  </div>
+            <Section title="Danger zone">
+                <div className="flex min-h-14 items-center justify-between gap-4 border-b border-border py-2">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-foreground">Archive this chapter</span>
+                    <span className="block text-xs text-muted">Members lose access until it is restored. Nothing is deleted.</span>
+                  </span>
                   <Button
-                    variant="secondary"
+                    variant="danger"
                     size="sm"
                     onClick={async () => {
                       if (!orgId || !confirm("Archive this organization? Members will lose access until restored.")) return;
@@ -333,8 +327,7 @@ export default function SettingsPage() {
                     Archive
                   </Button>
                 </div>
-              </div>
-            </Card>
+            </Section>
           )}
         </div>
       )}
