@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 // Structure follows shadcn/ui's button (MIT); variants and tokens are this project's.
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control text-[13px] font-medium " +
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full text-[13px] font-semibold " +
     "transition-[background-color,box-shadow,transform,opacity] duration-fast ease-out-soft " +
     "active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 " +
     "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-org-text)] " +

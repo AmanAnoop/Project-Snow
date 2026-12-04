@@ -2,9 +2,11 @@ export type TouseTheme = "light" | "dark";
 
 const STORAGE_KEY = "touse-theme";
 
+/** The product's look is dark. Light is a choice a person makes in Settings. */
+export const DEFAULT_THEME: TouseTheme = "dark";
+
 export function getSystemTheme(): TouseTheme {
-  if (typeof window === "undefined") return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return DEFAULT_THEME;
 }
 
 export function getStoredTheme(): TouseTheme | null {
@@ -47,4 +49,4 @@ export function toggleTheme(): TouseTheme {
 }
 
 /** Inline script for root layout — runs before paint */
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('touse-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('touse-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;

@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { Geist } from "next/font/google";
 import Script from "next/script";
 import { Toaster } from "react-hot-toast";
 import { AppProviders } from "@/components/providers/app-providers";
 import { THEME_INIT_SCRIPT } from "@/lib/touse-theme";
 import "./globals.css";
+
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "TouseOS", template: "%s | TouseOS" },
@@ -14,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#F7F6F3",
+  themeColor: "#0C0C10",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -22,7 +25,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning data-theme="light">
+    <html lang="en" suppressHydrationWarning data-theme="dark" className={geist.variable}>
       <head>
         <Script id="touse-theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
