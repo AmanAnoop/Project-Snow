@@ -24,35 +24,25 @@ export function StripeDestinationBanner({
       .catch(() => setStatus("none"));
   }, [orgId]);
 
-  if (status === "loading" || status === "connected") {
-    if (status === "connected") {
-      return (
-        <Alert
-          type="success"
-          title="Chapter Stripe connected"
-          description="Online dues route to your chapter bank via Stripe Connect (0.25% platform fee)."
-        />
-      );
-    }
-    return null;
-  }
+  // Nothing to say while checking or once payments work.
+  if (status === "loading" || status === "connected") return null;
 
   return (
-    <div className="space-y-2">
-      <Alert
-        type="warning"
-        title="Online card payments are disabled"
-        description={
-          canManage
-            ? "Connect Stripe in Settings → Integrations before members can pay dues online. Until then, use manual payment logging for cash/check."
-            : "A finance officer (treasurer, president, or VP) must connect the chapter Stripe account before you can pay dues with a card. Cash/check can still be logged manually."
-        }
-      />
-      {canManage && (
-        <Link href="/settings?tab=integrations" className="text-sm font-medium underline inline-block">
-          Connect Stripe →
-        </Link>
-      )}
-    </div>
+    <Alert
+      type="warning"
+      title="Members cannot pay by card yet"
+      description={
+        canManage
+          ? "Connect the chapter's Stripe account to take card payments. Until then, log cash and checks by hand."
+          : "Your treasurer has not turned on card payments yet. Pay them directly and they will log it."
+      }
+      action={
+        canManage ? (
+          <Link href="/settings?tab=integrations" className="text-[13px] font-medium text-foreground underline underline-offset-4">
+            Connect Stripe
+          </Link>
+        ) : undefined
+      }
+    />
   );
 }
