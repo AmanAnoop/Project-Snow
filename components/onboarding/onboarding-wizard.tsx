@@ -4,7 +4,7 @@ import { memberJoinPath } from "@/lib/invite-links";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Building2, ChevronRight, GraduationCap, Trophy, Users, UsersRound,
+  Building2, ChevronRight, GraduationCap, Trophy, UsersRound,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -281,47 +281,23 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
 
       {step === 1 && (
         <div className="ds-page-stack" style={{ gap: 16 }}>
-          <button type="button" className="ds-card ds-card-interactive" style={{ cursor: "pointer", width: "100%", textAlign: "left" }} onClick={() => setStep(2)}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <span
-                style={{
-                  width: 44, height: 44, borderRadius: 8,
-                  background: "color-mix(in srgb, var(--color-org-primary) 12%, transparent)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}
-              >
-                <Building2 size={20} style={{ color: "var(--color-org-primary)" }} />
+          {[
+            { title: "Start a new chapter", detail: "You are the first officer here. Takes about two minutes.", onClick: () => setStep(2) },
+            { title: "Join my chapter", detail: "Use the invite code or link an officer sent you.", onClick: () => setStep(4) },
+          ].map((choice) => (
+            <button
+              key={choice.title}
+              type="button"
+              onClick={choice.onClick}
+              className="flex min-h-16 w-full items-center gap-3 rounded-card border border-solid border-border bg-bg-raised px-4 py-3 text-left transition-[border-color,transform] duration-fast hover:border-border-strong active:scale-[0.99]"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium text-foreground">{choice.title}</span>
+                <span className="mt-0.5 block text-[13px] text-muted">{choice.detail}</span>
               </span>
-              <div style={{ flex: 1 }}>
-                <p className="type-body" style={{ fontWeight: 500, margin: 0 }}>Create a new organization</p>
-                <p className="type-small" style={{ color: "var(--color-text-muted)", margin: "4px 0 0" }}>
-                  Set up your chapter or team workspace
-                </p>
-              </div>
-              <ChevronRight size={16} style={{ color: "var(--color-text-muted)" }} />
-            </div>
-          </button>
-
-          <button type="button" className="ds-card ds-card-interactive" style={{ cursor: "pointer", width: "100%", textAlign: "left" }} onClick={() => setStep(4)}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <span
-                style={{
-                  width: 44, height: 44, borderRadius: 8,
-                  background: "color-mix(in srgb, var(--color-school-accent) 12%, transparent)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}
-              >
-                <Users size={20} style={{ color: "var(--color-school-accent)" }} />
-              </span>
-              <div style={{ flex: 1 }}>
-                <p className="type-body" style={{ fontWeight: 500, margin: 0 }}>Join with invite code</p>
-                <p className="type-small" style={{ color: "var(--color-text-muted)", margin: "4px 0 0" }}>
-                  Enter the code from your officer
-                </p>
-              </div>
-              <ChevronRight size={16} style={{ color: "var(--color-text-muted)" }} />
-            </div>
-          </button>
+              <ChevronRight size={16} aria-hidden className="shrink-0 text-tertiary" />
+            </button>
+          ))}
           {signedInEmail ? (
             // Already signed in: a "Sign in" link would only bounce straight
             // back here, so say who is signed in and offer the way out.

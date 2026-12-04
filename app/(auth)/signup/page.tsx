@@ -88,7 +88,7 @@ function SignupForm() {
   return (
     <AuthShell
       title="Create account"
-      subtitle="Start with your name and email — then create or join an organization."
+      subtitle="Make your account, then start or join your chapter."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}

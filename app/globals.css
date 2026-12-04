@@ -1991,3 +1991,6 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 .ds-table tbody tr:nth-child(even):hover td { background-color: var(--color-bg-subtle); }
 .ds-table thead th:first-child,
 .ds-table tbody td:first-child { padding-left: 0; }
+
+/* Sign-in divider: sentence case, like every other label. */
+.auth-divider span { font-size: 12px; letter-spacing: 0; text-transform: none; }
