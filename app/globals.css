@@ -1997,3 +1997,4 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 
 /* Labels are sentence case in the calm direction. */
 .type-label { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.type-h3 { text-transform: none; letter-spacing: 0; }
