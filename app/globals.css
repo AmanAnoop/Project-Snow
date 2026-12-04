@@ -59,6 +59,13 @@
   --radius-card: 10px;
 
   /* ── Design system tokens (see DESIGN.md) ── */
+  /* App shell (sidebar): a quiet surface, one step off the page. */
+  --shell-bg: #F5F5F3;
+  --shell-text: #1B1B1A;
+  --shell-muted: #63625D;
+  --shell-line: #E9E8E4;
+  --shell-hover: #EDECE8;
+  --shell-active: #E7E6E1;
   /* Ink: the color of the one main action on a screen. */
   --color-ink: #1B1B1A;
   --color-ink-foreground: #FFFFFF;
@@ -112,6 +119,12 @@
   --modal-backdrop: rgba(0, 0, 0, 0.6);
   --focus-ring-opacity: 0.15;
 
+  --shell-bg: #0C0E12;
+  --shell-text: #E8E6E1;
+  --shell-muted: #A3A09A;
+  --shell-line: #20242C;
+  --shell-hover: #161B22;
+  --shell-active: #1C2128;
   --color-ink: #F1EFEA;
   --color-ink-foreground: #14161B;
 }
@@ -499,12 +512,12 @@
   /* Sidebar */
   .ds-sidebar {
     width: var(--sidebar-width);
-    background-color: var(--color-sidebar);
-    color: var(--color-text-on-brand);
+    background-color: var(--shell-bg);
+    color: var(--shell-text);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    border-right: 1px solid var(--shell-line);
   }
 
   .ds-sidebar-logo {
@@ -512,43 +525,40 @@
     display: flex;
     align-items: center;
     padding: 0 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid var(--shell-line);
   }
 
   .ds-sidebar-section-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    opacity: 0.4;
-    padding: 24px 16px 8px;
+    color: var(--shell-muted);
+    padding: 16px 20px 6px;
   }
 
   .ds-sidebar-nav-item {
     display: flex;
     align-items: center;
-    gap: 12px;
-    height: 36px;
-    padding: 0 12px;
-    margin: 0 8px;
-    border-radius: 6px;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px;
+    margin: 1px 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-weight: 400;
-    color: rgba(247, 246, 243, 0.65);
+    color: var(--shell-muted);
     text-decoration: none;
-    transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-    border-left: 2px solid transparent;
+    transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
   }
 
   .ds-sidebar-nav-item:hover {
-    background-color: rgba(255, 255, 255, 0.04);
-    color: var(--color-sidebar-text);
+    background-color: var(--shell-hover);
+    color: var(--shell-text);
   }
 
   .ds-sidebar-nav-item[data-active="true"] {
-    background-color: color-mix(in srgb, var(--color-org-primary) 12%, transparent);
-    border-left-color: var(--color-org-primary);
-    color: var(--color-sidebar-text);
+    background-color: var(--shell-active);
+    color: var(--shell-text);
+    font-weight: 500;
   }
 
   .ds-sidebar-nav-item[data-active="true"] .ds-sidebar-nav-icon {
@@ -558,15 +568,15 @@
   .ds-sidebar-nav-icon {
     width: 16px;
     height: 16px;
-    opacity: 0.4;
+    opacity: 0.7;
     flex-shrink: 0;
   }
 
   .ds-sidebar-footer {
     margin-top: auto;
     padding: 12px 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    background-color: color-mix(in srgb, var(--color-school-accent) 6%, var(--color-sidebar));
+    border-top: 1px solid var(--shell-line);
+    background-color: transparent;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1080,9 +1090,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
     min-height: 52px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 500;
     color: var(--color-text-tertiary);
     text-decoration: none;
@@ -1090,7 +1100,7 @@
   }
 
   .ds-bottom-nav-item[data-active="true"] {
-    color: var(--color-org-primary);
+    color: var(--color-text-primary);
   }
 
   /* Alert */
@@ -1438,7 +1448,7 @@
     border: none;
     border-radius: 6px;
     background: transparent;
-    color: rgba(247, 246, 243, 0.65);
+    color: var(--shell-muted);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1448,8 +1458,8 @@
   }
 
   .ds-theme-toggle-sidebar:hover {
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--color-text-on-brand);
+    background: var(--shell-hover);
+    color: var(--shell-text);
   }
 
   .ds-theme-toggle-icon {
@@ -1851,15 +1861,13 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-sidebar-text-muted);
+  color: var(--shell-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
 }
-.ds-sidebar-more-toggle:hover { background: var(--color-sidebar-hover); color: var(--color-sidebar-text); }
-.ds-sidebar-more-toggle:focus-visible { outline: 2px solid var(--color-sidebar-text); outline-offset: -2px; }
-/* Section labels were 11px at 40% opacity: unreadable. */
-.ds-sidebar-section-label { opacity: 0.7; padding-top: 16px; }
+.ds-sidebar-more-toggle:hover { background: var(--shell-hover); color: var(--shell-text); }
+.ds-sidebar-more-toggle:focus-visible { outline: 2px solid var(--color-org-text); outline-offset: -2px; }
 
 /* Compact one-line-per-record list used by tables on phones. */
 .ds-row-list {
