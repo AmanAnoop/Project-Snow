@@ -77,7 +77,7 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
         onClick={onMore}
         className="ds-bottom-nav-item"
         data-active="false"
-        style={{ position: "relative", background: "none", border: 0, cursor: "pointer", font: "inherit" }}
+        style={{ position: "relative", background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }}
         aria-label={unreadCount > 0 ? `More, ${unreadCount} notifications` : "More"}
       >
         <Menu size={20} strokeWidth={1.75} aria-hidden />

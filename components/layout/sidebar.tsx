@@ -208,7 +208,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
         <Link
           href={productHomePath(product)}
           className="flex items-center gap-3"
-          style={{ gap: 12, textDecoration: "none", color: "var(--color-sidebar-text)" }}
+          style={{ gap: 12, textDecoration: "none", color: "var(--shell-text)" }}
         >
           <div
             className="ds-brand-mark flex items-center justify-center"
@@ -229,7 +229,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
             type="button"
             onClick={onClose}
             className="ds-btn ds-btn-ghost ds-btn-icon"
-            style={{ marginLeft: "auto", color: "rgba(247,246,243,0.65)" }}
+            style={{ marginLeft: "auto", color: "var(--shell-muted)" }}
             aria-label="Close menu"
           >
             <X size={16} />
@@ -238,7 +238,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       </div>
 
       {org && (
-        <div style={{ padding: "8px 12px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--shell-line)" }}>
           <button
             type="button"
             onClick={() => setOrgOpen(!orgOpen)}
@@ -250,7 +250,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
               background: "transparent",
               border: "none",
               cursor: "pointer",
-              color: "var(--color-sidebar-text)",
+              color: "var(--shell-text)",
             }}
           >
             <div
@@ -290,7 +290,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
               style={{
                 marginTop: 8,
                 borderRadius: 6,
-                border: "1px solid rgba(255,255,255,0.08)",
+                border: "1px solid var(--shell-line)",
                 overflow: "hidden",
               }}
             >
@@ -307,9 +307,9 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
                     gap: 8,
                     padding: "8px 12px",
                     fontSize: 13,
-                    background: o.id === org.id ? "rgba(255,255,255,0.06)" : "transparent",
+                    background: o.id === org.id ? "var(--shell-active)" : "transparent",
                     border: "none",
-                    color: "var(--color-sidebar-text)",
+                    color: "var(--shell-text)",
                     cursor: "pointer",
                     textAlign: "left",
                   }}
@@ -344,9 +344,9 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
                   gap: 8,
                   padding: "8px 12px",
                   fontSize: 13,
-                  color: "rgba(247,246,243,0.65)",
+                  color: "var(--shell-muted)",
                   textDecoration: "none",
-                  borderTop: "1px solid rgba(255,255,255,0.06)",
+                  borderTop: "1px solid var(--shell-line)",
                 }}
               >
                 <Plus size={14} />
@@ -412,7 +412,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
           type="button"
           onClick={() => setEditorOpen(true)}
           className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "rgba(247,246,243,0.65)" }}
+          style={{ color: "var(--shell-muted)" }}
           aria-label="Customize sidebar"
         >
           <PanelLeft size={16} />
@@ -420,7 +420,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
         <Link
           href="/settings?tab=navigation"
           className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "rgba(247,246,243,0.65)" }}
+          style={{ color: "var(--shell-muted)" }}
           aria-label="Settings"
         >
           <Settings size={16} />
@@ -429,9 +429,9 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
           <Link
             href="/profile"
             className="flex items-center gap-2 flex-1 min-w-0"
-            style={{ textDecoration: "none", color: "var(--color-sidebar-text)" }}
+            style={{ textDecoration: "none", color: "var(--shell-text)" }}
           >
-            <Avatar name={profile.full_name || "User"} src={profile.avatar_url} size="sm" variant="chrome" />
+            <Avatar name={profile.full_name || "User"} src={profile.avatar_url} size="sm" variant="default" />
             <span
               style={{
                 fontSize: 12,
@@ -449,7 +449,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
           type="button"
           onClick={signOut}
           className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "rgba(247,246,243,0.65)" }}
+          style={{ color: "var(--shell-muted)" }}
           aria-label="Sign out"
         >
           <LogOut size={16} />
