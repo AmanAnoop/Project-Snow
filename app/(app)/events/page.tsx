@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Calendar, CalendarDays, LayoutGrid, Plus, X } from "lucide-react";
+import { CalendarDays, LayoutGrid, Plus, X } from "lucide-react";
 import {
-  Button, EmptyState, PageHeader,
-  SearchInput, Skeleton,
+  Button, EmptyState, ErrorState, PageHeader,
+  SearchInput, Skeleton, Tabs,
 } from "@/components/ui";
 import type { Event } from "@/types";
 import { EventRow } from "@/components/events/event-row";
@@ -104,62 +104,48 @@ export default function EventsPage() {
     <div className="ds-page-stack">
       <PageHeader
         title="Events"
-        description="RSVP, check in and see what is coming up."
-        action={
+                action={
           !permLoading && can("manage_events") ? (
-            <Link href="/events/new">
-              <Button size="sm" icon={<Plus size={14} />}>New event</Button>
-            </Link>
+            <Button asChild size="sm">
+              <Link href="/events/new"><Plus size={14} aria-hidden />New event</Link>
+            </Button>
           ) : undefined
         }
       />
 
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
-        <div className="flex gap-1 p-1 rounded-lg bg-surface-1 border border-border w-fit">
-          {TABS.map((t) => (
+      <div className="flex items-end justify-between gap-3 border-b border-border">
+        <Tabs
+          className="border-b-0"
+          tabs={TABS.map((t) => ({ id: t.id, label: t.label }))}
+          active={tab}
+          onChange={(id) => { setTab(id); setSelectedDate(null); }}
+        />
+        <div role="group" aria-label="View" className="mb-1.5 flex shrink-0 gap-0.5 rounded-control bg-bg-subtle p-0.5">
+          {([
+            { id: "list", label: "List", Icon: LayoutGrid },
+            { id: "calendar", label: "Calendar", Icon: CalendarDays },
+          ] as const).map(({ id, label, Icon }) => (
             <button
-              key={t.id}
+              key={id}
               type="button"
-              onClick={() => { setTab(t.id); setSelectedDate(null); }}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                tab === t.id
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
+              aria-pressed={viewMode === id}
+              onClick={() => switchView(id)}
+              className={`flex h-8 items-center gap-1.5 rounded-sm border-0 px-2.5 text-[13px] font-medium transition-colors duration-fast ${
+                viewMode === id ? "bg-bg-raised text-foreground" : "bg-transparent text-muted hover:text-foreground"
               }`}
             >
-              {t.label}
+              <Icon size={14} aria-hidden />
+              <span className="hidden sm:inline">{label}</span>
+              <span className="sr-only sm:hidden">{label}</span>
             </button>
           ))}
-        </div>
-
-        <div className="flex gap-1 p-1 rounded-lg bg-surface-1 border border-border w-fit">
-          <button
-            type="button"
-            onClick={() => switchView("list")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-              viewMode === "list" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <LayoutGrid size={14} />
-            List
-          </button>
-          <button
-            type="button"
-            onClick={() => switchView("calendar")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-              viewMode === "calendar" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <CalendarDays size={14} />
-            Calendar
-          </button>
         </div>
       </div>
 
       <SearchInput
         value={query}
         onChange={setQuery}
-        placeholder="Search events..."
+        placeholder="Search events"
       />
 
       {viewMode === "calendar" && !loading && !orgLoading && (
@@ -185,7 +171,7 @@ export default function EventsPage() {
           <button
             type="button"
             onClick={() => setSelectedDate(null)}
-            className="inline-flex items-center gap-1 text-greek-600 hover:underline"
+            className="inline-flex min-h-8 items-center gap-1 border-0 bg-transparent p-0 font-medium text-foreground underline underline-offset-4"
           >
             <X size={12} />
             Show all
@@ -194,41 +180,44 @@ export default function EventsPage() {
       )}
 
       {(loading || orgLoading) ? (
-        <div className="space-y-2" aria-busy="true" aria-label="Loading events">
+        <div aria-busy="true" aria-label="Loading events">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 rounded-[10px]" />
+            <div key={i} className="flex min-h-[60px] items-center gap-3 border-b border-border py-2">
+              <Skeleton className="h-9 w-9" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-3.5" style={{ maxWidth: 200 }} />
+                <Skeleton className="h-3" style={{ maxWidth: 140 }} />
+              </div>
+            </div>
           ))}
         </div>
       ) : loadError ? (
-        <EmptyState
-          icon={<Calendar size={24} />}
-          title="Events could not be loaded"
-          description="Check your connection and try again."
-          action={<Button size="sm" variant="secondary" onClick={loadEvents}>Try again</Button>}
-        />
+        <ErrorState title="Could not load events" description="Check your connection and try again." onRetry={loadEvents} />
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon={<Calendar size={24} />}
           title={
             selectedDate
               ? "Nothing on this day"
-              : tab === "upcoming"
-                ? "No upcoming events"
-                : tab === "past"
-                  ? "No past events"
-                  : "No drafts"
+              : query
+                ? "No events match that search"
+                : tab === "upcoming"
+                  ? "Nothing on the calendar yet"
+                  : tab === "past"
+                    ? "No past events"
+                    : "No drafts"
           }
-          description={
-            selectedDate
-              ? "Pick another day on the calendar or clear the filter."
-              : tab === "upcoming" && !permLoading && can("manage_events")
-                ? "Use New event to add the next one."
-                : "Nothing to show here yet."
+          description={selectedDate ? "Pick another day or clear the filter." : undefined}
+          action={
+            !selectedDate && !query && tab === "upcoming" && !permLoading && can("manage_events") ? (
+              <Link href="/events/new" className="text-[13px] font-medium text-foreground underline underline-offset-4">
+                Create an event
+              </Link>
+            ) : undefined
           }
         />
       ) : (
         <>
-          <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-[10px] border border-border bg-card p-0">
+          <ul className="m-0 list-none p-0">
             {filtered.slice(0, 50).map((event) => (
               <EventRow key={event.id} event={event} canCheckIn={!permLoading && can("manage_events")} />
             ))}

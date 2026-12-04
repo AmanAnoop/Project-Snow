@@ -27,10 +27,10 @@ export function EventHeroActions({ eventId, eventTitle }: { eventId: string; eve
   }
 
   return (
-    <div className="absolute top-4 right-4 flex gap-2">
+    <div className="flex gap-1">
       <Link
         href={`/events/${eventId}/checkin`}
-        className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/30"
+        className="flex h-9 w-9 items-center justify-center rounded-control border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-bg-subtle hover:text-foreground"
         title="Check-in QR"
       >
         <QrCode size={15} />
@@ -38,7 +38,7 @@ export function EventHeroActions({ eventId, eventTitle }: { eventId: string; eve
       <button
         type="button"
         onClick={shareEvent}
-        className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/30"
+        className="flex h-9 w-9 items-center justify-center rounded-control border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-bg-subtle hover:text-foreground"
         title="Share event"
         aria-label="Share event"
       >

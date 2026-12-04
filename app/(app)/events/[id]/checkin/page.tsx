@@ -9,7 +9,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Avatar, Button, Card, Input,
+  Avatar, Button, Card, Input, Skeleton,
 } from "@/components/ui";
 
 interface Attendee {
@@ -310,8 +310,8 @@ export default function CheckInPage() {
     <div className="space-y-4 max-w-lg mx-auto">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Event Check-In</p>
-          <h1 className="text-xl font-bold text-foreground">{String(event?.title ?? "Loading...")}</h1>
+          <p className="m-0 mb-1 text-xs text-muted">Check-in</p>
+          <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground">{String(event?.title ?? "\u00a0")}</h1>
         </div>
         <a href={`/api/events/${eventId}/attendance-export`}>
           <Button variant="secondary" size="sm" icon={<Download size={14} />}>
@@ -320,15 +320,15 @@ export default function CheckInPage() {
         </a>
       </div>
 
-      <dl className="m-0 grid grid-cols-3 overflow-hidden rounded-[10px] border border-border bg-card">
+      <dl className="m-0 grid grid-cols-3 divide-x divide-border border-b border-border pb-4">
         {[
           { label: "Checked in", value: String(checked) },
-          { label: "RSVP'd going", value: String(total) },
+          { label: "Said going", value: String(total) },
           { label: "Turnout", value: total > 0 ? `${Math.round((checked / total) * 100)}%` : "—" },
         ].map((stat, index) => (
-          <div key={stat.label} className={`min-w-0 px-3 py-3 ${index > 0 ? "border-l border-border" : ""}`}>
-            <dt className="truncate text-[12px] font-medium text-muted">{stat.label}</dt>
-            <dd className="m-0 mt-1 text-[20px] font-semibold leading-7 text-foreground">{stat.value}</dd>
+          <div key={stat.label} className={`min-w-0 ${index > 0 ? "pl-4" : "pr-4"}`}>
+            <dt className="truncate text-xs font-medium text-muted">{stat.label}</dt>
+            <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{stat.value}</dd>
           </div>
         ))}
       </dl>
@@ -336,9 +336,9 @@ export default function CheckInPage() {
       {/* Progress bar */}
       {total > 0 && (
         <div>
-          <div className="h-2 rounded-full bg-surface-2">
+          <div className="h-1 overflow-hidden rounded-full bg-bg-subtle">
             <div
-              className="h-full rounded-full bg-greek-500 transition-all"
+              className="h-full rounded-full bg-primary transition-[width] duration-slow ease-out-soft"
               style={{ width: `${Math.min(100, Math.round((checked / total) * 100))}%` }}
             />
           </div>
@@ -347,15 +347,28 @@ export default function CheckInPage() {
       )}
 
       {/* Mode toggle */}
-      <div className="flex gap-2">
-        <button onClick={() => { setMode("list"); stopCamera(); }} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium border transition-colors ${mode === "list" ? "bg-greek-600 text-white border-greek-600" : "border-border text-muted-foreground"}`}>
-          <List size={15} />
-          RSVP list
-        </button>
-        <button onClick={() => { setMode("qr"); startCamera(); }} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium border transition-colors ${mode === "qr" ? "bg-greek-600 text-white border-greek-600" : "border-border text-muted-foreground"}`}>
-          <QrCode size={15} />
-          QR scanner
-        </button>
+      <div role="group" aria-label="How to check people in" className="grid grid-cols-2 gap-1 rounded-control bg-bg-subtle p-1">
+        {([
+          { id: "list", label: "List", Icon: List },
+          { id: "qr", label: "Scan tickets", Icon: QrCode },
+        ] as const).map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={mode === id}
+            onClick={() => {
+              setMode(id);
+              if (id === "qr") startCamera();
+              else stopCamera();
+            }}
+            className={`flex min-h-10 items-center justify-center gap-2 rounded-sm border-0 text-sm font-medium transition-colors duration-fast ${
+              mode === id ? "bg-bg-raised text-foreground shadow-sm" : "bg-transparent text-muted hover:text-foreground"
+            }`}
+          >
+            <Icon size={15} aria-hidden />
+            {label}
+          </button>
+        ))}
       </div>
 
       {mode === "qr" && (
@@ -366,7 +379,7 @@ export default function CheckInPage() {
             ) : (
               <div className="text-center text-white p-8">
                 <Camera size={32} className="mx-auto mb-2 opacity-60" />
-                <p className="text-sm opacity-60">Tap &quot;QR scanner&quot; to start</p>
+                <p className="text-sm opacity-60">Starting the camera</p>
               </div>
             )}
             {scanning && (
@@ -417,9 +430,9 @@ export default function CheckInPage() {
           />
 
           {/* Walk-in */}
-          <Card padding="sm">
-            <p className="text-xs font-semibold text-muted-foreground mb-2">Add walk-in</p>
-            <div className="flex gap-2">
+          <div>
+            <p className="m-0 mb-1.5 text-xs font-medium text-muted">Add a walk-in</p>
+            <div className="flex items-center gap-2">
               <Input
                 placeholder="Guest name"
                 value={walkInName}
@@ -435,23 +448,23 @@ export default function CheckInPage() {
                 Check in
               </Button>
             </div>
-          </Card>
+          </div>
 
           {/* Attendee list */}
-          <div className="space-y-1.5">
+          <div>
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-14 rounded-xl bg-surface-2 animate-pulse" />
+                <div key={i} className="flex min-h-14 items-center gap-3 border-b border-border py-2"><Skeleton className="h-7 w-7 rounded-full" /><Skeleton className="h-3.5 flex-1" style={{ maxWidth: 180 }} /></div>
               ))
             ) : (
               <>
                 {/* Not checked in */}
                 {filtered.filter((a) => !a.checked_in).map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card hover:bg-surface-1 transition-colors">
+                  <div key={a.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
                     <Avatar name={a.member_profiles?.full_name ?? a.guest_name ?? "?"} src={a.member_profiles?.profile_photo_url} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
-                      <p className="text-xs text-muted-foreground">{a.guest_name ? "Walk-in / guest" : `RSVP: ${String(a.status ?? "none").replace("_", " ")}`}</p>
+                      <p className="text-xs text-muted-foreground">{a.guest_name ? "Walk-in" : (a.status === "going" ? "Said going" : a.status === "maybe" ? "Said maybe" : a.status === "not_going" ? "Said can't go" : "No RSVP")}</p>
                     </div>
                     <Button size="sm" icon={<Check size={14} />} onClick={() => checkIn(a.id)}>
                       Check in
@@ -461,13 +474,13 @@ export default function CheckInPage() {
 
                 {/* Checked in */}
                 {filtered.filter((a) => a.checked_in).map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 p-3 rounded-xl border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950/20">
-                    <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                      <Check size={14} className="text-white" />
-                    </div>
+                  <div key={a.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
+                    <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[var(--color-text-on-brand)]">
+                      <Check size={14} />
+                    </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
-                      <p className="text-xs text-green-600">Checked in {a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
+                      <p className="text-xs text-muted">Checked in {a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
                     </div>
                     <button
                       type="button"
@@ -481,12 +494,12 @@ export default function CheckInPage() {
                 ))}
 
                 {withoutRsvp.length > 0 && (
-                  <p className="pt-3 text-[13px] font-semibold text-muted-foreground">
-                    Members without an RSVP ({withoutRsvp.length})
+                  <p className="m-0 border-b border-border pb-2 pt-6 text-xs font-medium text-muted">
+                    Members who did not RSVP <span className="ml-1 font-mono text-[11px] text-tertiary">{withoutRsvp.length}</span>
                   </p>
                 )}
                 {withoutRsvp.map((m) => (
-                  <div key={m.id} className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card">
+                  <div key={m.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
                     <Avatar name={m.full_name} src={m.profile_photo_url} size="sm" />
                     <p className="m-0 min-w-0 flex-1 truncate text-sm font-medium text-foreground">{m.full_name}</p>
                     <Button size="sm" variant="secondary" icon={<Check size={14} />} onClick={() => checkInMember(m)}>
@@ -496,14 +509,14 @@ export default function CheckInPage() {
                 ))}
 
                 {pnmInvites.length > 0 && (
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide pt-3">PNM invites</p>
+                  <p className="m-0 border-b border-border pb-2 pt-6 text-xs font-medium text-muted">Recruits invited</p>
                 )}
                 {pnmInvites.filter((p) => !p.checked_in && (!query || (p.pnm_leads?.full_name ?? "").toLowerCase().includes(query.toLowerCase()))).map((p) => (
-                  <div key={p.id} className="flex items-center gap-3 p-3 rounded-xl border border-border bg-card hover:bg-surface-1 transition-colors">
+                  <div key={p.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
                     <Avatar name={p.pnm_leads?.full_name ?? "PNM"} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
-                      <p className="text-xs text-muted-foreground">PNM · RSVP: {p.rsvp_status}</p>
+                      <p className="text-xs text-muted">Recruit</p>
                     </div>
                     <Button size="sm" icon={<Check size={14} />} onClick={() => checkInPnm(p.id)}>
                       Check in
@@ -511,13 +524,13 @@ export default function CheckInPage() {
                   </div>
                 ))}
                 {pnmInvites.filter((p) => p.checked_in && (!query || (p.pnm_leads?.full_name ?? "").toLowerCase().includes(query.toLowerCase()))).map((p) => (
-                  <div key={p.id} className="flex items-center gap-3 p-3 rounded-xl border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950/20">
-                    <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                      <Check size={14} className="text-white" />
-                    </div>
+                  <div key={p.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
+                    <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[var(--color-text-on-brand)]">
+                      <Check size={14} />
+                    </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
-                      <p className="text-xs text-green-600">PNM checked in {p.checked_in_at ? new Date(p.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
+                      <p className="text-xs text-muted">PNM checked in {p.checked_in_at ? new Date(p.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
                     </div>
                     <button
                       type="button"
