@@ -10,7 +10,8 @@ export function avatarInitials(name: string): string {
     name
       .trim()
       .split(/\s+/)
-      .map((n) => n[0] ?? "")
+      // Skip words that do not start with a letter or digit, like "(President)".
+      .map((n) => (/^[\p{L}\p{N}]/u.test(n) ? n[0] : ""))
       .join("")
       .toUpperCase()
       .slice(0, 2) || "?"

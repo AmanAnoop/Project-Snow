@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import {
   MoreHorizontal, Pin, Reply, Smile, Trash2,
 } from "lucide-react";
-import { Badge, Button } from "@/components/ui";
-import { cn, initials, timeAgo } from "@/lib/utils";
+import { Avatar, Badge, Button } from "@/components/ui";
+import { cn, timeAgo } from "@/lib/utils";
 import type { ChatMessage } from "@/components/chats/types";
 
 const QUICK_EMOJI = ["👍", "❤️", "😂", "🔥", "👏"];
@@ -57,25 +57,20 @@ export function ChatMessageItem({
         "group relative",
         // Announcement walls keep one card per post; conversations are a plain list.
         isWall
-          ? "rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4"
-          : "rounded-md px-2 py-1.5 hover:bg-[var(--ds-bg)]",
-        message.is_pinned && "ring-1 ring-[var(--org-primary)]/40",
+          ? "rounded-[10px] border border-border bg-bg-raised p-4"
+          : "rounded-md px-2 py-1.5 hover:bg-bg-subtle",
+        message.is_pinned && "bg-bg-subtle",
       )}
     >
       <div className="flex items-start gap-3">
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
-          style={{ background: "var(--org-primary)" }}
-        >
-          {initials(message.sender_name ?? "M")}
-        </div>
+        <Avatar name={message.sender_name ?? "Member"} size="sm" className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-[var(--ds-text)]">{message.sender_name ?? "Member"}</span>
-            <span className="text-xs text-[var(--ds-text-muted)]">{timeAgo(message.created_at)}</span>
-            {message.is_pinned && <Badge label="Pinned" color="purple" />}
+            <span className="text-sm font-medium text-foreground">{message.sender_name ?? "Member"}</span>
+            <span className="text-xs text-muted">{timeAgo(message.created_at)}</span>
+            {message.is_pinned && <Badge label="Pinned" color="gray" />}
           </div>
-          <p className="mt-1 whitespace-pre-wrap break-words text-[var(--ds-text)]">{message.body}</p>
+          <p className="m-0 mt-0.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{message.body}</p>
 
           {reactionGroups.size > 0 && (
             <div className="mt-2 flex flex-wrap gap-1">
@@ -87,8 +82,8 @@ export function ChatMessageItem({
                   className={cn(
                     "rounded-full border px-2 py-0.5 text-sm",
                     meta.mine
-                      ? "border-[var(--org-primary)] bg-[var(--org-primary)]/10"
-                      : "border-[var(--ds-border)] bg-[var(--ds-bg)]",
+                      ? "border-border-strong bg-bg-subtle font-medium"
+                      : "border-border bg-bg-subtle",
                   )}
                 >
                   {emoji} {meta.count}
@@ -98,7 +93,7 @@ export function ChatMessageItem({
           )}
 
           {isWall && message.read_by.length > 0 && (
-            <p className="mt-2 text-xs text-[var(--ds-text-muted)]">
+            <p className="mt-2 text-xs text-muted">
               Seen by {message.read_by.length} {message.read_by.length === 1 ? "person" : "people"}
             </p>
           )}
@@ -117,10 +112,10 @@ export function ChatMessageItem({
             <MoreHorizontal size={16} />
           </Button>
           {menuOpen && (
-            <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface)] py-1 shadow-lg">
+            <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-lg border border-border bg-bg-raised py-1 shadow-lg">
               <button
                 type="button"
-                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--ds-bg)]"
+                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
                 onClick={() => { onReply(message); setMenuOpen(false); }}
               >
                 <Reply size={14} /> Reply
@@ -129,7 +124,7 @@ export function ChatMessageItem({
                 <button
                   key={emoji}
                   type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--ds-bg)]"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
                   onClick={() => { onReact(message.id, emoji); setMenuOpen(false); }}
                 >
                   <Smile size={14} /> {emoji}
@@ -140,7 +135,7 @@ export function ChatMessageItem({
                   {canModerate && (
                     <button
                       type="button"
-                      className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-[var(--ds-bg)]"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
                       onClick={() => { onPin(message.id, !message.is_pinned); setMenuOpen(false); }}
                     >
                       <Pin size={14} /> {message.is_pinned ? "Unpin" : "Pin"}
@@ -148,7 +143,7 @@ export function ChatMessageItem({
                   )}
                   <button
                     type="button"
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-[var(--ds-bg)]"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-bg-subtle"
                     onClick={() => { onDelete(message.id); setMenuOpen(false); }}
                   >
                     <Trash2 size={14} /> Delete

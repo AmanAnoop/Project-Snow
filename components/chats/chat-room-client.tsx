@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Alert, Badge, Button, EmptyState, Input, Modal, PageHeader, SearchInput, Select, Textarea,
+  Alert, Badge, Button, EmptyState, Input, Modal, PageHeader, PageSkeleton, SearchInput, Select, Textarea,
 } from "@/components/ui";
 import { ChatMessageItem } from "@/components/chats/chat-message-item";
 import { ScreenshotGuard } from "@/components/chats/screenshot-guard";
@@ -257,7 +257,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }
 
   if (loading && !room) {
-    return <div className="ds-skeleton h-64 w-full rounded-xl" />;
+    return <PageSkeleton stats={0} rows={6} />;
   }
 
   if (!room) {
@@ -279,7 +279,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
         disabled={room.screenshots_disabled}
       />
 
-      <Link href="/chats" className="mb-3 inline-flex items-center gap-1 text-sm text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]">
+      <Link href="/chats" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
         <ArrowLeft size={14} /> All chats
       </Link>
 
@@ -288,7 +288,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
         description={room.description ?? (room.announcements_only ? "Officers can post; everyone can reply" : undefined)}
         action={(
           <div className="flex items-center gap-2">
-            {room.announcements_only && <Badge label="Announcements" color="blue" />}
+            {room.announcements_only && <Badge label="Announcements" color="gray" />}
             <Button variant="ghost" size="sm" onClick={() => setSearchOpen((v) => !v)} aria-label="Search messages" aria-expanded={searchOpen}>
               <Search size={16} />
             </Button>
@@ -366,7 +366,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
               onMarkRead={isWall ? markRead : undefined}
             />
             {(threaded.replies.get(msg.id) ?? []).map((reply) => (
-              <div key={reply.id} className="ml-6 border-l-2 border-[var(--ds-border)] pl-4">
+              <div key={reply.id} className="ml-6 border-l-2 border-border pl-4">
                 <ChatMessageItem
                   message={reply}
                   isOwn={reply.sender_id === userId}
@@ -386,9 +386,9 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       </div>
 
       {(canPost || replyTo) && (
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-4 rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-2 lg:bottom-4">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-4 rounded-[10px] border border-border bg-bg-raised p-2 lg:bottom-4">
           {replyTo && (
-            <div className="mb-2 flex items-center justify-between rounded-lg bg-[var(--ds-bg)] px-3 py-2 text-sm">
+            <div className="mb-2 flex items-center justify-between rounded-lg bg-bg-subtle px-3 py-2 text-sm">
               <span>Replying to {replyTo.sender_name}</span>
               <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
                 <X size={14} />
@@ -469,7 +469,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
             <p className="mb-2 text-sm font-medium">Member timeout</p>
             <div className="max-h-48 space-y-2 overflow-y-auto">
               {room.members.filter((m) => m.user_id !== userId).map((m) => (
-                <div key={m.user_id} className="flex items-center justify-between rounded-lg border border-[var(--ds-border)] px-3 py-2 text-sm">
+                <div key={m.user_id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
                   <span>
                     {m.full_name}
                     {m.timeout_until && new Date(m.timeout_until) > new Date() && (
