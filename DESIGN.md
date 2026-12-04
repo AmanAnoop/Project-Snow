@@ -147,9 +147,20 @@ Sentence case. Buttons say what happens ("Send reminders to 7", not
 "Submit"). Say the plain thing: "2 charges are overdue", not "Attention
 needed". No exclamation marks.
 
-## 6. Still on the old styles
+## 6. What is left
 
-`app/globals.css` still holds the earlier `ds-*` classes, and the app shell
-(sidebar, bottom bar) and most screens have not been rebuilt yet. They are
-replaced screen by screen; do not add new `ds-*` classes or new inline
-`style={{}}` colors.
+The shell, home, members, dues, events, messages, sign-in, settings and the
+public landing page follow this file. Still to do:
+
+- Lower panels of the event page (polls, discussion, photos, QR cards).
+- Less-used screens under More still have some tinted icon tiles and
+  stacked cards.
+- A dark-mode pass on every screen.
+
+`app/globals.css` still holds the earlier `ds-*` classes. Do not add new
+`ds-*` classes or new inline `style={{}}` colors.
+
+The landing page (`components/marketing/landing.tsx`) uses real product
+screenshots in `public/marketing/`, taken from the local demo chapter.
+Retake them when a screen in them changes. It must only claim things the
+product does today.
