@@ -165,3 +165,18 @@
   --photo: linear-gradient(135deg, #d6cbb4, #9aa58c);
   --stack-ring: #ffffff; --stack-more-bg: #f0ebe1;
 }
+
+/* Night out's shapes, covers and colour on Editorial's warm paper. One typeface. */
+.d-daylight {
+  --bg: #f6f1e7; --surface: #fffdf8; --raised: #ebe4d5; --text: #1f1b16; --muted: #6b6257; --line: #e0d8c7;
+  --accent: #0e6b3a; --accent-fg: #fffdf8; --btn: #1f1b16; --btn-fg: #f6f1e7; --mine: #0e6b3a; --mine-fg: #fffdf8;
+  --r-card: 24px; --r-btn: 999px; --card-border: 0; --card-bg: var(--surface);
+  --f-head: var(--f-bricolage); --f-body: var(--f-bricolage); --f-num: var(--f-bricolage);
+  --head-weight: 800; --head-track: -0.035em; --head-style: normal; --title-size: 52px;
+  --cover: radial-gradient(120% 90% at 100% 0%, #f2c14e 0%, #e2622b 38%, #0e6b3a 78%, #06301a 100%); --cover-fg: #fff;
+  --photo: linear-gradient(135deg, #f2c14e, #e2622b);
+  --stack-ring: #fffdf8; --stack-more-bg: #ebe4d5;
+}
+.d-daylight :is(.d-owe, .d-event, .d-balance) { box-shadow: 0 1px 2px rgb(60 45 20 / 0.06), 0 8px 24px -12px rgb(60 45 20 / 0.18); }
+.d-daylight .d-mark { background: #f2c14e; color: #1a1405; }
+.d-daylight .d-tab-on { color: var(--accent); }
