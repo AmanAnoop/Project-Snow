@@ -3,12 +3,12 @@
 import Link from "next/link";
 
 import { useState, useEffect, useCallback } from "react";
-import { DollarSign, Plus, Send } from "lucide-react";
+import { Plus, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import {
-  ActionMenu, Button, EmptyState,
-  Input, Modal, PageHeader, Select,
+  ActionMenu, Badge, Button, EmptyState, ErrorState,
+  Input, Modal, PageHeader, ProgressBar, Section, Select,
 } from "@/components/ui";
 import { downloadCsv, formatCurrency } from "@/lib/utils";
 import { PaymentList, type PaymentWithMember } from "@/components/payments/payment-list";
@@ -20,6 +20,7 @@ import { StripeDestinationBanner } from "@/components/payments/stripe-destinatio
 import { StripeReconciliationPanel } from "@/components/payments/stripe-reconciliation-panel";
 import { ReminderComposerModal } from "@/components/payments/reminder-composer-modal";
 import { can } from "@/lib/permissions";
+import { membersOwing } from "@/lib/dues-owing";
 import { useOrg } from "@/hooks/use-org";
 
 export default function PaymentsPage() {
@@ -35,6 +36,7 @@ export default function PaymentsPage() {
     payments?: { member_id?: string | null } | null;
   }>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [myMemberId, setMyMemberId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [charge, setCharge] = useState({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
@@ -46,6 +48,7 @@ export default function PaymentsPage() {
 
   const loadPayments = useCallback(async (oid: string) => {
     setLoading(true);
+    setLoadFailed(false);
     const [paymentsRes, memberRes, plansRes] = await Promise.all([
       fetch(`/api/payments?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
@@ -54,8 +57,7 @@ export default function PaymentsPage() {
     if (paymentsRes.ok) {
       setPayments((await paymentsRes.json()) as PaymentWithMember[]);
     } else {
-      const err = await paymentsRes.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load payments");
+      setLoadFailed(true);
     }
     if (memberRes.ok) setMembers((await memberRes.json()) as MemberProfile[]);
     if (plansRes.ok) {
@@ -99,6 +101,20 @@ export default function PaymentsPage() {
   const totalExpected = visiblePayments.reduce((s, p) => s + Number(p.amount), 0);
   const totalCollected = visiblePayments.reduce((s, p) => s + Number(p.paid_amount), 0);
   const overdue = visiblePayments.filter((p) => p.status === "overdue");
+  const outstanding = visiblePayments.reduce((s, p) => s + Math.max(0, Number(p.amount) - Number(p.paid_amount)), 0);
+  const owingCount = membersOwing(visiblePayments).length;
+  const nextUnpaid = visiblePayments.find((p) => p.status === "overdue") ?? visiblePayments.find((p) => p.status === "pending" || p.status === "partial");
+
+  async function payWithCard(p: PaymentWithMember) {
+    const res = await fetch("/api/stripe/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentId: p.id, email: p.member_profiles?.email }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.url) window.open(data.url, "_blank");
+    else toast.error(data.error ?? "Could not start checkout");
+  }
 
   async function createCharge() {
     if (!orgId || !charge.title || !charge.amount) return;
@@ -166,18 +182,18 @@ export default function PaymentsPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Dues & Payments"
+        title="Dues"
         description={canViewAll ? "Who owes what, and what has come in." : "Your charges and payment history."}
         action={
-          <div className="payments-action-bar">
-            {canManage && (
-              <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
-                New charge
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && owingCount > 0 && (
+              <Button size="sm" icon={<Send size={14} />} onClick={() => setReminderOpen(true)}>
+                Remind {owingCount} {owingCount === 1 ? "member" : "members"}
               </Button>
             )}
             {canManage && (
-              <Button variant="secondary" size="sm" icon={<Send size={14} />} onClick={() => setReminderOpen(true)}>
-                Send reminders
+              <Button variant={owingCount > 0 ? "secondary" : "primary"} size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
+                New charge
               </Button>
             )}
             <ActionMenu
@@ -198,45 +214,50 @@ export default function PaymentsPage() {
         }
       />
 
-      {canViewAll && (
-        <dl className="m-0 grid grid-cols-3 overflow-hidden rounded-[10px] border border-border bg-card">
-          {[
-            { label: "Outstanding", value: loading ? "—" : formatCurrency(Math.max(0, totalExpected - totalCollected)), tone: undefined },
-            {
-              label: "Collected",
-              value: loading ? "—" : formatCurrency(totalCollected),
-              sub: totalExpected > 0 ? `${Math.round((totalCollected / totalExpected) * 100)}% of ${formatCurrency(totalExpected)}` : undefined,
-            },
-            { label: "Overdue", value: loading ? "—" : String(overdue.length), sub: overdue.length === 1 ? "charge" : "charges", tone: overdue.length > 0 ? "var(--color-error)" : undefined },
-          ].map((stat, index) => (
-            <div key={stat.label} className={`min-w-0 px-3 py-3 sm:px-5 sm:py-4 ${index > 0 ? "border-l border-border" : ""}`}>
-              <dt className="text-[12px] font-medium text-muted">{stat.label}</dt>
-              <dd className="m-0 mt-1 truncate text-[20px] font-semibold leading-7 sm:text-[24px]" style={{ color: stat.tone }}>
-                {stat.value}
-              </dd>
-              {stat.sub && <dd className="m-0 truncate text-[12px] text-muted">{stat.sub}</dd>}
-            </div>
-          ))}
-        </dl>
-      )}
-
-      {orgId && (
-        <StripeDestinationBanner orgId={orgId} canManage={canManage} />
-      )}
-
-      {canManage && <HardshipReviewPanel orgId={orgId} />}
-
-      {canViewAll ? (
+      {loadFailed ? (
+        <ErrorState title="Could not load dues" description="Check your connection and try again." onRetry={() => orgId && loadPayments(orgId)} />
+      ) : canViewAll ? (
         <>
-          <section aria-labelledby="member-dues-title">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 id="member-dues-title" className="m-0 text-[15px] font-semibold text-foreground">Member dues</h2>
-              {planCount > 0 && (
-                <Link href="/payments/plan" className="text-[13px] text-muted">
-                  {planCount} active payment plan{planCount !== 1 ? "s" : ""}
-                </Link>
+          <dl className="m-0 grid grid-cols-2 gap-y-5 border-b border-border pb-5 sm:grid-cols-3 sm:divide-x sm:divide-border">
+            <div className="min-w-0 pr-5">
+              <dt className="text-xs font-medium text-muted">Outstanding</dt>
+              <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : formatCurrency(outstanding)}</dd>
+              <dd className="m-0 mt-1 text-xs text-muted">
+                {loading ? "\u00a0" : owingCount === 0 ? "Everyone is paid up" : `${owingCount} ${owingCount === 1 ? "member owes" : "members owe"}`}
+              </dd>
+            </div>
+            <div className="min-w-0 sm:px-5">
+              <dt className="text-xs font-medium text-muted">Collected</dt>
+              <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : formatCurrency(totalCollected)}</dd>
+              {totalExpected > 0 && (
+                <dd className="m-0">
+                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
+                  <span className="mt-1.5 block text-xs text-muted">
+                    {Math.round((totalCollected / totalExpected) * 100)}% of {formatCurrency(totalExpected)}
+                  </span>
+                </dd>
               )}
             </div>
+            <div className="min-w-0 pr-5 sm:pl-5">
+              <dt className="text-xs font-medium text-muted">Overdue</dt>
+              <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : overdue.length}</dd>
+              <dd className="m-0 mt-1 text-xs text-muted">{overdue.length === 1 ? "charge past its due date" : "charges past their due date"}</dd>
+            </div>
+          </dl>
+
+          {orgId && <StripeDestinationBanner orgId={orgId} canManage={canManage} />}
+          {canManage && <HardshipReviewPanel orgId={orgId} />}
+
+          <Section
+            title="Members"
+            action={
+              planCount > 0 ? (
+                <Link href="/payments/plan" className="text-xs font-medium text-muted no-underline hover:text-foreground">
+                  {planCount} active payment {planCount === 1 ? "plan" : "plans"}
+                </Link>
+              ) : undefined
+            }
+          >
             {loading ? (
               <PaymentList payments={[]} loading />
             ) : (
@@ -248,50 +269,55 @@ export default function PaymentsPage() {
                 }}
               />
             )}
-          </section>
+          </Section>
           {orgId && canManage && <StripeReconciliationPanel orgId={orgId} />}
         </>
       ) : (
         <>
-          {!loading && visiblePayments.length > 0 && (() => {
-            const owed = Math.max(0, totalExpected - totalCollected);
-            return (
-              <div className="rounded-[10px] border border-border bg-card px-4 py-4 sm:px-5">
-                <p className="m-0 text-[13px] font-medium text-muted">{owed > 0 ? "You owe" : "You are all paid up"}</p>
-                <p className="m-0 mt-1 text-[28px] font-semibold leading-[34px]" style={{ color: overdue.length > 0 ? "var(--color-error)" : undefined }}>
-                  {formatCurrency(owed)}
-                </p>
-                {overdue.length > 0 && (
-                  <p className="m-0 mt-1 text-[13px] text-muted">
-                    {overdue.length} {overdue.length === 1 ? "charge is" : "charges are"} past due.
-                  </p>
-                )}
+          {!loading && visiblePayments.length > 0 && (
+            <section aria-label="Your balance" className="border-b border-border pb-5">
+              <p className="m-0 text-xs font-medium text-muted">Balance</p>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <p className="m-0 text-[34px] font-semibold leading-10 tracking-tight tabular-nums text-foreground">{formatCurrency(outstanding)}</p>
+                <Badge
+                  label={outstanding <= 0 ? "Paid" : overdue.length > 0 ? "Overdue" : "Due"}
+                  color={outstanding <= 0 ? "green" : overdue.length > 0 ? "red" : "yellow"}
+                />
               </div>
-            );
-          })()}
-          {loading ? (
-            <PaymentList payments={[]} loading />
-          ) : visiblePayments.length === 0 ? (
-            <EmptyState icon={<DollarSign size={24} />} title="No payments" description="Your payment history will appear here." />
-          ) : (
-            <PaymentList
-              ownView
-              payments={visiblePayments}
-              stripeCheckoutEnabled={stripeCheckoutEnabled}
-              onSelect={(p) => setSelectedPayment(p)}
-              onCopyParentLink={copyParentLink}
-              onPayStripe={async (p) => {
-                const res = await fetch("/api/stripe/checkout", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ paymentId: p.id, email: p.member_profiles?.email }),
-                });
-                const data = await res.json();
-                if (data.url) window.open(data.url, "_blank");
-                else toast.error(data.error ?? "Could not start checkout");
-              }}
-            />
+              {totalExpected > 0 && (
+                <>
+                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-3 max-w-sm" />
+                  <p className="m-0 mt-1.5 text-xs text-muted">
+                    {formatCurrency(totalCollected)} of {formatCurrency(totalExpected)} paid
+                  </p>
+                </>
+              )}
+              {outstanding > 0 && nextUnpaid && stripeCheckoutEnabled && (
+                <Button variant="accent" className="mt-4 w-full sm:w-auto" onClick={() => payWithCard(nextUnpaid)}>
+                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)))}
+                </Button>
+              )}
+            </section>
           )}
+
+          {orgId && <StripeDestinationBanner orgId={orgId} canManage={canManage} />}
+
+          <Section title="Charges">
+            {loading ? (
+              <PaymentList payments={[]} loading />
+            ) : visiblePayments.length === 0 ? (
+              <EmptyState title="You have no charges" description="When your chapter bills you, it shows up here." />
+            ) : (
+              <PaymentList
+                ownView
+                payments={visiblePayments}
+                stripeCheckoutEnabled={stripeCheckoutEnabled}
+                onSelect={(p) => setSelectedPayment(p)}
+                onCopyParentLink={copyParentLink}
+                onPayStripe={payWithCard}
+              />
+            )}
+          </Section>
         </>
       )}
 
@@ -402,9 +428,9 @@ export default function PaymentsPage() {
         onSent={() => orgId && loadPayments(orgId)}
       />
 
-      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Log manual payment" description="Record cash, check, or Venmo payment" footer={<><Button variant="secondary" onClick={() => setManualOpen(false)}>Cancel</Button><Button onClick={logManualPayment}>Log payment</Button></>}>
+      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Log cash or check" description="Record a payment you took outside the app." footer={<><Button variant="secondary" onClick={() => setManualOpen(false)}>Cancel</Button><Button onClick={logManualPayment}>Log payment</Button></>}>
         <div className="space-y-3">
-          <Select label="Payment" value={manualForm.paymentId} onChange={(e) => setManualForm({ ...manualForm, paymentId: e.target.value })} options={payments.filter((p) => p.status !== "paid").map((p) => ({ value: p.id, label: `${p.member_profiles?.full_name ?? "Member"} — ${p.amount}` }))} placeholder="Select payment" />
+          <Select label="Payment" value={manualForm.paymentId} onChange={(e) => setManualForm({ ...manualForm, paymentId: e.target.value })} options={payments.filter((p) => p.status !== "paid").map((p) => ({ value: p.id, label: `${p.member_profiles?.full_name ?? "Member"}: ${formatCurrency(Math.max(0, Number(p.amount) - Number(p.paid_amount)))} left` }))} placeholder="Choose a charge" />
           <Input label="Amount received ($)" type="number" value={manualForm.amount} onChange={(e) => setManualForm({ ...manualForm, amount: e.target.value })} />
           <Select label="Method" value={manualForm.method} onChange={(e) => setManualForm({ ...manualForm, method: e.target.value })} options={[{ value: "cash", label: "Cash" }, { value: "check", label: "Check" }, { value: "venmo", label: "Venmo/Zelle" }]} />
           <Input label="Notes" value={manualForm.notes} onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })} />

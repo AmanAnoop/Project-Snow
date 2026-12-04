@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { Badge, Button } from "@/components/ui";
+import { Avatar, Badge, Button, EmptyState, MemberIdentity } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import type { MemberProfile } from "@/types";
 import type { PaymentWithMember } from "@/components/payments/payment-list";
@@ -101,61 +101,61 @@ interface MemberDuesTableProps {
 function statusColor(status: MemberDuesRow["status"]) {
   if (status === "paid") return "green";
   if (status === "overdue") return "red";
-  if (status === "partial") return "yellow";
-  return "gray";
+  return "yellow";
 }
+
+const STATUS_LABEL: Record<MemberDuesRow["status"], string> = {
+  paid: "Paid",
+  pending: "Due",
+  partial: "Part paid",
+  overdue: "Overdue",
+};
 
 export function MemberDuesTable({ rows, onSelectMember }: MemberDuesTableProps) {
   if (rows.length === 0) {
-    return (
-      <p className="type-small" style={{ color: "var(--color-text-secondary)", padding: "16px 0" }}>
-        No member dues on record yet.
-      </p>
-    );
+    return <EmptyState title="No charges yet" description="Create a charge and every active member gets a balance here." />;
   }
 
   const hasPlans = rows.some((row) => row.paymentPlan);
-  const money = { fontVariantNumeric: "tabular-nums" as const };
+  const rowButton =
+    "flex min-h-12 w-full items-center gap-3 border-0 border-b border-solid border-border bg-transparent px-0 py-2 text-left text-sm transition-colors duration-fast hover:bg-bg-subtle";
 
   return (
     <>
       {/* Phones: one row per member, what they owe on the right. */}
-      <ul className="ds-table-mobile ds-row-list">
+      <ul className="m-0 list-none p-0 lg:hidden">
         {rows.map((row) => (
           <li key={row.member.id}>
-            <button type="button" className="ds-row-list-item" onClick={() => onSelectMember?.(row.member.id)}>
+            <button type="button" className={rowButton} onClick={() => onSelectMember?.(row.member.id)}>
+              <Avatar name={row.member.full_name} src={row.member.profile_photo_url} size="sm" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15px] font-medium leading-[22px] text-foreground">{row.member.full_name}</span>
-                <span className="block truncate text-[13px] leading-[18px] text-muted">
+                <span className="block truncate font-medium text-foreground">{row.member.full_name}</span>
+                <span className="block truncate text-xs text-muted">
                   {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)} paid
                 </span>
               </span>
-              <span className="flex-shrink-0 text-right">
-                {row.balance > 0 ? (
-                  <>
-                    <span className={`block text-[15px] font-medium ${row.status === "overdue" ? "text-error" : "text-foreground"}`} style={money}>
-                      {formatCurrency(row.balance)}
-                    </span>
-                    <span className="block text-[12px] text-muted">{row.status === "overdue" ? "overdue" : "due"}</span>
-                  </>
-                ) : (
-                  <Badge label="paid" color="green" />
-                )}
-              </span>
-              <ChevronRight size={16} aria-hidden className="flex-shrink-0 text-tertiary" />
+              {row.balance > 0 ? (
+                <span className="shrink-0 text-right">
+                  <span className="block font-mono text-[13px] tabular-nums text-foreground">{formatCurrency(row.balance)}</span>
+                  <span className={`block text-xs ${row.status === "overdue" ? "text-error" : "text-muted"}`}>{STATUS_LABEL[row.status]}</span>
+                </span>
+              ) : (
+                <Badge label="Paid" color="green" />
+              )}
+              <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
             </button>
           </li>
         ))}
       </ul>
 
-      <div className="ds-table-desktop ds-table-wrap">
+      <div className="ds-table-wrap hidden lg:block">
         <table className="ds-table">
           <thead>
             <tr>
               <th>Member</th>
-              <th className="ds-td-num">Balance</th>
-              <th className="ds-td-num">Paid</th>
               <th>Status</th>
+              <th className="text-right">Balance</th>
+              <th className="text-right">Paid</th>
               {hasPlans && <th>Payment plan</th>}
               <th>Last activity</th>
               <th><span className="sr-only">Open</span></th>
@@ -165,30 +165,26 @@ export function MemberDuesTable({ rows, onSelectMember }: MemberDuesTableProps) 
             {rows.map((row) => (
               <tr key={row.member.id}>
                 <td>
-                  <Link href={`/roster/${row.member.id}`} style={{ fontWeight: 500, color: "inherit", textDecoration: "none" }}>
-                    {row.member.full_name}
+                  <Link href={`/roster/${row.member.id}`} className="text-inherit no-underline">
+                    <MemberIdentity name={row.member.full_name} src={row.member.profile_photo_url} size="sm" />
                   </Link>
                 </td>
-                <td className="ds-td-num" style={{ ...money, fontWeight: row.balance > 0 ? 600 : 400, color: row.status === "overdue" ? "var(--color-error)" : undefined }}>
-                  {formatCurrency(row.balance)}
+                <td>
+                  <Badge label={STATUS_LABEL[row.status]} color={statusColor(row.status)} />
                 </td>
-                <td className="ds-td-num" style={{ ...money, color: "var(--color-text-secondary)" }}>
+                <td className="text-right font-mono text-[13px] tabular-nums text-foreground">{formatCurrency(row.balance)}</td>
+                <td className="text-right font-mono text-[13px] tabular-nums text-muted">
                   {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)}
                 </td>
-                <td>
-                  <Badge label={row.status} color={statusColor(row.status)} />
-                </td>
                 {hasPlans && (
-                  <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
+                  <td className="text-[13px] text-muted">
                     {row.paymentPlan
                       ? `${row.paymentPlan.installments} installments${row.paymentPlan.nextDueDate ? ` · next ${new Date(row.paymentPlan.nextDueDate).toLocaleDateString()}` : ""}`
                       : "—"}
                   </td>
                 )}
-                <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
-                  {row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : "—"}
-                </td>
-                <td style={{ textAlign: "right" }}>
+                <td className="text-[13px] text-muted">{row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : "—"}</td>
+                <td className="text-right">
                   <Button size="sm" variant="ghost" onClick={() => onSelectMember?.(row.member.id)} aria-label={`Open ${row.member.full_name}'s payments`}>
                     View
                   </Button>
