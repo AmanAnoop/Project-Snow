@@ -16,6 +16,11 @@ type MemberWithDues = MemberProfile & {
   } | null;
 };
 
+function statusLabel(status: string) {
+  const text = status.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 interface MemberTableProps {
   members: MemberWithDues[];
   loading?: boolean;
@@ -53,21 +58,25 @@ export function MemberTable({
       key: "class",
       header: "Class",
       render: (m: MemberWithDues) => (
-        <span className="text-sm text-muted-foreground">{m.class_year ?? m.graduation_year ?? "—"}</span>
+        <span className="text-[13px] text-muted">{m.class_year ?? m.graduation_year ?? "—"}</span>
       ),
     },
     {
       key: "role",
       header: "Role",
       render: (m: MemberWithDues) => (
-        <span className="text-sm">{(ROLE_LABELS as Record<string, string>)[m.role] ?? m.role}</span>
+        <span className="text-[13px] text-muted">{(ROLE_LABELS as Record<string, string>)[m.role] ?? m.role}</span>
       ),
     },
     {
       key: "status",
       header: "Status",
       render: (m: MemberWithDues) => (
-        <Badge label={m.membership_status.replace("_", " ")} color={getStatusColor(m.membership_status) as "green"} />
+        m.membership_status === "active" ? (
+          <span className="text-[13px] text-muted">Active</span>
+        ) : (
+          <Badge label={statusLabel(m.membership_status)} color={getStatusColor(m.membership_status) as "green"} />
+        )
       ),
     },
   ] as const;
@@ -76,27 +85,23 @@ export function MemberTable({
     key: "payment",
     header: "Payment",
     render: (m: MemberWithDues) => (
-      <Badge label={m.payment_status} color={m.payment_status === "current" ? "green" : "red"} />
+      <Badge label={m.payment_status === "current" ? "Paid" : "Owes"} color={m.payment_status === "current" ? "green" : "red"} />
     ),
   } as const;
 
   const duesDetailColumn = {
     key: "dues",
-    header: "Dues balance",
+    header: "Dues",
     render: (m: MemberWithDues) => {
       const d = m.dues_summary;
       if (!d || d.balance <= 0) {
-        return <span className="text-sm text-green-600">Paid</span>;
+        return <span className="text-[13px] text-muted">Paid</span>;
       }
       return (
-        <div className="text-sm">
-          <span className={d.overdue ? "text-red-600 font-medium" : "text-foreground"}>
-            {formatCurrency(d.balance)}
-          </span>
-          {d.overdue && (
-            <Badge label="Overdue" color="red" className="ml-2" />
-          )}
-        </div>
+        <span className="inline-flex items-center gap-2">
+          <span className="font-mono text-[13px] tabular-nums text-foreground">{formatCurrency(d.balance)}</span>
+          <Badge label={d.overdue ? "Overdue" : "Due"} color={d.overdue ? "red" : "yellow"} />
+        </span>
       );
     },
   } as const;
@@ -105,7 +110,7 @@ export function MemberTable({
     key: "attendance",
     header: "Attendance",
     render: (m: MemberWithDues) => (
-      <span className="text-sm text-muted-foreground">{m.attendance_rate}%</span>
+      <span className="font-mono text-[13px] tabular-nums text-muted">{m.attendance_rate}%</span>
     ),
   } as const;
 
@@ -142,7 +147,7 @@ export function MemberTable({
                 </span>
               </span>
               {showInviteMeta ? (
-                <Badge label="invited" color="yellow" />
+                <Badge label="Invited" color="yellow" />
               ) : owes ? (
                 <span className="flex-shrink-0 text-right">
                   <span className={cn("block text-[15px] font-medium", d.overdue ? "text-error" : "text-foreground")}>
@@ -151,7 +156,7 @@ export function MemberTable({
                   <span className="block text-[12px] text-muted">{d.overdue ? "overdue" : "due"}</span>
                 </span>
               ) : m.membership_status !== "active" ? (
-                <Badge label={m.membership_status.replace("_", " ")} color={getStatusColor(m.membership_status) as "green"} />
+                <Badge label={statusLabel(m.membership_status)} color={getStatusColor(m.membership_status) as "green"} />
               ) : null}
               {!showInviteMeta && <ChevronRight size={16} aria-hidden className="flex-shrink-0 text-tertiary" />}
             </>

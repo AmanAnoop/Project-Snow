@@ -1971,3 +1971,23 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 }
 .ds-page-shell-header .ds-page-header-org { display: none; }
 .ds-page-shell-title { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
+
+/* Tables in the calm direction: quiet sentence-case header, hairline rows, no stripes. */
+.ds-table thead th {
+  background-color: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.ds-table tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.ds-table tbody tr:nth-child(even) td { background-color: transparent; }
+.ds-table tbody tr:hover td,
+.ds-table tbody tr:nth-child(even):hover td { background-color: var(--color-bg-subtle); }
+.ds-table thead th:first-child,
+.ds-table tbody td:first-child { padding-left: 0; }

@@ -3,13 +3,11 @@
 import { memberJoinUrl } from "@/lib/invite-links";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Papa from "papaparse";
-import {
-  Mail, UserPlus,
-} from "lucide-react";
+import { UserPlus } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  ActionMenu, Button, EmptyState, Input, Modal,
-  PageHeader, SearchInput, Select,
+  ActionMenu, Button, EmptyState, ErrorState, Input, Modal,
+  PageHeader, SearchInput, Select, Tabs, Textarea,
 } from "@/components/ui";
 import { downloadCsv } from "@/lib/utils";
 import { ROLE_LABELS, can } from "@/lib/permissions";
@@ -30,8 +28,8 @@ const STATUS_OPTIONS = [
 ];
 
 const PAYMENT_OPTIONS = [
-  { value: "", label: "Any payment status" },
-  { value: "current", label: "Current" },
+  { value: "", label: "All dues" },
+  { value: "current", label: "Paid up" },
   { value: "overdue", label: "Overdue" },
 ];
 
@@ -41,6 +39,7 @@ export default function RosterPage() {
   const [invitedMembers, setInvitedMembers] = useState<MemberProfile[]>([]);
   const [rosterTab, setRosterTab] = useState<"roster" | "invited">("roster");
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -60,18 +59,22 @@ export default function RosterPage() {
 
   const loadMembers = useCallback(async (oid: string) => {
     setLoading(true);
-    const [rosterRes, invitedRes] = await Promise.all([
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster&include_payments=1`),
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=invited`),
-    ]);
-    if (rosterRes.ok) {
-      setMembers((await rosterRes.json()) as MemberProfile[]);
-    } else {
-      const err = await rosterRes.json().catch(() => ({}));
-      toast.error((err as { error?: string }).error ?? "Failed to load roster");
-    }
-    if (invitedRes.ok) {
-      setInvitedMembers((await invitedRes.json()) as MemberProfile[]);
+    setLoadFailed(false);
+    try {
+      const [rosterRes, invitedRes] = await Promise.all([
+        fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster&include_payments=1`),
+        fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=invited`),
+      ]);
+      if (rosterRes.ok) {
+        setMembers((await rosterRes.json()) as MemberProfile[]);
+      } else {
+        setLoadFailed(true);
+      }
+      if (invitedRes.ok) {
+        setInvitedMembers((await invitedRes.json()) as MemberProfile[]);
+      }
+    } catch {
+      setLoadFailed(true);
     }
     setLoading(false);
   }, []);
@@ -212,9 +215,8 @@ export default function RosterPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title={isSportsOrg(orgType) ? "Team Roster" : "Member Roster"}
-        description={loading ? "Loading…" : `${members.length} ${members.length === 1 ? "member" : "members"}${invitedMembers.length ? ` · ${invitedMembers.length} invited` : ""}`}
-        breadcrumb={isSportsOrg(orgType) ? "Team" : "Organization"}
+        title={isSportsOrg(orgType) ? "Team" : "Members"}
+        description={loading || loadFailed ? undefined : `${members.length} ${members.length === 1 ? "member" : "members"}${invitedMembers.length ? ` · ${invitedMembers.length} invited` : ""}`}
         action={canEditRoster ? (
           <div className="flex gap-2 flex-wrap">
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
@@ -237,66 +239,75 @@ export default function RosterPage() {
 
       {orgId && isSportsOrg(orgType) && <SportsEligibilitySummary orgId={orgId} />}
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-center">
-        {canEditRoster && (
-        <div className="flex gap-1 p-1 rounded-lg bg-surface-1 border border-border">
-          <button
-            type="button"
-            className={`px-3 py-1.5 text-sm rounded-md ${rosterTab === "roster" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}
-            onClick={() => setRosterTab("roster")}
-          >
-            Roster{loading ? "" : ` (${members.length})`}
-          </button>
-          <button
-            type="button"
-            className={`px-3 py-1.5 text-sm rounded-md ${rosterTab === "invited" ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}
-            onClick={() => setRosterTab("invited")}
-          >
-            Invited{loading ? "" : ` (${invitedMembers.length})`}
-          </button>
-        </div>
-        )}
-        {rosterTab === "roster" && (
-          <>
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="Search name, email, major..."
-          className="basis-full sm:basis-0 flex-1 sm:min-w-[200px]"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="ds-input ds-select h-9 min-h-9 text-sm"
-          style={{ width: "auto", minWidth: 140 }}
-        >
-          {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        {showPayment && (
-        <select
-          value={paymentFilter}
-          onChange={(e) => setPaymentFilter(e.target.value)}
-          className="ds-input ds-select h-9 min-h-9 text-sm"
-          style={{ width: "auto", minWidth: 160 }}
-        >
-          {PAYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        )}
-          </>
-        )}
-      </div>
-
-      {rosterTab === "invited" ? (
-        !loading && invitedMembers.length === 0 ? (
-          <EmptyState icon={<Mail size={20} />} title="No pending invites" description="Invited members appear here until they join." />
-        ) : (
-          <MemberTable members={invitedMembers} loading={loading} showPayment={false} showInviteMeta />
-        )
-      ) : !loading && filtered.length === 0 ? (
-        <EmptyState icon={<UserPlus size={20} />} title="No members found" description="Try adjusting your filters." />
+      {loadFailed ? (
+        <ErrorState title="Could not load the roster" description="Check your connection and try again." onRetry={() => orgId && loadMembers(orgId)} />
       ) : (
-        <MemberTable members={filtered} loading={loading} showPayment={showPayment} showDuesDetail={showPayment} />
+        <>
+          {canEditRoster && (
+            <Tabs
+              tabs={[
+                { id: "roster", label: "Roster", count: loading ? undefined : members.length },
+                { id: "invited", label: "Invited", count: loading ? undefined : invitedMembers.length },
+              ]}
+              active={rosterTab}
+              onChange={(id) => setRosterTab(id as "roster" | "invited")}
+            />
+          )}
+
+          {rosterTab === "roster" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder="Search by name, email or major"
+                className="flex-1 basis-full sm:min-w-[200px] sm:basis-0"
+              />
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="ds-input ds-select h-10 min-h-10 flex-1 text-sm sm:w-auto sm:flex-none"
+              >
+                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {showPayment && (
+                <select
+                  aria-label="Filter by dues"
+                  value={paymentFilter}
+                  onChange={(e) => setPaymentFilter(e.target.value)}
+                  className="ds-input ds-select h-10 min-h-10 flex-1 text-sm sm:w-auto sm:flex-none"
+                >
+                  {PAYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              )}
+            </div>
+          )}
+
+          {rosterTab === "invited" ? (
+            !loading && invitedMembers.length === 0 ? (
+              <EmptyState
+                title="Nobody is waiting on an invite"
+                description="People you invite show here until they join."
+                action={canEditRoster ? <Button size="sm" variant="secondary" onClick={() => setMassInviteOpen(true)}>Invite members</Button> : undefined}
+              />
+            ) : (
+              <MemberTable members={invitedMembers} loading={loading} showPayment={false} showInviteMeta />
+            )
+          ) : !loading && members.length === 0 ? (
+            <EmptyState
+              title="No members yet"
+              description="Share your invite link and they will show up here as they join."
+              action={canEditRoster ? <Button size="sm" variant="secondary" onClick={() => setMassInviteOpen(true)}>Invite members</Button> : undefined}
+            />
+          ) : !loading && filtered.length === 0 ? (
+            <EmptyState
+              title="Nobody matches those filters"
+              action={<Button size="sm" variant="secondary" onClick={() => { setQuery(""); setStatusFilter(""); setPaymentFilter(""); }}>Clear filters</Button>}
+            />
+          ) : (
+            <MemberTable members={filtered} loading={loading} showPayment={showPayment} showDuesDetail={showPayment} />
+          )}
+        </>
       )}
 
       {/* Invite modal */}
@@ -387,10 +398,10 @@ export default function RosterPage() {
       >
         <div className="space-y-4">
           {inviteCode && (
-            <div className="p-3 rounded-lg border border-border bg-surface-1 space-y-2">
-              <p className="text-sm font-medium">Member invite link</p>
-              <p className="text-xs text-muted-foreground">Anyone who opens this link and signs up joins your roster.</p>
-              <p className="text-xs text-muted-foreground break-all">{memberJoinUrl(typeof window !== "undefined" ? window.location.origin : "", inviteCode)}</p>
+            <div className="space-y-2 border-b border-border pb-4">
+              <p className="text-sm font-medium text-foreground">Member invite link</p>
+              <p className="text-xs text-muted">Anyone who opens this link and signs up joins your roster.</p>
+              <p className="break-all font-mono text-xs text-muted">{memberJoinUrl(typeof window !== "undefined" ? window.location.origin : "", inviteCode)}</p>
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" variant="secondary" onClick={copyInviteLink}>Copy link</Button>
                 <Button size="sm" variant="secondary" onClick={async () => {
@@ -406,20 +417,14 @@ export default function RosterPage() {
             onChange={(e) => setInviteRole(e.target.value)}
             options={roleOptions}
           />
-          <div className="ds-field">
-            <label className="type-label" htmlFor="bulk-emails">Paste emails</label>
-            <textarea
-              id="bulk-emails"
-              className="ds-input"
-              rows={6}
-              placeholder="email@school.edu, +15551234567&#10;or one email per line (add phone after comma for SMS)"
-              value={bulkEmails}
-              onChange={(e) => setBulkEmails(e.target.value)}
-            />
-            <p className="type-small" style={{ color: "var(--color-text-tertiary)" }}>
-              {parseBulkInviteLines(bulkEmails).length} valid address{parseBulkInviteLines(bulkEmails).length !== 1 ? "es" : ""}
-            </p>
-          </div>
+          <Textarea
+            label="Paste emails"
+            rows={6}
+            placeholder={"email@school.edu, +15551234567\nor one email per line (add a phone after a comma to text them)"}
+            value={bulkEmails}
+            onChange={(e) => setBulkEmails(e.target.value)}
+            hint={`${parseBulkInviteLines(bulkEmails).length} valid ${parseBulkInviteLines(bulkEmails).length === 1 ? "address" : "addresses"}`}
+          />
           {twilioLive && (
             <label className="type-small flex items-center gap-2">
               <input
