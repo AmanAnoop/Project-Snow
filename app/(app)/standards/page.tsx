@@ -489,12 +489,12 @@ export default function StandardsPage() {
               <Badge label={selected.case_type.replace("_", " ")} color="gray" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Description</p>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Description</p>
               <p className="text-sm text-foreground whitespace-pre-wrap">{selected.description}</p>
             </div>
 
             <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-2">Sanctions</p>
+              <p className="text-xs text-muted-foreground font-medium mb-2">Sanctions</p>
               <div className="flex flex-wrap gap-2 mb-2">
                 {(selected.sanctions ?? []).map((s) => (
                   <button key={s} type="button" onClick={() => removeSanction(s)} className="inline-flex">
@@ -515,7 +515,7 @@ export default function StandardsPage() {
             </div>
 
             <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-2">Restorative actions</p>
+              <p className="text-xs text-muted-foreground font-medium mb-2">Restorative actions</p>
               <div className="space-y-2 mb-2">
                 {(selected.restorative_actions ?? []).map((r, i) => (
                   <label key={`${r.action}-${i}`} className="flex items-start gap-2 text-sm">
@@ -552,7 +552,7 @@ export default function StandardsPage() {
 
             {selected.status === "resolved" && (
               <div className="border-t border-border pt-4 space-y-2">
-                <p className="text-xs font-semibold uppercase text-muted-foreground">File appeal</p>
+                <p className="text-xs font-medium text-muted-foreground">File appeal</p>
                 <Textarea
                   placeholder="Appeal rationale and requested outcome..."
                   value={appealNotes}

@@ -78,9 +78,9 @@ export function FormCompletionGrid({ orgId }: { orgId: string }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-surface-1">
-              <th className="text-left px-4 py-2 font-semibold text-xs uppercase text-muted-foreground">Member</th>
+              <th className="text-left px-4 py-2 font-medium text-xs text-muted-foreground">Member</th>
               {forms.map((f) => (
-                <th key={f.id} className="text-center px-2 py-2 font-semibold text-xs uppercase text-muted-foreground max-w-[100px] truncate">{f.title}</th>
+                <th key={f.id} className="text-center px-2 py-2 font-medium text-xs text-muted-foreground max-w-[100px] truncate">{f.title}</th>
               ))}
             </tr>
           </thead>

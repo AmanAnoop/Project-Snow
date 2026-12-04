@@ -46,7 +46,7 @@ export function EventRows({ events }: { events: OverviewEvent[] }) {
         return (
           <li key={e.id}>
             <Link href={`/events/${e.id}`} className={rowLink}>
-              <span className="w-9 shrink-0 text-center text-[10px] uppercase tracking-wide text-muted">
+              <span className="w-9 shrink-0 text-center text-[11px] text-muted">
                 {d.day}
                 <b className="block text-[15px] font-semibold normal-case tracking-normal text-foreground">{d.num}</b>
               </span>

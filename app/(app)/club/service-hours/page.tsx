@@ -193,11 +193,11 @@ export default function ClubServiceHoursPage() {
 
       <div className="grid grid-cols-2 gap-4 max-w-md">
         <Card padding="sm">
-          <p className="text-xs text-muted-foreground uppercase">Total logged</p>
+          <p className="text-xs text-muted-foreground">Total logged</p>
           <p className="text-2xl font-bold text-foreground">{total.toFixed(1)}</p>
         </Card>
         <Card padding="sm">
-          <p className="text-xs text-muted-foreground uppercase">Verified</p>
+          <p className="text-xs text-muted-foreground">Verified</p>
           <p className="text-2xl font-bold text-foreground">{verified.toFixed(1)}</p>
         </Card>
       </div>

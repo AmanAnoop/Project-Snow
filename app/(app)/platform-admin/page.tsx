@@ -223,7 +223,7 @@ export default function PlatformAdminPage() {
 
       {stats?.featureFlags && (
         <Card padding="sm">
-          <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Feature flags (env)</p>
+          <p className="text-xs font-medium text-muted-foreground mb-2">Feature flags (env)</p>
           <div className="flex flex-wrap gap-2">
             {Object.entries(stats.featureFlags).map(([key, on]) => (
               <Badge key={key} label={`${key}: ${on ? "on" : "off"}`} color={on ? "green" : "gray"} />
@@ -471,7 +471,7 @@ export default function PlatformAdminPage() {
             </div>
             {orgDetail.recentEvents.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Recent events</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">Recent events</p>
                 <ul className="space-y-1 text-sm">
                   {orgDetail.recentEvents.map((e) => (
                     <li key={e.id} className="flex justify-between gap-2">
@@ -484,7 +484,7 @@ export default function PlatformAdminPage() {
             )}
             {orgDetail.campaigns.length > 0 && (
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">Philanthropy campaigns</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">Philanthropy campaigns</p>
                 <ul className="space-y-1 text-sm">
                   {orgDetail.campaigns.map((c, i) => (
                     <li key={i} className="flex justify-between gap-2">

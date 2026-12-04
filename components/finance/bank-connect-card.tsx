@@ -53,14 +53,9 @@ export function BankConnectCard({ orgId, variant = "hero", onConnected }: BankCo
   }
 
   if (!status?.plaidConfigured) {
-    return (
-      <Card padding="sm">
-        <p className="text-sm text-muted-foreground">
-          Bank connections are not enabled on this server yet. Ask your admin to set{" "}
-          <code className="text-xs">PLAID_CLIENT_ID</code> and <code className="text-xs">PLAID_SECRET</code>.
-        </p>
-      </Card>
-    );
+    // Bank sync is switched on by whoever hosts the app; nothing an officer can do here.
+    if (variant !== "hero") return null;
+    return <p className="m-0 text-[13px] text-muted">Bank sync is not turned on for this workspace yet. Budgets and dues work without it.</p>;
   }
 
   if (status.connected && !status.needsReconnect) {

@@ -157,7 +157,7 @@ export default function TryoutsPage() {
           {Object.entries(byStatus).map(([status, candidates]) => (
             <div key={status} className="flex-shrink-0 w-52">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground capitalize">{status}</span>
+                <span className="text-xs font-medium text-muted-foreground capitalize">{status}</span>
                 <Badge label={String(candidates.length)} color="gray" />
               </div>
               <div className="space-y-2">

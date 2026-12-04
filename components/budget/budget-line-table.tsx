@@ -43,7 +43,7 @@ export function BudgetLineTable({
           <thead>
             <tr className="border-b border-border">
               {["Category", ...(showType ? ["Type"] : []), "Description", "Budgeted", "Actual", "Variance", ""].map((h) => (
-                <th key={h} className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
+                <th key={h} className="text-left py-3 px-4 text-xs font-medium text-muted-foreground">{h}</th>
               ))}
             </tr>
           </thead>

@@ -463,7 +463,7 @@ export default function FormsPage() {
       >
         <div className="forms-builder-shell">
           <aside className="forms-builder-settings">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Form settings</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">Form settings</p>
             <div className="space-y-3">
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
               <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={FORM_TYPES} />
@@ -478,7 +478,7 @@ export default function FormsPage() {
             </div>
           </aside>
           <div className="forms-builder-fields">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Questions</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">Questions</p>
             <SortableFormFields
               fields={fields as FormFieldItem[]}
               onChange={(next) => setFields(next as FormField[])}

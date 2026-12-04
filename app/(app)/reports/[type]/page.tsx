@@ -121,7 +121,7 @@ export default function ReportDetailPage() {
               <thead>
                 <tr className="border-b border-border bg-surface-1">
                   {headers.map((h) => (
-                    <th key={h} className="text-left px-4 py-2 font-semibold text-xs uppercase tracking-wide text-muted-foreground">{h}</th>
+                    <th key={h} className="text-left px-4 py-2 font-medium text-xs text-muted-foreground">{h}</th>
                   ))}
                 </tr>
               </thead>

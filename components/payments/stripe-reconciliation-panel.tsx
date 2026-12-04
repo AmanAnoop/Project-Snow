@@ -85,21 +85,21 @@ export function StripeReconciliationPanel({ orgId }: { orgId: string }) {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
         <div className="rounded-lg bg-surface-1 p-3">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide">Matched</p>
+          <p className="text-xs text-muted-foreground">Matched</p>
           <p className="text-xl font-semibold text-emerald-600">{data.matched}</p>
         </div>
         <div className="rounded-lg bg-surface-1 p-3">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide">Issues</p>
+          <p className="text-xs text-muted-foreground">Issues</p>
           <p className={`text-xl font-semibold ${issues > 0 ? "text-amber-600" : "text-foreground"}`}>
             {issues}
           </p>
         </div>
         <div className="rounded-lg bg-surface-1 p-3">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide">Recorded</p>
+          <p className="text-xs text-muted-foreground">Recorded</p>
           <p className="text-lg font-semibold">{centsToDollars(data.totalRecordedCents)}</p>
         </div>
         <div className="rounded-lg bg-surface-1 p-3">
-          <p className="text-xs text-muted-foreground uppercase tracking-wide">Stripe received</p>
+          <p className="text-xs text-muted-foreground">Stripe received</p>
           <p className="text-lg font-semibold">{centsToDollars(data.totalStripeCents)}</p>
         </div>
       </div>

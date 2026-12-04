@@ -216,7 +216,7 @@ export default function SettingsPage() {
         <div className="space-y-4">
           {isAdmin && Boolean(org?.platform_plan) && (
             <Card padding="sm">
-              <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">TouseOS plan</p>
+              <p className="text-xs text-muted-foreground font-medium mb-1">TouseOS plan</p>
               <p className="text-sm font-medium capitalize">
                 {String(org?.platform_plan)} · {String(org?.platform_plan_status ?? "active")}
               </p>

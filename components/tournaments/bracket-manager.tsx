@@ -150,7 +150,7 @@ export function TournamentBracketManager({ orgId }: { orgId: string }) {
             <div className="flex gap-6 min-w-max pb-4">
               {selected.bracket_data.rounds.map((round, ri) => (
                 <div key={round.name} className="w-48 flex-shrink-0">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase mb-2">{round.name}</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-2">{round.name}</p>
                   <div className="space-y-3">
                     {round.matches.map((m) => (
                       <div key={m.id} className="border border-border rounded-lg p-2 text-sm space-y-1">

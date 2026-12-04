@@ -147,7 +147,7 @@ export function SocialCalendarGrid({
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
         <div className="grid grid-cols-7 gap-0 border border-border rounded-xl overflow-hidden">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-            <div key={d} className="text-center text-[10px] font-semibold uppercase py-2 bg-surface-1 text-muted-foreground border-b border-border">{d}</div>
+            <div key={d} className="text-center text-[11px] font-medium py-2 bg-surface-1 text-muted-foreground border-b border-border">{d}</div>
           ))}
           {weeks.flat().map((cell) => (
             <DayCell

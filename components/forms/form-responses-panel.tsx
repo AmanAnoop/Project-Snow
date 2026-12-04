@@ -171,7 +171,7 @@ export function FormResponsesPanel({
           </div>
 
           <Card padding="sm">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Individual submissions</p>
+            <p className="text-xs font-medium text-muted-foreground mb-3">Individual submissions</p>
             <div className="ds-table-wrap">
               <table className="ds-table">
                 <thead>
