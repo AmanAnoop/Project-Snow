@@ -90,7 +90,7 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
               right: "20%",
               minWidth: 16,
               height: 16,
-              borderRadius: 4,
+              borderRadius: 999,
               background: "var(--color-org-primary)",
               color: "var(--color-text-on-brand)",
               fontSize: 10,

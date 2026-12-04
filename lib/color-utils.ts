@@ -75,3 +75,27 @@ export function blendHex(a: string, b: string, weightA = 0.5): string {
   const bl = Math.round(ca.b * w + cb.b * (1 - w));
   return `#${[r, g, bl].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
+
+function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * A chapter can pick any color, including ones that vanish against the page
+ * (near-black on the dark theme, white on the light one). Returns the color
+ * unchanged when it already stands out from `background`, otherwise nudges it
+ * toward white or black just far enough to be seen.
+ */
+export function visibleBrandColor(brandHex: string, background: string, minContrast = 2): string {
+  const raw = brandHex?.trim() ?? "";
+  const hex = /^#?[0-9a-fA-F]{6}$/.test(raw) ? (raw.startsWith("#") ? raw : `#${raw}`) : "#500000";
+  if (contrastRatio(hex, background) >= minContrast) return hex.toLowerCase();
+  const toward = isDarkBackground(background) ? "#ffffff" : "#000000";
+  for (let weight = 0.95; weight >= 0; weight -= 0.05) {
+    const candidate = blendHex(hex, toward, weight);
+    if (contrastRatio(candidate, background) >= minContrast) return candidate;
+  }
+  return toward;
+}

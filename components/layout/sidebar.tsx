@@ -403,57 +403,45 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       </nav>
 
       <div className="ds-sidebar-footer">
-        <ThemeToggle variant="sidebar" />
-        <NotificationBell
-          className="ds-btn ds-btn-ghost ds-btn-icon"
-          iconSize={16}
-        />
-        <button
-          type="button"
-          onClick={() => setEditorOpen(true)}
-          className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "var(--shell-muted)" }}
-          aria-label="Customize sidebar"
-        >
-          <PanelLeft size={16} />
-        </button>
-        <Link
-          href="/settings?tab=navigation"
-          className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "var(--shell-muted)" }}
-          aria-label="Settings"
-        >
-          <Settings size={16} />
-        </Link>
         {profile && (
-          <Link
-            href="/profile"
-            className="flex items-center gap-2 flex-1 min-w-0"
-            style={{ textDecoration: "none", color: "var(--shell-text)" }}
-          >
+          <Link href="/profile" className="ds-sidebar-profile">
             <Avatar name={profile.full_name || "User"} src={profile.avatar_url} size="sm" variant="default" />
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 500,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {profile.full_name}
-            </span>
+            <span className="truncate">{profile.full_name}</span>
           </Link>
         )}
-        <button
-          type="button"
-          onClick={signOut}
-          className="ds-btn ds-btn-ghost ds-btn-icon"
-          style={{ color: "var(--shell-muted)" }}
-          aria-label="Sign out"
-        >
-          <LogOut size={16} />
-        </button>
+        <div className="ds-sidebar-tools">
+          <ThemeToggle variant="sidebar" />
+          <NotificationBell className="ds-btn ds-btn-ghost ds-btn-icon" iconSize={16} />
+          <button
+            type="button"
+            onClick={() => setEditorOpen(true)}
+            className="ds-btn ds-btn-ghost ds-btn-icon"
+            style={{ color: "var(--shell-muted)" }}
+            aria-label="Customize sidebar"
+            title="Customize sidebar"
+          >
+            <PanelLeft size={16} />
+          </button>
+          <Link
+            href="/settings?tab=navigation"
+            className="ds-btn ds-btn-ghost ds-btn-icon"
+            style={{ color: "var(--shell-muted)" }}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <Settings size={16} />
+          </Link>
+          <button
+            type="button"
+            onClick={signOut}
+            className="ds-btn ds-btn-ghost ds-btn-icon"
+            style={{ color: "var(--shell-muted)" }}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
       </div>
 
       <SidebarEditorModal
