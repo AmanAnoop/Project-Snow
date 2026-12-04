@@ -1,46 +1,34 @@
 import Link from "next/link";
-import { CheckCircle2, Circle } from "lucide-react";
-import { Card, CardHeader } from "@/components/ui";
+import { ChevronRight } from "lucide-react";
+import { ProgressBar, Section } from "@/components/ui";
 import type { SetupStep } from "@/lib/dashboard-data";
 
-interface GettingStartedProps {
-  steps: SetupStep[];
-}
-
-export function GettingStarted({ steps }: GettingStartedProps) {
+/** Setup steps still to do. Disappears once every step is done. */
+export function GettingStarted({ steps }: { steps: SetupStep[] }) {
   const incomplete = steps.filter((s) => !s.done);
   if (incomplete.length === 0) return null;
-
-  const doneCount = steps.filter((s) => s.done).length;
+  const doneCount = steps.length - incomplete.length;
 
   return (
-    <Card>
-      <CardHeader
-        title="Getting started"
-        description={`${doneCount} of ${steps.length} setup steps complete`}
-      />
-      <ul className="space-y-2">
+    <Section title="Finish setting up" action={<span className="text-xs text-muted">{doneCount} of {steps.length} done</span>}>
+      <ProgressBar value={doneCount} max={steps.length} className="mt-3" />
+      <ul className="m-0 mt-1 list-none p-0">
         {incomplete.map((step) => (
           <li key={step.id}>
             <Link
               href={step.href}
-              className="flex items-start gap-3 p-3 rounded-lg border border-border hover:bg-surface-1 transition-colors"
+              className="flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle"
             >
-              <Circle size={18} className="text-muted-foreground mt-0.5 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">{step.label}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{step.description}</p>
-              </div>
+              <span aria-hidden className="h-4 w-4 shrink-0 rounded-full border border-border-strong" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-foreground">{step.label}</span>
+                <span className="block text-xs text-muted">{step.description}</span>
+              </span>
+              <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
             </Link>
           </li>
         ))}
       </ul>
-      {doneCount > 0 && (
-        <p className="text-xs text-muted-foreground mt-3 flex items-center gap-1.5">
-          <CheckCircle2 size={12} className="text-green-600" />
-          {doneCount} step{doneCount !== 1 ? "s" : ""} already done — keep going!
-        </p>
-      )}
-    </Card>
+    </Section>
   );
 }

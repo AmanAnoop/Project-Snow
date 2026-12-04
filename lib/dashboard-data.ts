@@ -291,10 +291,10 @@ export async function loadDashboardData(
       .gte("starts_at", nowIso)
       .order("starts_at")
       .limit(5),
-    supabase.from("payments").select("amount, paid_amount, status, due_date").eq("org_id", orgId),
+    supabase.from("payments").select("member_id, amount, paid_amount, status, due_date").eq("org_id", orgId),
     supabase
       .from("payments")
-      .select("id, amount, paid_amount, status, due_date, payment_items(title)")
+      .select("id, member_id, amount, paid_amount, status, due_date, payment_items(title)")
       .eq("org_id", orgId),
     supabase
       .from("announcements")

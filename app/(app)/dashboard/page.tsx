@@ -7,15 +7,15 @@ import { loadDashboardData } from "@/lib/dashboard-data";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
 import {
   StatCard, Card, CardHeader, Badge, ProgressBar,
-  EmptyState, Alert,
+  EmptyState, Alert, Avatar, Button, Section,
 } from "@/components/ui";
 import { DashboardPageShell } from "@/components/dashboard/dashboard-page-shell";
 import {
   formatCurrency, formatDateTime, isGreekOrg, isSportsOrg, isClubOrg,
 } from "@/lib/utils";
 import { getProductId } from "@/lib/org-product";
-import { HealthScoreBadge } from "@/components/dashboard/health-score-badge";
-import { OfficerQuickActions } from "@/components/dashboard/officer-quick-actions";
+import { OfficerOverview, type OverviewOwer } from "@/components/dashboard/officer-overview";
+import { membersOwing } from "@/lib/dues-owing";
 import { AttendanceTrendChart } from "@/components/dashboard/attendance-trend-chart";
 import { EngagementTrendChart } from "@/components/dashboard/engagement-trend-chart";
 import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
@@ -70,10 +70,10 @@ export default async function DashboardPage() {
     setupSteps, stats, health,
   } = data;
 
-  const { breakdown, composite, metricsUsed } = health;
+  const { breakdown, composite } = health;
   const {
     activeCount, alumniCount, totalCollected, collectionRate,
-    overdueCount, unpaidMembers, pendingReimbs, pendingReimbAmount,
+    overdueCount, pendingReimbs, pendingReimbAmount,
     budgetUsed, budgetTotal, budgetPct, formsIncomplete, avgAttendance,
     complianceOk, totalClubHours,
   } = stats;
@@ -88,25 +88,6 @@ export default async function DashboardPage() {
   ).length;
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   const attention: AttentionItem[] = [];
-  if (overdueCount > 0) {
-    attention.push({
-      id: "overdue-dues",
-      title: `${overdueCount} ${plural(overdueCount, "charge is", "charges are")} overdue`,
-      detail: `${formatCurrency(outstanding)} still to collect across the chapter`,
-      href: "/payments",
-      action: "Send reminders",
-      tone: "urgent",
-    });
-  } else if (outstanding > 0) {
-    attention.push({
-      id: "outstanding-dues",
-      title: `${formatCurrency(outstanding)} in dues still to collect`,
-      detail: `${unpaidMembers} ${plural(unpaidMembers, "member has", "members have")} a balance`,
-      href: "/payments",
-      action: "View balances",
-      tone: "normal",
-    });
-  }
   if (overdueTasks > 0) {
     attention.push({
       id: "overdue-tasks",
@@ -137,38 +118,58 @@ export default async function DashboardPage() {
   }
   const showGettingStarted = isOfficer && setupSteps.some((s) => !s.done);
 
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  const owing = membersOwing(payments);
+  const owers: OverviewOwer[] = owing.flatMap((o) => {
+    const m = memberById.get(o.memberId);
+    return m ? [{ id: m.id, name: m.full_name, src: m.profile_photo_url, owed: o.owed, overdue: o.overdue }] : [];
+  });
+  const totalExpected = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+
   return (
     <DashboardPageShell
       product="greek"
-      title="Dashboard"
+      title="Home"
       orgName={String(org.name)}
       isOfficer={isOfficer}
-      action={isOfficer ? <HealthScoreBadge composite={composite} metricsUsed={metricsUsed} /> : undefined}
+      action={
+        isOfficer ? (
+          <Button asChild variant="primary">
+            {owers.length > 0 ? (
+              <Link href="/payments">Collect from {owers.length} {owers.length === 1 ? "member" : "members"}</Link>
+            ) : (
+              <Link href="/events/new">New event</Link>
+            )}
+          </Button>
+        ) : undefined
+      }
     >
       {!isOfficer && (
-        <MemberSnapshot profile={myProfile} events={events} myTasks={myTasks} />
+        <MemberSnapshot profile={myProfile} events={events} myTasks={myTasks} announcements={announcements} />
+      )}
+
+      {isOfficer && (
+        <OfficerOverview
+          collected={totalCollected}
+          expected={totalExpected}
+          outstanding={outstanding}
+          owers={owers}
+          overdueCount={owers.filter((o) => o.overdue).length}
+          events={events}
+          announcements={announcements}
+          health={composite}
+        />
       )}
 
       {isOfficer && <NeedsAttention items={attention} />}
 
-      <OfficerQuickActions role={myRole} orgType={orgType} />
-
       {showGettingStarted && <GettingStarted steps={setupSteps} />}
-
 
       {isOfficer ? (
         <OfficerDashboardShell
           orgId={orgId}
           widgets={{
             deadlines: <UpcomingDeadlines items={deadlineItems} />,
-            stats_primary: (
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard title="Members" value={members.length} delta={`${activeCount} active`} icon={<Users size={18} aria-hidden />} />
-                <StatCard title="Dues collected" value={formatCurrency(totalCollected)} delta={`${collectionRate}%`} deltaType={collectionRate >= 75 ? "up" : "down"} icon={<DollarSign size={18} aria-hidden />} />
-                <StatCard title="Upcoming events" value={events.length} icon={<Calendar size={18} aria-hidden />} />
-                <StatCard title="Avg attendance" value={`${avgAttendance}%`} deltaType={avgAttendance >= 75 ? "up" : "down"} icon={<TrendingUp size={18} aria-hidden />} />
-              </div>
-            ),
             stats_secondary: (
               <>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -230,97 +231,30 @@ export default async function DashboardPage() {
             ),
             attendance_chart: <AttendanceTrendChart points={attendanceTrend} />,
             engagement_chart: <EngagementTrendChart points={engagementTrend} />,
-            events: (
-              <Card>
-                <CardHeader title="Upcoming events" icon={<Calendar size={16} />} action={<Link href="/events" className="text-xs text-greek-600 hover:underline">View all</Link>} />
-                {events.length === 0 ? (
-                  <EmptyState icon={<Calendar size={20} />} title="No upcoming events" action={<Link href="/events/new" className="text-sm text-greek-600 hover:underline">Create event →</Link>} />
-                ) : (
-                  <div className="space-y-3">
-                    {events.map((e) => (
-                      <Link key={e.id} href={`/events/${e.id}`} className="flex items-start gap-3 hover:bg-surface-1 rounded-lg p-2 -mx-2 transition-colors">
-                        <div className="w-10 h-10 rounded-lg bg-greek-50 flex items-center justify-center text-greek-600 flex-shrink-0">
-                          <Calendar size={16} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium text-sm text-foreground truncate">{e.title}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">{formatDateTime(e.starts_at)}</p>
-                        </div>
-                        <Badge label={e.type.replace("_", " ")} color="blue" className="flex-shrink-0" />
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            ),
-            announcements: (
-              <Card>
-                <CardHeader title="Recent announcements" icon={<Zap size={16} />} action={<Link href="/comms" className="text-xs text-greek-600 hover:underline">View all</Link>} />
-                {announcements.length === 0 ? (
-                  <EmptyState icon={<Zap size={20} />} title="No announcements" />
-                ) : (
-                  <div className="space-y-3">
-                    {announcements.map((a) => (
-                      <div key={a.id} className="flex items-start gap-3">
-                        {a.pinned && <AlertTriangle size={14} className="text-yellow-500 mt-0.5 flex-shrink-0" />}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium text-sm text-foreground">{a.title}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{a.body}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            ),
-            unpaid: (
-              <Card>
-                <CardHeader title="Unpaid balances" icon={<DollarSign size={16} />} action={<Link href="/payments" className="text-xs text-greek-600 hover:underline">Manage</Link>} />
-                <ProgressBar value={collectionRate} label={`${formatCurrency(totalCollected)} collected`} color={collectionRate >= 75 ? "green" : collectionRate >= 50 ? "yellow" : "red"} size="md" />
-                <div className="grid grid-cols-3 gap-3 text-center mt-4">
-                  {[
-                    { label: "Paid", value: payments.filter((p) => p.status === "paid").length, color: "text-green-600" },
-                    { label: "Pending", value: payments.filter((p) => p.status === "pending").length, color: "text-yellow-600" },
-                    { label: "Overdue", value: overdueCount, color: "text-red-500" },
-                  ].map((s) => (
-                    <div key={s.label} className="bg-surface-1 rounded-lg py-2">
-                      <p className={`text-lg font-bold ${s.color}`}>{s.value}</p>
-                      <p className="text-xs text-muted-foreground">{s.label}</p>
-                    </div>
-                  ))}
-                </div>
-                {unpaidMembers > 0 && (
-                  <p className="text-xs text-muted-foreground mt-3">
-                    {unpaidMembers} member{unpaidMembers > 1 ? "s" : ""} with outstanding balances
-                  </p>
-                )}
-              </Card>
-            ),
             officer_tasks: (
-              <Card>
-                <CardHeader title="Officer tasks" icon={<CheckCircle2 size={16} />} action={<Link href="/tasks" className="text-xs text-greek-600 hover:underline">View all</Link>} />
+              <Section title="Open tasks" count={tasks.length} action={<Link href="/tasks" className="text-xs font-medium text-muted no-underline hover:text-foreground">All tasks</Link>}>
                 {tasks.length === 0 ? (
-                  <EmptyState icon={<CheckCircle2 size={20} />} title="All caught up!" />
+                  <EmptyState title="No open tasks" />
                 ) : (
-                  <div className="space-y-2">
+                  <ul className="m-0 list-none p-0">
                     {tasks.map((t) => {
-                      const isOverdue = t.due_date && new Date(t.due_date) < new Date();
+                      const isOverdue = Boolean(t.due_date && new Date(t.due_date) < new Date());
                       return (
-                        <Link key={t.id} href="/tasks" className="flex items-center gap-3 p-2 rounded-lg hover:bg-surface-1 transition-colors">
-                          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${t.priority === "urgent" ? "bg-red-500" : t.priority === "high" ? "bg-orange-500" : "bg-yellow-500"}`} />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium truncate">{t.title}</p>
-                            {t.assignee_name && <p className="text-xs text-muted-foreground">{t.assignee_name}</p>}
-                          </div>
-                          {t.due_date && (
-                            <Badge label={isOverdue ? "Overdue" : formatDateTime(t.due_date)} color={isOverdue ? "red" : "gray"} className="flex-shrink-0" />
-                          )}
-                        </Link>
+                        <li key={t.id}>
+                          <Link href="/tasks" className="flex min-h-11 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle">
+                            {t.assignee_name ? <Avatar name={t.assignee_name} size="xs" /> : <span aria-hidden className="h-6 w-6 shrink-0 rounded-full border border-dashed border-border-strong" />}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-foreground">{t.title}</span>
+                              <span className="block truncate text-xs text-muted">{t.assignee_name ?? "Nobody assigned"}</span>
+                            </span>
+                            {t.due_date ? <Badge label={isOverdue ? "Overdue" : formatDateTime(t.due_date)} color={isOverdue ? "red" : "gray"} className="shrink-0" /> : null}
+                          </Link>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
-              </Card>
+              </Section>
             ),
             photos: (
               <Card>
@@ -370,73 +304,7 @@ export default async function DashboardPage() {
             ) : null,
           } satisfies Partial<Record<DashboardWidgetId, ReactNode>>}
         />
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatCard title="Upcoming events" value={events.length} icon={<Calendar size={18} />} />
-          <StatCard title="Your open tasks" value={myTasks.length} icon={<CheckCircle2 size={18} />} />
-          <StatCard title="Chapter members" value={members.length} icon={<Users size={18} />} />
-          <StatCard title="Announcements" value={announcements.length} icon={<Zap size={18} />} />
-        </div>
-      )}
-
-      {!isOfficer && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
-            <CardHeader title="Upcoming events" icon={<Calendar size={16} />} action={<Link href="/events" className="text-xs text-greek-600 hover:underline">View all</Link>} />
-            {events.length === 0 ? (
-              <EmptyState icon={<Calendar size={20} />} title="No upcoming events" />
-            ) : (
-              <div className="space-y-3">
-                {events.map((e) => (
-                  <Link key={e.id} href={`/events/${e.id}`} className="flex items-start gap-3 hover:bg-surface-1 rounded-lg p-2 -mx-2 transition-colors">
-                    <div className="w-10 h-10 rounded-lg bg-greek-50 flex items-center justify-center text-greek-600 flex-shrink-0">
-                      <Calendar size={16} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm text-foreground truncate">{e.title}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{formatDateTime(e.starts_at)}</p>
-                    </div>
-                    <Badge label={e.type.replace("_", " ")} color="blue" className="flex-shrink-0" />
-                  </Link>
-                ))}
-              </div>
-            )}
-          </Card>
-          <Card>
-            <CardHeader title="Recent announcements" icon={<Zap size={16} />} action={<Link href="/comms" className="text-xs text-greek-600 hover:underline">View all</Link>} />
-            {announcements.length === 0 ? (
-              <EmptyState icon={<Zap size={20} />} title="No announcements" />
-            ) : (
-              <div className="space-y-3">
-                {announcements.map((a) => (
-                  <div key={a.id} className="flex items-start gap-3">
-                    {a.pinned && <AlertTriangle size={14} className="text-yellow-500 mt-0.5 flex-shrink-0" />}
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm text-foreground">{a.title}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{a.body}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-          <Card className="lg:col-span-2">
-            <CardHeader title="Recent photo activity" icon={<ImageIcon size={16} aria-hidden />} action={<Link href="/social" className="text-xs text-greek-600 hover:underline">Social hub</Link>} />
-            {photos.length === 0 ? (
-              <EmptyState icon={<ImageIcon size={20} aria-hidden />} title="No recent photos" description="Upload event photos from the Social page." />
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {photos.map((p) => (
-                  <div key={String(p.id)} className="relative aspect-square rounded-lg overflow-hidden bg-surface-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={String(p.url)} alt={String(p.caption ?? "Event photo")} className="w-full h-full object-cover" />
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
+      ) : null}
 
       {isSportsOrg(orgType) && (
         <Card>
