@@ -4,16 +4,16 @@
 
 /* Theme tokens — light default on :root; dark via [data-theme="dark"] (lib/touse-theme.ts) */
 :root {
-  --color-bg: #FAFAF9;
-  --color-bg-subtle: #F2F2F0;
+  --color-bg: #FCFCFB;
+  --color-bg-subtle: #F5F5F3;
   --color-bg-raised: #FFFFFF;
   --color-sidebar: #111318;
   --color-sidebar-hover: #1C2128;
-  --color-border: #E6E5E1;
-  --color-border-strong: #C9C5BC;
+  --color-border: #E9E8E4;
+  --color-border-strong: #D5D4CE;
 
-  --color-text-primary: #1A1916;
-  --color-text-secondary: #5F5C55;
+  --color-text-primary: #1B1B1A;
+  --color-text-secondary: #63625D;
   /* 4.5:1 on white; the previous value failed contrast. */
   --color-text-tertiary: #77746C;
   /* Light text on org primary, sidebar, and other saturated surfaces */
@@ -36,7 +36,7 @@
   --color-info: #1E40AF;
 
   --shadow-xs: 0 1px 2px rgba(26, 25, 22, 0.05);
-  --shadow-sm: 0 1px 3px rgba(26, 25, 22, 0.08), 0 1px 2px rgba(26, 25, 22, 0.04);
+  --shadow-sm: 0 1px 2px rgba(27, 27, 26, 0.05);
   --shadow-md: 0 4px 6px rgba(26, 25, 22, 0.06), 0 2px 4px rgba(26, 25, 22, 0.04);
   --shadow-lg: 0 10px 24px rgba(26, 25, 22, 0.08), 0 4px 8px rgba(26, 25, 22, 0.04);
 
@@ -55,8 +55,31 @@
   --modal-backdrop: rgba(26, 25, 22, 0.4);
   --focus-ring-opacity: 0.35;
   --control-height: 40px;
-  --radius-control: 6px;
+  --radius-control: 7px;
   --radius-card: 10px;
+
+  /* ── Design system tokens (see DESIGN.md) ── */
+  /* Ink: the color of the one main action on a screen. */
+  --color-ink: #1B1B1A;
+  --color-ink-foreground: #FFFFFF;
+  /* Radius scale */
+  --radius-sm: 5px;
+  --radius-lg: 14px;
+  --radius-full: 999px;
+  /* Type scale: size / line height */
+  --text-caption: 11px;
+  --text-label: 12px;
+  --text-body-sm: 13px;
+  --text-body: 14px;
+  --text-title: 20px;
+  --text-figure: 26px;
+  --text-hero: 34px;
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 320ms;
 }
 
 [data-theme="dark"] {
@@ -88,6 +111,9 @@
 
   --modal-backdrop: rgba(0, 0, 0, 0.6);
   --focus-ring-opacity: 0.15;
+
+  --color-ink: #F1EFEA;
+  --color-ink-foreground: #14161B;
 }
 
 /* Org/school brand colors unchanged across themes — set at runtime */
@@ -1893,3 +1919,26 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
 [data-theme="dark"] .ds-btn:focus-visible,
 [data-theme="dark"] a:focus-visible,
 [data-theme="dark"] button:focus-visible { outline-color: var(--color-org-text); }
+
+/* Initials avatars: a stable soft color per person. */
+.ds-avatar {
+  background: hsl(var(--avatar-hue, 150) 30% 90%);
+  color: hsl(var(--avatar-hue, 150) 40% 28%);
+}
+[data-theme="dark"] .ds-avatar {
+  background: hsl(var(--avatar-hue, 150) 24% 24%);
+  color: hsl(var(--avatar-hue, 150) 45% 84%);
+}
+.ds-avatar[data-variant="chrome"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--color-text-inverse);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
