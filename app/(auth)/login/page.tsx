@@ -78,7 +78,7 @@ function LoginForm() {
   return (
     <AuthShell
       title="Sign in"
-      subtitle="Access your chapter or team workspace."
+      subtitle="Welcome back."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           New here?{" "}
