@@ -8,9 +8,10 @@ export function avatarHue(name: string): number {
 export function avatarInitials(name: string): string {
   return (
     name
+      // Drop bracketed notes like "(Demo President)" before taking initials.
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
       .trim()
       .split(/\s+/)
-      // Skip words that do not start with a letter or digit, like "(President)".
       .map((n) => (/^[\p{L}\p{N}]/u.test(n) ? n[0] : ""))
       .join("")
       .toUpperCase()
