@@ -20,7 +20,7 @@ export function NotificationBell({ className, iconSize = 16, showLabel }: Notifi
       className={cn("ds-btn ds-btn-ghost ds-btn-icon relative", className)}
       title={count > 0 ? `${count} unread notifications` : "Notifications"}
       aria-label={count > 0 ? `${count} unread notifications` : "Notifications"}
-      style={{ color: "rgba(247,246,243,0.65)" }}
+      style={{ color: "var(--shell-muted)" }}
     >
       <Bell size={iconSize} aria-hidden />
       {showLabel && <span className="type-small">Notifications</span>}
@@ -32,9 +32,9 @@ export function NotificationBell({ className, iconSize = 16, showLabel }: Notifi
             right: 2,
             minWidth: 16,
             height: 16,
-            borderRadius: 4,
+            borderRadius: 999,
             background: "var(--color-org-primary)",
-            color: "var(--color-text-inverse)",
+            color: "var(--color-text-on-brand)",
             fontSize: 10,
             fontWeight: 600,
             display: "flex",

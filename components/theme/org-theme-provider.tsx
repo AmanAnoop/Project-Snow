@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { pickReadableTextColor } from "@/lib/color-utils";
+import { pickReadableTextColor, visibleBrandColor } from "@/lib/color-utils";
 import { getUniversityById } from "@/lib/university-colors";
 import type { Organization } from "@/types";
 
@@ -13,7 +13,15 @@ function readSettings(org: Organization | null): { universityId?: string } {
   };
 }
 
-/** Injects org/school brand CSS variables (unchanged across light/dark). */
+// Page backgrounds of the two themes (see --color-bg in app/globals.css).
+const LIGHT_BG = "#FCFCFB";
+const DARK_BG = "#0C0C10";
+
+/**
+ * Injects org/school brand CSS variables. The chapter color is adjusted per
+ * theme only when it would otherwise disappear against the page; globals.css
+ * picks the right one for --color-org-primary.
+ */
 export function OrgThemeProvider({ org }: { org: Organization | null }) {
   useEffect(() => {
     const root = document.documentElement;
@@ -25,12 +33,16 @@ export function OrgThemeProvider({ org }: { org: Organization | null }) {
     const schoolPrimary = uni?.primary ?? orgPrimary;
     const schoolAccent = uni?.secondary ?? "#C0A96B";
 
-    const onBrand = pickReadableTextColor(orgPrimary);
-    root.style.setProperty("--color-org-primary", orgPrimary);
+    const onLight = visibleBrandColor(orgPrimary, LIGHT_BG, 1.5);
+    const onDark = visibleBrandColor(orgPrimary, DARK_BG, 2);
+    root.style.setProperty("--org-brand", orgPrimary);
+    root.style.setProperty("--org-fill-light", onLight);
+    root.style.setProperty("--org-fill-dark", onDark);
+    root.style.setProperty("--org-on-light", pickReadableTextColor(onLight));
+    root.style.setProperty("--org-on-dark", pickReadableTextColor(onDark));
     root.style.setProperty("--color-org-accent", orgAccent);
     root.style.setProperty("--color-school-primary", schoolPrimary);
     root.style.setProperty("--color-school-accent", schoolAccent);
-    root.style.setProperty("--color-text-on-brand", onBrand);
   }, [org]);
 
   return null;
