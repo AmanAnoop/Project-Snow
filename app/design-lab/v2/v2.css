@@ -125,19 +125,31 @@
 .d-night .d-tab-on { color: var(--accent); }
 .d-scroll > * { flex: none; }
 
-/* The mix: colours and shapes of Night out, type of Editorial. */
-.d-mix {
+/* One typeface throughout, on the Night out look. */
+.d-serif, .d-sans {
   --bg: #0c0c10; --surface: #17171d; --raised: #1f1f27; --text: #f6f3ea; --muted: #a09eab; --line: #26262f;
   --accent: #f2c14e; --accent-fg: #1a1405; --btn: #f6f3ea; --btn-fg: #0c0c10; --mine: #1fa35a; --mine-fg: #fff;
   --r-card: 24px; --r-btn: 999px; --card-border: 0; --card-bg: var(--surface);
-  --f-head: var(--f-instrument); --f-body: var(--f-geist); --f-num: var(--f-instrument);
-  --head-weight: 400; --head-track: -0.015em; --head-style: normal; --title-size: 60px;
+  --head-style: normal;
   --cover: radial-gradient(120% 90% at 100% 0%, #f2c14e 0%, #e2622b 38%, #0e6b3a 78%, #06301a 100%); --cover-fg: #fff;
   --photo: linear-gradient(135deg, #3b2f55, #b5543a);
   --stack-ring: #17171d; --stack-more-bg: #2a2a33; --stack-more-fg: #f6f3ea;
 }
-.d-mix .d-num-ok { color: #4fd08a; }
-.d-mix .d-tab-on { color: var(--accent); }
-.d-mix .d-top-title { font-size: 28px; }
-.d-mix .d-h3 { font-size: 26px; }
-.d-mix .d-owe-num { font-size: 34px; }
+.d-serif .d-num-ok, .d-sans .d-num-ok { color: #4fd08a; }
+.d-serif .d-tab-on, .d-sans .d-tab-on { color: var(--accent); }
+
+.d-serif { --f-head: var(--f-instrument); --f-body: var(--f-instrument); --f-num: var(--f-instrument); --head-weight: 400; --head-track: -0.015em; --title-size: 60px; }
+/* The serif has one weight and reads small, so nothing is bolded and text is a step larger. */
+.d-serif .lab-phone-screen { font-size: 16.5px; line-height: 1.3; }
+.d-serif .lab-phone-screen *, .d-serif .d-specimen * { font-weight: 400 !important; }
+.d-serif .lab-phone-screen .lab-avatar { font-family: var(--f-geist), sans-serif; font-weight: 700 !important; }
+.d-serif :is(.d-sub, .d-note, .d-bubble, .d-fact, .d-comment, .d-btn, .d-seg button, .d-composer) { font-size: 16px; }
+.d-serif :is(.d-label, .d-post-head time, .d-act, .d-channels span, .d-line small, .d-bubble b, .d-cover-date) { font-size: 14.5px; }
+.d-serif .d-tab { font-size: 12.5px; }
+.d-serif .d-btn-block { font-size: 19px; }
+.d-serif .d-top-title { font-size: 28px; }
+.d-serif .d-h3 { font-size: 26px; }
+.d-serif .d-owe-num { font-size: 34px; }
+.d-serif .d-specimen-body { font-size: 16px; }
+
+.d-sans { --f-head: var(--f-geist); --f-body: var(--f-geist); --f-num: var(--f-geist); --head-weight: 700; --head-track: -0.04em; --title-size: 50px; }
