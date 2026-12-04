@@ -16,6 +16,14 @@ type Direction = { id: string; name: string; fonts: string; pitch: string; tone:
 
 const DIRECTIONS: Direction[] = [
   {
+    id: "mix",
+    name: "Your pick: Night out look, Editorial type",
+    fonts: "Instrument Serif + Geist",
+    pitch: "The dark, social look of direction 2 with the serif headlines of direction 3.",
+    tone: "vivid",
+    sample: "Saturday. Be there.",
+  },
+  {
     id: "calm",
     name: "1. Calm",
     fonts: "Geist + Geist Mono",
