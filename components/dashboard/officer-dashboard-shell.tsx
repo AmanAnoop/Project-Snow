@@ -58,7 +58,7 @@ function SortableWidget({
           >
             <GripVertical size={12} /> {DASHBOARD_WIDGET_LABELS[id]}
           </button>
-          <button type="button" className="text-muted-foreground hover:text-red-500" onClick={onRemove} aria-label="Remove widget">
+          <button type="button" className="text-muted-foreground hover:text-red-500" onClick={onRemove} aria-label="Hide section">
             <X size={14} />
           </button>
         </div>
@@ -138,23 +138,23 @@ export function OfficerDashboardShell({ orgId, widgets }: OfficerDashboardShellP
   const visible = visibleDashboardWidgets(layout);
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
+    <div className="flex flex-col-reverse gap-6">
+      <div className="flex justify-start">
         <Button
           size="sm"
-          variant={editing ? "primary" : "secondary"}
+          variant={editing ? "secondary" : "ghost"}
           icon={<LayoutGrid size={14} />}
           loading={saving}
           onClick={() => setEditing(!editing)}
         >
-          {editing ? "Done editing" : "Edit dashboard"}
+          {editing ? "Done" : "Customize this page"}
         </Button>
       </div>
 
-      {editing && layout.hidden.length > 0 && (
-        <div className="flex flex-wrap gap-2 p-3 rounded-lg border border-border bg-surface-1">
-          <span className="text-xs text-muted-foreground w-full mb-1">Hidden widgets — click to restore</span>
-          {layout.hidden.map((id) => (
+      {editing && layout.hidden.some((id) => widgets[id]) && (
+        <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+          <span className="text-xs text-muted w-full mb-1">Hidden sections. Click one to show it.</span>
+          {layout.hidden.filter((id) => widgets[id]).map((id) => (
             <Button key={id} size="sm" variant="secondary" icon={<Plus size={12} />} onClick={() => restoreWidget(id)}>
               {DASHBOARD_WIDGET_LABELS[id]}
             </Button>

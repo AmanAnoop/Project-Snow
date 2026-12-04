@@ -1950,3 +1950,24 @@ button.ds-row-list-item:focus-visible { outline-offset: -2px; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Page headers in the calm direction: no fill, no shouting breadcrumb. */
+.ds-page-shell-header,
+.ds-page-shell[data-variant="dashboard"] .ds-page-shell-header {
+  background-color: transparent;
+  min-height: 0;
+  padding: 4px 0 16px;
+  margin: 0 0 24px;
+  align-items: flex-end;
+}
+.ds-page-shell-breadcrumb,
+.ds-page-shell[data-variant="dashboard"] .ds-page-shell-breadcrumb {
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--color-text-secondary);
+  margin: 0 0 4px;
+}
+.ds-page-shell-header .ds-page-header-org { display: none; }
+.ds-page-shell-title { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }

@@ -1,13 +1,8 @@
 import Link from "next/link";
-import {
-  Calendar,
-  CheckCircle2,
-  DollarSign,
-  FileText,
-  User,
-} from "lucide-react";
-import { Card, CardHeader, Badge, EmptyState } from "@/components/ui";
+import { ChevronRight } from "lucide-react";
+import { Badge, Button, EmptyState, Section } from "@/components/ui";
 import { NmeProgressBanner } from "@/components/nme/nme-progress-banner";
+import { AnnouncementRows, EventRows, type OverviewAnnouncement } from "@/components/dashboard/officer-overview";
 import { formatDateTime } from "@/lib/utils";
 import type { Event, MemberProfile, Task } from "@/types";
 
@@ -15,102 +10,111 @@ interface MemberSnapshotProps {
   profile: MemberProfile | null;
   events: Event[];
   myTasks: Task[];
+  announcements?: OverviewAnnouncement[];
 }
 
-export function MemberSnapshot({ profile, events, myTasks }: MemberSnapshotProps) {
+const row = "flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm";
+const quietLink = "text-xs font-medium text-muted no-underline hover:text-foreground";
+
+function Dot({ tone }: { tone: "ok" | "warn" | "late" }) {
+  const color = tone === "ok" ? "var(--color-success)" : tone === "late" ? "var(--color-error)" : "var(--color-warning)";
+  return <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />;
+}
+
+/** A member's first screen: what they owe or must do, then what's coming. */
+export function MemberSnapshot({ profile, events, myTasks, announcements }: MemberSnapshotProps) {
   const paymentOk = profile?.payment_status === "current";
-  const formsOk =
-    !profile ||
-    profile.forms_required <= 0 ||
-    profile.forms_completed >= profile.forms_required;
+  const formsOk = !profile || profile.forms_required <= 0 || profile.forms_completed >= profile.forms_required;
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-8">
       {profile?.org_id && <NmeProgressBanner orgId={profile.org_id} />}
-      <div className="grid lg:grid-cols-3 gap-4">
-      <Card>
-        <CardHeader title="Your status" icon={<User size={16} />} action={<Link href="/profile" className="text-xs text-greek-600 hover:underline">Profile</Link>} />
-        {!profile ? (
-          <EmptyState icon={<User size={20} />} title="Profile not linked" description="Complete your roster profile so officers can reach you." />
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm font-medium">{profile.full_name}</p>
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                label={paymentOk ? "Dues current" : "Payment due"}
-                color={paymentOk ? "green" : "red"}
-              />
-              <Badge
-                label={formsOk ? "Forms complete" : "Forms incomplete"}
-                color={formsOk ? "green" : "yellow"}
-              />
-              {profile.attendance_rate > 0 && (
-                <Badge label={`${profile.attendance_rate}% attendance`} color="blue" />
-              )}
-            </div>
-            {!paymentOk && (
-              <Link href="/payments" className="text-sm text-greek-600 hover:underline inline-flex items-center gap-1">
-                <DollarSign size={14} /> Pay dues →
-              </Link>
-            )}
-            {!formsOk && (
-              <Link href="/forms" className="text-sm text-greek-600 hover:underline inline-flex items-center gap-1">
-                <FileText size={14} /> Complete forms →
-              </Link>
-            )}
-          </div>
-        )}
-      </Card>
 
-      <Card>
-        <CardHeader title="Your tasks" icon={<CheckCircle2 size={16} />} action={<Link href="/tasks" className="text-xs text-greek-600 hover:underline">All tasks</Link>} />
-        {myTasks.length === 0 ? (
-          <EmptyState icon={<CheckCircle2 size={20} />} title="No open tasks" />
+      <Section title="For you">
+        {!profile ? (
+          <EmptyState
+            title="Your profile is not linked to the roster yet"
+            description="Finish your profile so officers can reach you."
+            action={
+              <Link href="/profile" className="text-[13px] font-medium text-foreground underline underline-offset-4">
+                Open profile
+              </Link>
+            }
+          />
         ) : (
-          <div className="space-y-2">
+          <ul className="m-0 list-none p-0">
+            <li className={row}>
+              <Dot tone={paymentOk ? "ok" : "late"} />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-foreground">Dues</span>
+                <span className="block text-xs text-muted">{paymentOk ? "You are paid up" : "You have a balance to pay"}</span>
+              </span>
+              {paymentOk ? (
+                <Badge label="Paid" color="green" />
+              ) : (
+                <Button asChild variant="accent" size="sm">
+                  <Link href="/payments">Pay dues</Link>
+                </Button>
+              )}
+            </li>
+            {!formsOk && (
+              <li className={row}>
+                <Dot tone="warn" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-foreground">Forms</span>
+                  <span className="block text-xs text-muted">
+                    {profile.forms_completed} of {profile.forms_required} done
+                  </span>
+                </span>
+                <Button asChild variant="secondary" size="sm">
+                  <Link href="/forms">Finish forms</Link>
+                </Button>
+              </li>
+            )}
             {myTasks.map((t) => {
-              const overdue = t.due_date && new Date(t.due_date) < new Date();
+              const overdue = Boolean(t.due_date && new Date(t.due_date) < new Date());
               return (
-                <Link
-                  key={t.id}
-                  href="/tasks"
-                  className="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-surface-1"
-                >
-                  <p className="text-sm font-medium truncate">{t.title}</p>
-                  {t.due_date && (
-                    <Badge
-                      label={overdue ? "Overdue" : formatDateTime(t.due_date)}
-                      color={overdue ? "red" : "gray"}
-                      className="flex-shrink-0"
-                    />
-                  )}
-                </Link>
+                <li key={t.id}>
+                  <Link href="/tasks" className={`${row} no-underline transition-colors duration-fast hover:bg-bg-subtle`}>
+                    <Dot tone={overdue ? "late" : "warn"} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground">{t.title}</span>
+                      {t.due_date ? <span className="block text-xs text-muted">{overdue ? "Overdue" : `Due ${formatDateTime(t.due_date)}`}</span> : null}
+                    </span>
+                    <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
+                  </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </Card>
+      </Section>
 
-      <Card>
-        <CardHeader title="Upcoming for you" icon={<Calendar size={16} />} action={<Link href="/events" className="text-xs text-greek-600 hover:underline">Events</Link>} />
-        {events.length === 0 ? (
-          <EmptyState icon={<Calendar size={20} />} title="No upcoming events" />
-        ) : (
-          <div className="space-y-2">
-            {events.slice(0, 3).map((e) => (
-              <Link
-                key={e.id}
-                href={`/events/${e.id}`}
-                className="block p-2 rounded-lg hover:bg-surface-1"
-              >
-                <p className="text-sm font-medium truncate">{e.title}</p>
-                <p className="text-xs text-muted-foreground">{formatDateTime(e.starts_at)}</p>
+      <Section
+        title="Upcoming"
+        action={
+          <Link href="/events" className={quietLink}>
+            All events
+          </Link>
+        }
+      >
+        {events.length === 0 ? <EmptyState title="Nothing on the calendar yet" /> : <EventRows events={events.slice(0, 4)} />}
+      </Section>
+
+      {announcements ? (
+        <Section
+          title="Announcements"
+          action={
+            announcements.length > 0 ? (
+              <Link href="/comms" className={quietLink}>
+                All
               </Link>
-            ))}
-          </div>
-        )}
-      </Card>
-      </div>
+            ) : undefined
+          }
+        >
+          {announcements.length === 0 ? <EmptyState title="No announcements yet" /> : <AnnouncementRows items={announcements.slice(0, 4)} />}
+        </Section>
+      ) : null}
     </div>
   );
 }

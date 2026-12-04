@@ -1,68 +1,51 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { Section } from "@/components/ui";
 
 export interface AttentionItem {
   /** Stable key. */
   id: string;
-  /** What is wrong, with the number in it: "2 members are overdue on dues". */
+  /** What is wrong, with the number in it: "2 tasks are past due". */
   title: string;
   /** One line of context. */
   detail?: string;
   href: string;
-  /** What clicking does: "Send reminders". */
+  /** What clicking does: "Open tasks". */
   action: string;
   tone: "urgent" | "normal";
 }
 
 /**
- * The first thing an officer sees: the short list of things that need a
- * decision today, each with the one place to deal with it. When the list is
- * empty the dashboard says so instead of showing zeros.
+ * The short list of things that need an officer's decision, each with the one
+ * place to deal with it. Renders nothing when the list is empty.
  */
 export function NeedsAttention({ items }: { items: AttentionItem[] }) {
-  if (items.length === 0) {
-    return (
-      <section aria-label="Needs attention" className="rounded-[10px] border border-border bg-card px-4 py-3.5 sm:px-5">
-        <p className="m-0 flex items-center gap-2 text-[15px] font-medium text-foreground">
-          <CheckCircle2 size={18} aria-hidden style={{ color: "var(--color-success)" }} />
-          Nothing needs you right now
-        </p>
-        <p className="m-0 mt-1 text-[13px] text-muted">Dues, tasks, forms and reimbursements are all up to date.</p>
-      </section>
-    );
-  }
+  if (items.length === 0) return null;
 
   return (
-    <section aria-labelledby="needs-attention-title" className="overflow-hidden rounded-[10px] border border-border bg-card">
-      <h2 id="needs-attention-title" className="m-0 border-b border-border px-4 py-3 text-[13px] font-semibold text-foreground sm:px-5">
-        Needs attention
-        <span className="ml-2 rounded-full bg-bg-subtle px-2 py-0.5 text-[12px] font-medium text-muted">{items.length}</span>
-      </h2>
+    <Section title="Needs attention" count={items.length}>
       <ul className="m-0 list-none p-0">
         {items.map((item) => (
-          <li key={item.id} className="border-b border-border last:border-b-0">
+          <li key={item.id}>
             <Link
               href={item.href}
-              className="flex min-h-[56px] items-center gap-3 px-4 py-3 no-underline hover:bg-bg-subtle sm:px-5"
+              className="flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle"
             >
               <span
                 aria-hidden
-                className="h-2 w-2 flex-shrink-0 rounded-full"
+                className="h-2 w-2 shrink-0 rounded-full"
                 style={{ background: item.tone === "urgent" ? "var(--color-error)" : "var(--color-warning)" }}
               />
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-medium leading-[22px] text-foreground">{item.title}</span>
-                {item.detail && <span className="block text-[13px] leading-[18px] text-muted">{item.detail}</span>}
+                <span className="block font-medium text-foreground">{item.title}</span>
+                {item.detail && <span className="block text-xs text-muted">{item.detail}</span>}
               </span>
-              <span className="hidden flex-shrink-0 items-center gap-1 text-[13px] font-medium text-foreground sm:inline-flex">
-                {item.action}
-                <ArrowRight size={14} aria-hidden />
-              </span>
-              <ArrowRight size={16} aria-hidden className="flex-shrink-0 text-muted sm:hidden" />
+              <span className="hidden shrink-0 text-xs font-medium text-muted sm:inline">{item.action}</span>
+              <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
             </Link>
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }

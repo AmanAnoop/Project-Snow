@@ -35,7 +35,6 @@ export function DashboardPageShell({
       breadcrumb={breadcrumb}
       description={description}
       action={action}
-      showDashboardAccent
       product={product}
       variant="dashboard"
     >
