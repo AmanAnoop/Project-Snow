@@ -1,6 +1,7 @@
 export type TouseTheme = "light" | "dark";
 
-const STORAGE_KEY = "touse-theme";
+// Key changed when dark became the default, so a light setting saved under the old look does not stick.
+const STORAGE_KEY = "touse-theme-v2";
 
 /** The product's look is dark. Light is a choice a person makes in Settings. */
 export const DEFAULT_THEME: TouseTheme = "dark";
@@ -49,4 +50,4 @@ export function toggleTheme(): TouseTheme {
 }
 
 /** Inline script for root layout — runs before paint */
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('touse-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('touse-theme-v2');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
