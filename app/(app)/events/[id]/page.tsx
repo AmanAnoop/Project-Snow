@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -54,8 +55,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
   const start = new Date(String(event.starts_at));
   const end = event.ends_at ? new Date(String(event.ends_at)) : null;
-  const dayLine = start.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  const timeOf = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const timeZone = await viewerTimeZone();
+  const dayLine = start.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone });
+  const timeOf = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
   const timeLine = end ? `${timeOf(start)} to ${timeOf(end)}` : timeOf(start);
   const goingPeople = rsvps
     .filter((r: Record<string, unknown>) => r.status === "going" && r.guest_name)

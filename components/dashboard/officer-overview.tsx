@@ -28,21 +28,21 @@ export interface OverviewAnnouncement {
 const rowLink = "flex min-h-11 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle";
 const quietLink = "text-xs font-medium text-muted no-underline hover:text-foreground";
 
-function dateParts(iso: string) {
+function dateParts(iso: string, timeZone?: string) {
   const d = new Date(iso);
   return {
-    day: d.toLocaleDateString("en-US", { weekday: "short" }),
-    num: d.getDate(),
-    time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
-    long: d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+    day: d.toLocaleDateString("en-US", { weekday: "short", timeZone }),
+    num: d.toLocaleDateString("en-US", { day: "numeric", timeZone }),
+    time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone }),
+    long: d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone }),
   };
 }
 
-export function EventRows({ events }: { events: OverviewEvent[] }) {
+export function EventRows({ events, timeZone }: { events: OverviewEvent[]; timeZone?: string }) {
   return (
     <ul className="m-0 list-none p-0">
       {events.map((e) => {
-        const d = dateParts(e.starts_at);
+        const d = dateParts(e.starts_at, timeZone);
         return (
           <li key={e.id}>
             <Link href={`/events/${e.id}`} className={rowLink}>
@@ -88,12 +88,14 @@ interface OfficerOverviewProps {
   events: OverviewEvent[];
   announcements: OverviewAnnouncement[];
   health: number | null;
+  /** The reader's time zone; times fall back to the server's when unknown. */
+  timeZone?: string;
 }
 
 /** The officer's first screen: three figures, who owes, what's coming. */
-export function OfficerOverview({ collected, expected, outstanding, owers, overdueCount, events, announcements, health }: OfficerOverviewProps) {
+export function OfficerOverview({ collected, expected, outstanding, owers, overdueCount, events, announcements, health, timeZone }: OfficerOverviewProps) {
   const next = events[0];
-  const nextDate = next ? dateParts(next.starts_at) : null;
+  const nextDate = next ? dateParts(next.starts_at, timeZone) : null;
   const shown = owers.slice(0, 8);
 
   return (
@@ -203,7 +205,7 @@ export function OfficerOverview({ collected, expected, outstanding, owers, overd
                 }
               />
             ) : (
-              <EventRows events={events.slice(0, 4)} />
+              <EventRows events={events.slice(0, 4)} timeZone={timeZone} />
             )}
           </Section>
 
