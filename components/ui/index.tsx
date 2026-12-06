@@ -10,3 +10,4 @@ export { Alert, EmptyState, ErrorState, PageSkeleton, ProgressBar, Skeleton, Spi
 export { PageHeader, StatCard, Tabs } from "./layout";
 export { Table } from "./table";
 export { ActionMenu, Modal } from "./modal";
+export { LocalTime } from "./local-time";
