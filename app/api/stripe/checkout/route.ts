@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createPaymentLink } from "@/lib/stripe";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createPaymentLink, expireOpenCheckoutSession } from "@/lib/stripe";
+import { computeCheckoutAmount, lateFeeDue, type PaymentCheckoutRow } from "@/lib/payment-checkout";
+import { requirePlatformFeature } from "@/lib/platform-api-guard";
+import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 
 export async function POST(request: Request) {
+  const blocked = await requirePlatformFeature("stripe_payments");
+  if (blocked) return blocked;
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -17,21 +23,31 @@ export async function POST(request: Request) {
 
   if (error || !payment) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
 
-  const remaining = Math.max(0, Number(payment.amount) - Number(payment.paid_amount));
-  const duePast = payment.due_date && new Date(payment.due_date) < new Date();
-  const applyLateFee =
-    payment.status === "overdue" || duePast || payment.status === "partial";
-  const lateFee = applyLateFee ? Number(payment.late_fee ?? 0) : 0;
+  const amountDue = computeCheckoutAmount(payment as PaymentCheckoutRow);
+  if (amountDue <= 0) {
+    return NextResponse.json({ error: "This charge is already paid" }, { status: 400 });
+  }
+  const connect = await requireChapterStripeForCheckout(supabase, payment.org_id);
+  if (!connect.ok) {
+    return NextResponse.json({ error: connect.error, code: "stripe_connect_required" }, { status: 403 });
+  }
+
+  // One open Checkout session per charge: a second tab or a second click
+  // must not be able to pay the same charge twice.
+  await expireOpenCheckoutSession(payment.stripe_checkout_session_id);
+
   const session = await createPaymentLink({
-    amount: remaining + lateFee,
+    amount: amountDue,
     description: (payment.payment_items as Record<string, unknown>)?.title as string ?? "Dues payment",
     orgName: (payment.organizations as Record<string, unknown>)?.name as string ?? "Chapter",
     memberEmail: email,
-    metadata: { paymentId, orgId: payment.org_id },
+    metadata: { paymentId, orgId: payment.org_id, lateFee: String(lateFeeDue(payment as PaymentCheckoutRow)) },
+    connectedAccountId: connect.accountId,
   });
 
   // Save session ID to payment record
-  await supabase
+  const service = await createServiceClient();
+  await service
     .from("payments")
     .update({ stripe_checkout_session_id: session.id })
     .eq("id", paymentId);

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import { limitPublicRequest } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = limitPublicRequest(request, "join-interest", { limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
   const body = await request.json();
   const {
     inviteCode,
@@ -24,14 +27,27 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createServiceClient();
-  const { data: org, error: orgErr } = await supabase
+  // The public page is addressed by join_slug, not the member invite code.
+  let { data: org, error: orgErr } = await supabase
     .from("organizations")
     .select("id, name")
-    .eq("invite_code", String(inviteCode).toUpperCase())
-    .single();
+    .eq("join_slug", String(inviteCode).trim().toLowerCase())
+    .maybeSingle();
+
+  // 42703 = join_slug column missing: migration 063 not applied yet, so the
+  // page is still addressed by invite code.
+  if (orgErr?.code === "42703") {
+    const legacy = await supabase
+      .from("organizations")
+      .select("id, name")
+      .eq("invite_code", String(inviteCode).trim().toUpperCase())
+      .maybeSingle();
+    org = legacy.data;
+    orgErr = legacy.error;
+  }
 
   if (orgErr || !org) {
-    return NextResponse.json({ error: "Invalid invite code" }, { status: 404 });
+    return NextResponse.json({ error: "This link is no longer valid" }, { status: 404 });
   }
 
   const interestList = Array.isArray(interests)
@@ -39,6 +55,18 @@ export async function POST(request: Request) {
     : typeof interests === "string"
       ? interests.split(/[,;]/).map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 15)
       : [];
+
+  let activeMemberConnection: string | null = null;
+  if (referredByMember) {
+    const refId = String(referredByMember);
+    const { data: refMember } = await supabase
+      .from("member_profiles")
+      .select("full_name")
+      .eq("org_id", org.id)
+      .eq("id", refId)
+      .maybeSingle();
+    activeMemberConnection = refMember?.full_name ?? refId;
+  }
 
   const { data, error } = await supabase.from("pnm_leads").insert({
     org_id: org.id,
@@ -49,7 +77,8 @@ export async function POST(request: Request) {
     class_year: classYear || null,
     major: major || null,
     hometown: hometown || null,
-    referral_source: referralSource || referredByMember || null,
+    referral_source: referralSource || null,
+    active_member_connection: activeMemberConnection,
     interests: interestList,
     communication_consent: Boolean(smsConsent),
     consent_timestamp: smsConsent ? new Date().toISOString() : null,
