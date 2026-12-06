@@ -24,6 +24,7 @@ import { GettingStarted } from "@/components/dashboard/getting-started";
 import { OfficerDashboardShell } from "@/components/dashboard/officer-dashboard-shell";
 import { MemberHome } from "@/components/dashboard/member-home";
 import { ViewAsToggle } from "@/components/dashboard/view-as-toggle";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { loadNextEvent, memberBalance, VIEW_AS_MEMBER_COOKIE } from "@/lib/member-home";
 import { NeedsAttention, type AttentionItem } from "@/components/dashboard/needs-attention";
 import type { DashboardWidgetId } from "@/lib/dashboard-layout";
@@ -134,6 +135,7 @@ export default async function DashboardPage() {
 
   const nextEvent = isOfficer ? null : await loadNextEvent(supabase, events[0]?.id, myProfile?.id);
   const balance = memberBalance(payments, myProfile?.id);
+  const timeZone = await viewerTimeZone();
 
   return (
     <DashboardPageShell
@@ -180,6 +182,7 @@ export default async function DashboardPage() {
           events={events}
           announcements={announcements}
           health={composite}
+          timeZone={timeZone}
         />
       )}
 

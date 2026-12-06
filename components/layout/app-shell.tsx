@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { ServiceWorkerRegister } from "@/components/layout/service-worker-register";
+import { TimeZoneSync } from "@/components/layout/time-zone-sync";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { ProductRouteGuard } from "@/components/layout/product-route-guard";
 import { PlatformRouteGuard } from "@/components/layout/platform-route-guard";
@@ -48,6 +49,7 @@ export function AppShell({
     <div className="ds-app">
       <OrgThemeProvider org={org} />
       <ServiceWorkerRegister />
+      <TimeZoneSync />
 
       <div className="hidden lg:flex flex-shrink-0 fixed left-0 top-0 bottom-0 z-30">
         <Sidebar

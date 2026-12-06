@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
+import { LocalTime } from "@/components/ui";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui";
 import {
   Calendar, ExternalLink, MapPin, Music, Share2, Users,
 } from "lucide-react";
-import { formatDateTime } from "@/lib/utils";
 
 // Public event page — no auth required
 export default async function PublicEventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -97,8 +97,8 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
               <Calendar size={16} className="text-muted-foreground" />
             </div>
             <div>
-              <p className="text-sm font-medium text-foreground">{formatDateTime(String(evt.starts_at))}</p>
-              {Boolean(evt.ends_at) && <p className="text-xs text-muted-foreground">Until {formatDateTime(String(evt.ends_at))}</p>}
+              <p className="text-sm font-medium text-foreground"><LocalTime iso={String(evt.starts_at)} /></p>
+              {Boolean(evt.ends_at) && <p className="text-xs text-muted-foreground">Until <LocalTime iso={String(evt.ends_at)} /></p>}
             </div>
           </div>
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
   Calendar,
   CircleDollarSign,
   Home,
@@ -52,6 +53,7 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
             { href: "/events", label: "Events", icon: Calendar },
             { href: "/payments", label: "Dues", icon: CircleDollarSign },
             { href: "/chats", label: "Messages", icon: MessageCircle },
+            { href: "/notifications", label: "Alerts", icon: Bell },
           ];
 
   return (
@@ -66,9 +68,14 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
             className="ds-bottom-nav-item"
             data-active={active ? "true" : "false"}
             aria-current={active ? "page" : undefined}
+            aria-label={item.href === "/notifications" && unreadCount > 0 ? `Alerts, ${unreadCount} unread` : undefined}
+            style={{ position: "relative" }}
           >
             <Icon size={20} strokeWidth={active ? 2 : 1.75} aria-hidden />
             {item.label}
+            {item.href === "/notifications" && unreadCount > 0 && (
+              <span className="ds-bottom-nav-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>
+            )}
           </Link>
         );
       })}
@@ -78,32 +85,10 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
         className="ds-bottom-nav-item"
         data-active="false"
         style={{ position: "relative", background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }}
-        aria-label={unreadCount > 0 ? `More, ${unreadCount} notifications` : "More"}
+        aria-label="More"
       >
         <Menu size={20} strokeWidth={1.75} aria-hidden />
         More
-        {unreadCount > 0 && (
-          <span
-            style={{
-              position: "absolute",
-              top: 6,
-              right: "20%",
-              minWidth: 16,
-              height: 16,
-              borderRadius: 999,
-              background: "var(--color-org-primary)",
-              color: "var(--color-text-on-brand)",
-              fontSize: 10,
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "0 4px",
-            }}
-          >
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
       </button>
     </nav>
   );

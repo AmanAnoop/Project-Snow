@@ -8,7 +8,6 @@ import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
-import { NotificationBell } from "@/components/notifications/notification-bell";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
 import type { Organization, Profile } from "@/types";
 import { getProductId, productHomePath } from "@/lib/org-product";
@@ -75,7 +74,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
   // Primary navigation is deliberately short; the rest lives under "More".
   const { primaryItems, moreSections } = useMemo(() => {
     const home = product === "sports" ? "/sports" : product === "club" ? "/club" : "/dashboard";
-    const order = [home, "/roster", "/events", "/payments", "/chats", "/tasks", "/pnm"];
+    const order = [home, "/roster", "/events", "/payments", "/chats", "/notifications", "/tasks", "/pnm"];
     const labels: Record<string, string> = {
       [home]: "Home",
       "/roster": "Members",
@@ -411,7 +410,6 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
         )}
         <div className="ds-sidebar-tools">
           <ThemeToggle variant="sidebar" />
-          <NotificationBell className="ds-btn ds-btn-ghost ds-btn-icon" iconSize={16} />
           <button
             type="button"
             onClick={() => setEditorOpen(true)}
