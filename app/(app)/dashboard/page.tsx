@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -21,7 +22,9 @@ import { EngagementTrendChart } from "@/components/dashboard/engagement-trend-ch
 import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { OfficerDashboardShell } from "@/components/dashboard/officer-dashboard-shell";
-import { MemberSnapshot } from "@/components/dashboard/member-snapshot";
+import { MemberHome } from "@/components/dashboard/member-home";
+import { ViewAsToggle } from "@/components/dashboard/view-as-toggle";
+import { loadNextEvent, memberBalance, VIEW_AS_MEMBER_COOKIE } from "@/lib/member-home";
 import { NeedsAttention, type AttentionItem } from "@/components/dashboard/needs-attention";
 import type { DashboardWidgetId } from "@/lib/dashboard-layout";
 import {
@@ -55,7 +58,10 @@ export default async function DashboardPage() {
   if (product === "club") redirect("/club");
 
   const myRole = String(activeMembership.role ?? "general_member");
-  const isOfficer = isDashboardOfficer(myRole);
+  const reallyOfficer = isDashboardOfficer(myRole);
+  // Officers can preview the member home. This only changes what Home shows.
+  const viewingAsMember = reallyOfficer && (await cookies()).get(VIEW_AS_MEMBER_COOKIE)?.value === "1";
+  const isOfficer = reallyOfficer && !viewingAsMember;
 
   const data = await loadDashboardData(supabase, {
     orgId,
@@ -126,6 +132,9 @@ export default async function DashboardPage() {
   });
   const totalExpected = payments.reduce((sum, p) => sum + Number(p.amount), 0);
 
+  const nextEvent = isOfficer ? null : await loadNextEvent(supabase, events[0]?.id, myProfile?.id);
+  const balance = memberBalance(payments, myProfile?.id);
+
   return (
     <DashboardPageShell
       product="greek"
@@ -134,18 +143,31 @@ export default async function DashboardPage() {
       isOfficer={isOfficer}
       action={
         isOfficer ? (
-          <Button asChild variant="primary">
-            {owers.length > 0 ? (
-              <Link href="/payments">Collect from {owers.length} {owers.length === 1 ? "member" : "members"}</Link>
-            ) : (
-              <Link href="/events/new">New event</Link>
-            )}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ViewAsToggle viewingAsMember={false} />
+            <Button asChild variant="primary">
+              {owers.length > 0 ? (
+                <Link href="/payments">Collect from {owers.length} {owers.length === 1 ? "member" : "members"}</Link>
+              ) : (
+                <Link href="/events/new">New event</Link>
+              )}
+            </Button>
+          </div>
+        ) : viewingAsMember ? (
+          <ViewAsToggle viewingAsMember />
         ) : undefined
       }
     >
       {!isOfficer && (
-        <MemberSnapshot profile={myProfile} events={events} myTasks={myTasks} announcements={announcements} />
+        <MemberHome
+          profile={myProfile}
+          balance={balance}
+          nextEvent={nextEvent}
+          laterEvents={nextEvent ? events.slice(1, 4) : events.slice(0, 3)}
+          myTasks={myTasks}
+          announcements={announcements}
+          photos={photos.filter((p) => p.status === "approved").map((p) => ({ id: String(p.id), url: String(p.url), caption: p.caption ? String(p.caption) : null }))}
+        />
       )}
 
       {isOfficer && (
