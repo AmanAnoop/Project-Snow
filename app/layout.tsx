@@ -12,8 +12,14 @@ export const metadata: Metadata = {
   title: { default: "TouseOS", template: "%s | TouseOS" },
   description:
     "The campus organization operating system for fraternities, sororities, and club sports.",
-  manifest: "/manifest.json",
-  icons: { icon: "/favicon.ico" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
+  appleWebApp: { capable: true, title: "TouseOS", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
@@ -21,6 +27,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
