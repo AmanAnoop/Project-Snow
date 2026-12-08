@@ -85,9 +85,24 @@ Migration `077_rls_performance.sql` (generated from the catalog in DO blocks):
 - Leaked password protection: **recommendation only — needs your go-ahead** (Auth → Providers →
   Email → "Prevent use of leaked passwords"). It's an auth setting, so it isn't changed here.
 
-**Status:** 076 and 077 are written but not yet dry-run against the live database (the Supabase
-tool needs approval in this session). Dry-run each with `BEGIN; … ROLLBACK;` and re-run the
-advisors before applying.
+**Status (applied to production):** 074–077 were dry-run together against the live database
+(rolled back), then applied in order. Dry-run checks: Phi Kappa Tau $2,750 of $4,950 collected
+(56%, $8,550 unused credit), Kappa Alpha Order 83%; 4 hardship tasks cancelled and scrubbed;
+an incomplete alcohol checklist is refused with the list of missing items, a complete one approves.
+The dry-run caught one bug (075 built the blocker list with `text[] || 'literal'`, which Postgres
+parses as an array literal) — fixed with `array_append` before applying.
+
+Advisors after applying:
+- Security: `function_search_path_mutable` 14 → 0. Remaining `*_security_definer_function_executable`
+  findings are the justified exceptions above (RLS helpers and the two public-page RPCs, plus
+  signed-in RPCs). `auth_leaked_password_protection` stays until it is turned on in the dashboard
+  (approved by the owner; needs a paid plan).
+- Performance: `auth_rls_initplan` 72 → 0; `unindexed_foreign_keys` 153 → 0;
+  `multiple_permissive_policies` 313 → 297 — every remaining one involves a `FOR ALL` policy
+  overlapping a command-specific one (largest: `sports_waivers`, `nme_progress`, `documents`,
+  `member_profiles`, `photo_albums`, `study_hours`). Splitting those `FOR ALL` policies per command
+  is a follow-up. `unused_index` rose to 210 because the new FK indexes have not been used yet;
+  expected, review after real traffic.
 
 ## Phase 2 — shared foundations
 
