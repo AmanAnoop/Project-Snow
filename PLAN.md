@@ -43,32 +43,51 @@ deploying this branch (see "Rollout" at the end).
 ## Phase 1 — Supabase advisors
 
 Migration `076_security_hardening.sql`:
-- `revoke execute … from public, anon, authenticated` on every trigger function (`trg_*`,
-  `protect_*`, `check_member_profile_user`, `handle_new_user`, `greekmatch_create_match_on_like`,
-  `payments_set_parent_pay_token`, `set_updated_at`) and on `notify_member_user`,
-  `notify_org_officers`, `claim_scheduled_message` (server/cron only, uses service role).
-  Triggers still fire: trigger functions run with the table owner's rights, not the caller's.
-- Revoke `anon` on RLS helpers (`is_org_*`, `org_role*`, `event_org_id`, chat/storage helpers,
-  `greekmatch_*`). They stay executable for `authenticated` because RLS policies call them —
-  **justified exception** (they only answer questions about the caller).
-- `get_public_event` / `get_public_org_by_join_slug` stay public; reviewed: they return only
-  public-facing columns (see migration comments) — private events return nothing.
-- `search_path = ''` on the 14 flagged functions (bodies rewritten with `public.` prefixes).
+- `search_path = ''` on the 14 flagged functions (`set_updated_at`, `payments_set_parent_pay_token`,
+  `protect_greekmatch_match`, `claim_scheduled_message`, and the ten `trg_notify_*` functions),
+  bodies rewritten with `public.` prefixes. Same behaviour; the photo notification now also skips
+  removed members and pending invites.
+- `revoke execute … from public, anon, authenticated` on every trigger function in `public`
+  (catalog loop). Triggers still fire: Postgres checks EXECUTE on a trigger function only when
+  the trigger is created.
+- Server-only helpers (`notify_member_user`, `notify_org_officers`, `reserve_ai_quota`,
+  `reserve_sms_quota`, `end_impersonation_sessions`): service role only. All callers in the app
+  use the service client; the notify helpers are only called from triggers.
+- `claim_scheduled_message`: anon revoked, authenticated kept (the comms route claims with the
+  user client; the function is SECURITY INVOKER, so RLS still applies).
+- Other SECURITY DEFINER functions lose anon EXECUTE, with two **justified exceptions**:
+  - `get_public_event` / `get_public_org_by_join_slug` power the public event and join pages.
+    Reviewed: they return public-facing columns only; private, draft and cancelled events return
+    nothing.
+  - Any function an RLS policy calls (`is_org_*`, `org_role_in`, `event_org_id`, chat/storage
+    helpers…). Policies without a `TO` role also apply to anon, and Postgres checks EXECUTE when
+    it evaluates a policy, so revoking would turn "no rows" into a permission error on the public
+    donate, form and join pages. These helpers only answer questions about the caller
+    (`auth.uid()`), so anon always gets `false`.
+  - The loop records who could call each function before and re-grants exactly that (minus
+    anon), so no access is widened.
 
-Migration `077_rls_performance.sql`:
-- Rewrites flagged policies with `(select auth.uid())` generated from `pg_policies` in a DO block
-  (text replace of `auth.uid()` → `(select auth.uid())`, same for `auth.jwt()`), so every flagged
-  policy is fixed without hand-copying 72 definitions.
-- Indexes for every unindexed foreign key (generated in a DO block from `pg_constraint`).
-- Overlapping permissive policies: merged where the pairs are the same command and the same role
-  set (DO block that ORs them into one policy). Policies with different commands are left alone.
-- Unused indexes: **not dropped** — production has little traffic so "unused" is not evidence.
-  Listed for review after a semester of real use.
-- Service-role-only tables (`ai_usage_daily`, `plaid_connections`, `platform_impersonation_sessions`,
-  `platform_settings`, `sms_opt_outs`, `sms_usage_daily`, `stripe_webhook_events`): confirmed only
-  touched through the service-role client; documented with `comment on table` and an explicit
-  restrictive "deny all" policy so the linter is satisfied and intent is visible.
-- Leaked password protection: **recommendation only** — needs your go-ahead (Auth setting).
+Migration `077_rls_performance.sql` (generated from the catalog in DO blocks):
+- `auth.uid()` / `auth.jwt()` / `auth.role()` → `(select auth.…())` in every policy (72 flagged).
+- Overlapping permissive policies: merged when they share table, command and roles and none is
+  `FOR ALL` (Postgres ORs permissive policies anyway, so access is identical). For UPDATE the
+  merged WITH CHECK uses each policy's own check, falling back to its USING, which is what
+  Postgres does. **Left as is:** groups that mix a `FOR ALL` policy with a command-specific one —
+  splitting `FOR ALL` per command is a larger rewrite; listed for Phase 2 review.
+- An index for every foreign key that has none (153 flagged), named `idx_fk_<table>_<cols>`.
+- Unused indexes (57): **not dropped** — production has little traffic, so "unused" is not
+  evidence. Review after a semester of real use.
+- Service-role-only tables (`ai_usage_daily`, `plaid_connections`,
+  `platform_impersonation_sessions`, `platform_settings`, `sms_opt_outs`, `sms_usage_daily`,
+  `stripe_webhook_events`): confirmed only touched through the service-role client; each gets a
+  restrictive "no API access" policy and a table comment, so intent is visible and the linter is
+  satisfied.
+- Leaked password protection: **recommendation only — needs your go-ahead** (Auth → Providers →
+  Email → "Prevent use of leaked passwords"). It's an auth setting, so it isn't changed here.
+
+**Status:** 076 and 077 are written but not yet dry-run against the live database (the Supabase
+tool needs approval in this session). Dry-run each with `BEGIN; … ROLLBACK;` and re-run the
+advisors before applying.
 
 ## Phase 2 — shared foundations
 
@@ -112,6 +131,11 @@ forms, standards, housing, study hours) in that priority order.
 `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; unit tests for ledger math,
 percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a headless browser
 (no-auth pages directly; signed-in pages need a test account — see notes).
+
+## Open questions
+- Stripe donation checkout for a campaign that has ended: the public page now hides the form and
+  says the campaign has ended, but `/api/philanthropy/checkout` still accepts it. Blocking it on
+  the server touches payments, so it waits for approval.
 
 ## Drop later — needs approval
 - `risk_checklists` boolean columns (after the template model has run for a while).
