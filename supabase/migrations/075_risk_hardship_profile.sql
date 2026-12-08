@@ -25,22 +25,22 @@ BEGIN
     v_alcohol := coalesce(v_alcohol, false);
   END IF;
 
-  IF NOT coalesce(p.guest_ratio_checked, false) THEN v_out := v_out || 'Guest ratio within limits'; END IF;
-  IF NOT coalesce(p.security_plan, false) THEN v_out := v_out || 'Security/door plan confirmed'; END IF;
-  IF NOT coalesce(p.emergency_plan, false) THEN v_out := v_out || 'Emergency action plan ready'; END IF;
-  IF NOT coalesce(p.food_water_plan, false) THEN v_out := v_out || 'Food and water available'; END IF;
+  IF NOT coalesce(p.guest_ratio_checked, false) THEN v_out := array_append(v_out, 'Guest ratio within limits'); END IF;
+  IF NOT coalesce(p.security_plan, false) THEN v_out := array_append(v_out, 'Security/door plan confirmed'); END IF;
+  IF NOT coalesce(p.emergency_plan, false) THEN v_out := array_append(v_out, 'Emergency action plan ready'); END IF;
+  IF NOT coalesce(p.food_water_plan, false) THEN v_out := array_append(v_out, 'Food and water available'); END IF;
 
   IF v_alcohol THEN
-    IF NOT coalesce(p.alcohol_policy, false) THEN v_out := v_out || 'Alcohol policy checklist completed'; END IF;
-    IF NOT coalesce(p.transportation_plan, false) THEN v_out := v_out || 'Transportation plan in place'; END IF;
-    IF NOT coalesce(p.sober_monitors_assigned, false) THEN v_out := v_out || 'Sober monitors assigned'; END IF;
+    IF NOT coalesce(p.alcohol_policy, false) THEN v_out := array_append(v_out, 'Alcohol policy checklist completed'); END IF;
+    IF NOT coalesce(p.transportation_plan, false) THEN v_out := array_append(v_out, 'Transportation plan in place'); END IF;
+    IF NOT coalesce(p.sober_monitors_assigned, false) THEN v_out := array_append(v_out, 'Sober monitors assigned'); END IF;
     IF jsonb_typeof(p.metadata -> 'monitorIds') = 'array' THEN
       v_monitors := v_monitors + jsonb_array_length(p.metadata -> 'monitorIds');
     END IF;
     IF jsonb_typeof(p.metadata -> 'sober_monitor_ids') = 'array' THEN
       v_monitors := v_monitors + jsonb_array_length(p.metadata -> 'sober_monitor_ids');
     END IF;
-    IF v_monitors < 1 THEN v_out := v_out || 'At least one named sober monitor'; END IF;
+    IF v_monitors < 1 THEN v_out := array_append(v_out, 'At least one named sober monitor'); END IF;
   END IF;
 
   RETURN v_out;
