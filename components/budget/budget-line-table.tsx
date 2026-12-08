@@ -87,7 +87,7 @@ export function BudgetLineTable({
                   </td>
                   <td className="py-3 px-4">
                     {!readOnly && (
-                      <button onClick={() => onDelete(line.id)} className="text-muted-foreground hover:text-red-500">
+                      <button aria-label="Delete budget line" onClick={() => onDelete(line.id)} className="text-muted-foreground hover:text-red-500">
                         <Trash2 size={14} />
                       </button>
                     )}

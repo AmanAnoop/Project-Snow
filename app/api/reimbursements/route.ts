@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { can, type RoleName } from "@/lib/permissions";
@@ -164,6 +165,19 @@ export async function PATCH(request: Request) {
     resource_type: "reimbursements",
     resource_id: id,
     metadata: { approvalType, status: newStatus },
+  });
+
+  await logActivity(supabase, {
+    orgId,
+    actorId: user.id,
+    entityType: "reimbursement",
+    entityId: id,
+    action: approvalType ? `${approvalType}_approved` : newStatus.replace(/[^a-z_]/g, "_"),
+    summary: approvalType
+      ? `gave ${approvalType} approval`
+      : newStatus === "paid" ? "marked it paid"
+      : newStatus === "rejected" ? "rejected it"
+      : `set it to ${newStatus.replace(/_/g, " ")}`,
   });
 
   if (newStatus === "paid" || newStatus === "approved") {

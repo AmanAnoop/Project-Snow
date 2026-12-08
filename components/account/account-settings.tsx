@@ -238,7 +238,7 @@ export function AccountSettings({ section }: { section: AccountSection }) {
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <div className={`w-2 h-2 rounded-full ${m.status === "active" ? "bg-green-500" : "bg-yellow-500"}`} />
-                    <button
+                    <button aria-label="Leave organization"
                       onClick={() => leaveOrg(m.id)}
                       className="p-1 text-muted-foreground hover:text-red-500"
                     >

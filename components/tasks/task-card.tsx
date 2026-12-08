@@ -56,9 +56,9 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
             {task.title}
           </p>
         </div>
-        <button
+        <button aria-label="Edit task"
           onClick={(e) => { e.stopPropagation(); onEdit(task); }}
-          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground flex-shrink-0"
+          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground flex-shrink-0"
         >
           <MoreHorizontal size={14} />
         </button>

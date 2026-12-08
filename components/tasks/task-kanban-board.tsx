@@ -67,7 +67,7 @@ function KanbanColumn({
           <span className="text-xs bg-surface-2 rounded-full px-2 py-0.5 text-muted-foreground">{tasks.length}</span>
         </div>
         {onAdd && (
-          <button onClick={onAdd} className="text-muted-foreground hover:text-foreground">
+          <button aria-label="Add task" onClick={onAdd} className="text-muted-foreground hover:text-foreground">
             <Plus size={16} />
           </button>
         )}

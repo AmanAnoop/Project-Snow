@@ -106,6 +106,14 @@ Advisors after applying:
 
 ## Phase 2 — shared foundations
 
+**Done:** `lib/todos.ts` + "My to-dos" on Home (member and officer); `lib/activity.ts`,
+`/api/activity`, `<ActivityTimeline>` on the event page, logging from risk approvals, task status
+and reimbursements; aria-labels on all 28 icon-only buttons. Migration 078 (`org_positions`,
+`org_position_holders`, `activity_events`, `org_position_user_ids()`) is written — **not yet
+dry-run or applied**. Until it is, activity logging is a silent no-op and timelines show empty.
+Still to do in Phase 2: shared empty/loading/error states and a toast wrapper for mutations;
+keyboard support on the calendar.
+
 Migration `078_foundations.sql`: `org_positions`, `org_position_holders`, `activity_events`
 (RLS by `org_id`, FKs indexed), `tasks.assigned_role` etc. come in Phase 3.
 - `lib/metrics/` — `loadFinanceSummary`, `loadMemberBalances`, `loadOrgMetrics`, health score.

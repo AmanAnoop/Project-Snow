@@ -201,7 +201,7 @@ export default function NotificationsPage() {
                 <p className="text-xs text-muted-foreground mt-1">{timeAgo(n.created_at)}</p>
               </div>
               {!n.read_at && (
-                <button
+                <button aria-label="Mark as read"
                   onClick={(e) => { e.stopPropagation(); markRead(n.id); }}
                   className="flex-shrink-0 p-1 rounded-md text-muted-foreground hover:text-greek-600"
                 >

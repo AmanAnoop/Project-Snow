@@ -188,7 +188,7 @@ export default function NewEventPage() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
-        <button onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
+        <button aria-label="Go back" onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
           <ChevronLeft size={20} />
         </button>
         <PageHeader title="Create event" description="Fill in the details for your event" />

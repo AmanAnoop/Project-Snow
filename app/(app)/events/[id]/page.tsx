@@ -1,5 +1,6 @@
 import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
+import { ActivityTimeline } from "@/components/activity/activity-timeline";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -205,6 +206,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
       {isUpcoming && <EventRotatingTicket eventId={id} />}
       {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
       <EventQrCard eventId={id} eventTitle={String(event.title)} />
+      {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
     </div>
   );
 }

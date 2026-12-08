@@ -64,7 +64,7 @@ export default function HardshipRequestPage() {
   return (
     <div className="max-w-md mx-auto space-y-5">
       <div className="flex items-center gap-2">
-        <button onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
+        <button aria-label="Go back" onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
           <ChevronLeft size={18} />
         </button>
         <PageHeader title="Hardship request" description="Request dues assistance, payment plan, or waiver" />

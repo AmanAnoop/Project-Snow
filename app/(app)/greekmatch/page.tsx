@@ -270,7 +270,7 @@ export default function GreekMatchPage() {
                       <Badge label={currentProfile.org_name} color="green" className="mt-1 bg-white/20 text-white border-transparent" />
                     )}
                   </div>
-                  <button
+                  <button aria-label="More about this profile"
                     onClick={(e) => { e.stopPropagation(); setDetailModal(true); }}
                     className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center"
                   >
@@ -316,21 +316,21 @@ export default function GreekMatchPage() {
       {/* Action buttons */}
       {currentProfile && (
         <div className="flex items-center justify-center gap-5 mt-6 w-full">
-          <button
+          <button aria-label="Pass"
             onClick={() => interact("pass")}
             className="w-14 h-14 rounded-full bg-bg-raised border-2 border-red-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
           >
             <X size={24} className="text-red-500" />
           </button>
 
-          <button
+          <button aria-label="Super like"
             onClick={() => interact("super_like")}
             className="w-12 h-12 rounded-full bg-bg-raised border-2 border-blue-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
           >
             <Star size={18} className="text-blue-500 fill-blue-500" />
           </button>
 
-          <button
+          <button aria-label="Like"
             onClick={() => interact("like")}
             className="w-14 h-14 rounded-full bg-bg-raised border-2 border-rose-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
           >

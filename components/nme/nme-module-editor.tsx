@@ -160,7 +160,7 @@ export function NmeModuleEditor({
                 </p>
               </div>
               <Button size="sm" variant="secondary" onClick={() => openEdit(mod)}>Edit</Button>
-              <button type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-1">
+              <button aria-label="Delete module" type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-1">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -210,7 +210,7 @@ export function NmeModuleEditor({
                     value={q.question}
                     onChange={(e) => updateQuestion(qi, { question: e.target.value })}
                   />
-                  <button
+                  <button aria-label="Delete question"
                     type="button"
                     className="self-end p-2 text-muted-foreground hover:text-red-500"
                     onClick={() => setForm({

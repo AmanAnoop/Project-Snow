@@ -98,3 +98,35 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 ### Reimbursements / Budget
 - "Budget remaining" and "Budget used" say "No budget set" instead of showing $0 when there is
   no budget.
+
+## Phase 1 — database security and speed (applied to production)
+
+- Migrations 074–077 dry-run against the live database, then applied. Functions have a fixed
+  search path; trigger and server-only functions can't be called from the API; access rules call
+  `auth.uid()` once per query instead of once per row; every foreign key has an index;
+  service-only tables have an explicit "no API access" rule. Details and the justified exceptions
+  are in PLAN.md.
+
+## Phase 2 — shared foundations
+
+### Home
+- **My to-dos:** one list drawn from every module — dues owed (overdue first), tasks assigned to
+  you (directly or with others), required forms, RSVPs for events in the next two weeks, required
+  NME modules for new members, and study hours when the chapter sets a weekly goal
+  (`settings.study_hours_weekly_goal`). Members see it in place of the old "To do"; officers see
+  it under "Needs attention". Built in `lib/todos.ts` (unit-tested).
+
+### Events
+- Officers see an **Event history** timeline on the event page (risk approvals and more).
+
+### Risk, Tasks, Reimbursements
+- Approvals, status changes and payments are recorded in the activity log (`lib/activity.ts`),
+  which feeds record timelines. Nothing private is written there.
+
+### Positions (database, migration 078)
+- Officer seats (`org_positions`) and who holds them (`org_position_holders`), backfilled from
+  current roles, so work can be assigned to "the Treasurer" and follow whoever holds it.
+
+### Accessibility
+- Every icon-only button now has a spoken name (back, delete, remove, like/pass, mark as read,
+  move up/down…). The task card's edit button also shows on keyboard focus.

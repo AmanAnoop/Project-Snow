@@ -497,7 +497,7 @@ export default function StandardsPage() {
               <p className="text-xs text-muted-foreground font-medium mb-2">Sanctions</p>
               <div className="flex flex-wrap gap-2 mb-2">
                 {(selected.sanctions ?? []).map((s) => (
-                  <button key={s} type="button" onClick={() => removeSanction(s)} className="inline-flex">
+                  <button aria-label="Remove sanction" key={s} type="button" onClick={() => removeSanction(s)} className="inline-flex">
                     <Badge label={`${s} ×`} color="red" />
                   </button>
                 ))}

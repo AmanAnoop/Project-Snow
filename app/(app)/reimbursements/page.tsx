@@ -326,7 +326,7 @@ export default function ReimbursementsPage() {
                 <div className="flex items-center justify-center gap-2">
                   <Receipt size={16} className="text-primary" />
                   <p className="text-sm font-medium text-foreground">{receiptFile.name}</p>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); setReceiptFile(null); }} className="text-muted-foreground hover:text-red-500">
+                  <button aria-label="Remove receipt" type="button" onClick={(e) => { e.stopPropagation(); setReceiptFile(null); }} className="text-muted-foreground hover:text-red-500">
                     <X size={14} />
                   </button>
                 </div>

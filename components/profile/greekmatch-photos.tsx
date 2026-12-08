@@ -56,7 +56,7 @@ export function GreekMatchPhotos({ photos, onChange }: { photos: string[]; onCha
             <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-border bg-surface-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={src} alt="" className="w-full h-full object-cover" />
-              <button type="button" className="absolute top-1 right-1 p-1 rounded bg-black/50 text-white" onClick={() => remove(i)}>
+              <button aria-label="Remove photo" type="button" className="absolute top-1 right-1 p-1 rounded bg-black/50 text-white" onClick={() => remove(i)}>
                 <Trash2 size={12} />
               </button>
             </div>

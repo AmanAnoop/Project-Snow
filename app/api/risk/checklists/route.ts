@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { riskApprovalBlockers } from "@/lib/risk-config";
@@ -122,7 +123,23 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: error.message, code: status === 422 ? "risk_incomplete" : undefined }, { status });
   }
 
+  await logActivity(supabase, {
+    orgId,
+    actorId: user.id,
+    entityType: "risk_checklist",
+    entityId: id,
+    action: approved ? "approved" : "unapproved",
+    summary: approved ? "approved the risk checklist" : "withdrew risk approval",
+  });
   if (data?.event_id) {
+    await logActivity(supabase, {
+      orgId,
+      actorId: user.id,
+      entityType: "event",
+      entityId: String(data.event_id),
+      action: approved ? "risk_approved" : "risk_unapproved",
+      summary: approved ? "approved the event's risk checklist" : "withdrew the event's risk approval",
+    });
     await supabase
       .from("events")
       .update({ risk_approved: Boolean(approved), risk_approved_by: approved ? user.id : null })

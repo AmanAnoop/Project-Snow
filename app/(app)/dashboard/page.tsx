@@ -22,6 +22,8 @@ import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { OfficerDashboardShell } from "@/components/dashboard/officer-dashboard-shell";
 import { MemberHome } from "@/components/dashboard/member-home";
+import { MyTodos } from "@/components/dashboard/my-todos";
+import { getMemberTodos } from "@/lib/todos";
 import { ViewAsToggle } from "@/components/dashboard/view-as-toggle";
 import { loadNextEvent, memberBalance, VIEW_AS_MEMBER_COOKIE } from "@/lib/member-home";
 import { NeedsAttention, type AttentionItem } from "@/components/dashboard/needs-attention";
@@ -69,7 +71,7 @@ export default async function DashboardPage() {
   });
 
   const {
-    members, events, announcements, tasks, myTasks, myProfile,
+    members, events, announcements, tasks, myProfile,
     photos, pnmLeads, sportsTrips, waivers, sportsTryouts,
     clubApplications, attendanceTrend, engagementTrend, deadlineItems,
     setupSteps, stats, health, finance,
@@ -136,6 +138,8 @@ export default async function DashboardPage() {
     ? { owed: mine.outstanding, overdue: mine.overdueAmount > 0, nextDue: mine.nextDueDate }
     : memberBalance([], myProfile?.id);
   const timeZone = activeMembership.orgTimeZone;
+  // One to-do list from every module, for members and officers alike.
+  const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, timeZone });
 
   return (
     <DashboardPageShell
@@ -166,7 +170,7 @@ export default async function DashboardPage() {
           balance={balance}
           nextEvent={nextEvent}
           laterEvents={nextEvent ? events.slice(1, 4) : events.slice(0, 3)}
-          myTasks={myTasks}
+          todos={todos}
           announcements={announcements}
           photos={photos.filter((p) => p.status === "approved").map((p) => ({ id: String(p.id), url: String(p.url), caption: p.caption ? String(p.caption) : null }))}
         />
@@ -187,6 +191,8 @@ export default async function DashboardPage() {
       )}
 
       {isOfficer && <NeedsAttention items={attention} />}
+
+      {isOfficer && <MyTodos todos={todos} limit={5} />}
 
       {showGettingStarted && <GettingStarted steps={setupSteps} />}
 

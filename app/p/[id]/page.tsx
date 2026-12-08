@@ -61,7 +61,7 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
             </div>
           )}
           <div className="flex gap-2">
-            <button className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/30">
+            <button aria-label="Share event" className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/30">
               <Share2 size={15} />
             </button>
           </div>

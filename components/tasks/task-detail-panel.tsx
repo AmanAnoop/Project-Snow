@@ -131,7 +131,7 @@ export function TaskDetailPanel({ task, orgId, userName, twilioLive, onClose, on
           {onDelete && (
             <Button size="sm" variant="secondary" onClick={onDelete}>Delete</Button>
           )}
-        <button onClick={onClose} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
+        <button aria-label="Close" onClick={onClose} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
           <X size={18} />
         </button>
         </div>
@@ -159,7 +159,7 @@ export function TaskDetailPanel({ task, orgId, userName, twilioLive, onClose, on
                   <a href={url} target="_blank" rel="noopener noreferrer" className="text-greek-600 truncate flex-1">
                     {url.split("/").pop()}
                   </a>
-                  <button onClick={() => removeAttachment(url)} className="text-muted-foreground hover:text-red-500 ml-2">
+                  <button aria-label="Remove attachment" onClick={() => removeAttachment(url)} className="text-muted-foreground hover:text-red-500 ml-2">
                     <X size={14} />
                   </button>
                 </li>

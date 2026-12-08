@@ -330,7 +330,7 @@ export default function TasksPage() {
                       </span>
                     )}
                     <div className={`w-2 h-2 rounded-full ${PRIORITY_DOT[task.priority]}`} />
-                    <button onClick={(e) => { e.stopPropagation(); openEdit(task); }} className="text-muted-foreground hover:text-foreground">
+                    <button aria-label="Edit task" onClick={(e) => { e.stopPropagation(); openEdit(task); }} className="text-muted-foreground hover:text-foreground">
                       <MoreHorizontal size={14} />
                     </button>
                   </div>
