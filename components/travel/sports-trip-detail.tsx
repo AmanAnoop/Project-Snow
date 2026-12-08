@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Calculator, CheckCircle2, CreditCard, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, ProgressBar, Select,
 } from "@/components/ui";
@@ -110,7 +111,7 @@ export function SportsTripDetail({ tripId }: SportsTripDetailProps) {
       toast.success("Trip budget saved");
       setCalcOpen(false);
       load(orgId);
-    } else toast.error("Failed to save costs");
+    } else void toastResponseError(res, "Failed to save costs");
   }
 
   async function saveItinerary() {
@@ -126,7 +127,7 @@ export function SportsTripDetail({ tripId }: SportsTripDetailProps) {
     if (res.ok) {
       toast.success("Itinerary saved");
       load(orgId);
-    } else toast.error("Failed to save itinerary");
+    } else void toastResponseError(res, "Failed to save itinerary");
   }
 
   async function pushCharges() {

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { KeyRound, Mail, Shield, X } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
 import { Alert, Button, Card, CardHeader, Input } from "@/components/ui";
@@ -130,7 +131,7 @@ export function AccountSettings({ section }: { section: AccountSection }) {
     });
     setSaving(false);
     if (!res.ok) {
-      toast.error("Failed to save preferences");
+      void toastResponseError(res, "Failed to save preferences");
       return;
     }
     toast.success("Notification preferences saved");
@@ -154,7 +155,7 @@ export function AccountSettings({ section }: { section: AccountSection }) {
       body: JSON.stringify({ leaveMembershipId: membershipId }),
     });
     if (!res.ok) {
-      toast.error("Failed to leave org");
+      void toastResponseError(res, "Failed to leave org");
       return;
     }
     setOrgMemberships((prev) => prev.filter((m) => m.id !== membershipId));

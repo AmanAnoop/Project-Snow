@@ -130,3 +130,13 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 ### Accessibility
 - Every icon-only button now has a spoken name (back, delete, remove, like/pass, mark as read,
   move up/down…). The task card's edit button also shows on keyboard focus.
+
+### Saving (everywhere)
+- When a save fails, the message now says why — the server's own reason (for example "Can't
+  approve yet. Still needed: …") instead of a generic "Failed to …". 33 places across payments,
+  settings, travel, comms, recruitment, coaches, equipment and more (`lib/client/mutate.ts`;
+  new code uses `mutate()`, which also toasts success and catches network errors).
+
+### Events calendar
+- Keyboard: one tab stop for the month; arrow keys move between days (crossing into the next or
+  previous month), Home/End jump to the start/end of the week, Page Up/Page Down change month.

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import { Button, Input, Modal, PageHeader } from "@/components/ui";
 import { LeagueStandings } from "@/components/sports/league-standings";
@@ -47,7 +48,7 @@ export default function StandingsPage() {
       setAddOpen(false);
       setForm({ opponent: "", scoreUs: "", scoreThem: "", playedAt: "" });
       load(orgId);
-    } else toast.error("Failed to record game");
+    } else void toastResponseError(res, "Failed to record game");
   }
 
   async function deleteGame(id: string) {

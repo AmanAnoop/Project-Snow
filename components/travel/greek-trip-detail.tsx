@@ -6,6 +6,7 @@ import {
   ArrowLeft, Calendar, CheckSquare, CreditCard, DollarSign, FileText, MapPin, Send, Upload, Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader,
   ProgressBar, Select, StatCard, Tabs,
@@ -46,7 +47,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
     setLoading(true);
     const res = await fetch(`/api/greek/travel/${tripId}?org_id=${encodeURIComponent(oid)}`);
     if (res.ok) setData(await res.json());
-    else toast.error("Failed to load trip");
+    else void toastResponseError(res, "Failed to load trip");
     setLoading(false);
   }, [tripId]);
 
@@ -104,7 +105,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       }),
     });
     if (res.ok) toast.success("Announcement posted with RSVP link");
-    else toast.error("Failed to post announcement");
+    else void toastResponseError(res, "Failed to post announcement");
   }
 
   async function toggleChecklist(itemId: string) {
@@ -115,7 +116,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       body: JSON.stringify({ orgId, action: "toggle", itemId }),
     });
     if (res.ok) load(orgId);
-    else toast.error("Failed to update checklist");
+    else void toastResponseError(res, "Failed to update checklist");
   }
 
   async function addChecklistItem() {
@@ -128,7 +129,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
     if (res.ok) {
       setChecklistLabel("");
       load(orgId);
-    } else toast.error("Failed to add item");
+    } else void toastResponseError(res, "Failed to add item");
   }
 
   async function markAllChecklist() {
@@ -139,7 +140,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       body: JSON.stringify({ orgId, action: "mark_all_complete" }),
     });
     if (res.ok) load(orgId);
-    else toast.error("Failed to mark all complete");
+    else void toastResponseError(res, "Failed to mark all complete");
   }
 
   async function inviteAll() {
@@ -153,7 +154,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
     if (res.ok) {
       toast.success(`Invited ${d.invited ?? 0} members`);
       load(orgId);
-    } else toast.error("Failed to invite members");
+    } else void toastResponseError(res, "Failed to invite members");
   }
 
   async function addMember() {
@@ -166,7 +167,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
     if (res.ok) {
       setAddMemberId("");
       load(orgId);
-    } else toast.error("Failed to add member");
+    } else void toastResponseError(res, "Failed to add member");
   }
 
   async function updateRsvp(memberId: string, status: string, dietaryNotes?: string) {
@@ -177,7 +178,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       body: JSON.stringify({ orgId, action: "rsvp", memberId, status, dietaryNotes }),
     });
     if (res.ok) load(orgId);
-    else toast.error("Failed to update RSVP");
+    else void toastResponseError(res, "Failed to update RSVP");
   }
 
   async function saveBudgetItem() {
@@ -197,7 +198,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       setBudgetOpen(false);
       setBudgetForm({ category: "transportation", description: "", estCost: "" });
       load(orgId);
-    } else toast.error("Failed to add budget item");
+    } else void toastResponseError(res, "Failed to add budget item");
   }
 
   async function addLeg() {
@@ -221,7 +222,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
       setLegOpen(false);
       setLegForm({ day: legForm.day, legType: "transportation", title: "", location: "", startTime: "", endTime: "", notes: "" });
       load(orgId);
-    } else toast.error("Failed to add leg");
+    } else void toastResponseError(res, "Failed to add leg");
   }
 
   async function uploadDocument(file: File) {

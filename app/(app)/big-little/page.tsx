@@ -4,6 +4,7 @@ import { formatDate } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
 import { Heart, Plus, RefreshCw, Star, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import {
   Avatar,
@@ -147,7 +148,7 @@ export default function BigLittlePage() {
       body: JSON.stringify({ id, orgId, status }),
     });
     if (!res.ok) {
-      toast.error("Failed to update match");
+      void toastResponseError(res, "Failed to update match");
       return;
     }
     setMatches((prev) => prev.map((m) => (m.id === id ? { ...m, status } : m)));

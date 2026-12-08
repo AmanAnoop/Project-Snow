@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { LogOut } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import {
@@ -134,7 +135,7 @@ export default function SettingsPage() {
       body: JSON.stringify({ orgId, regenerateInviteCode: true }),
     });
     if (!res.ok) {
-      toast.error("Failed to regenerate code");
+      void toastResponseError(res, "Failed to regenerate code");
       return;
     }
     const { org: updated } = await res.json();
@@ -152,7 +153,7 @@ export default function SettingsPage() {
     if (res.ok) {
       toast.success(`Invite sent to ${email}`);
     } else {
-      toast.error("Failed to send invite");
+      void toastResponseError(res, "Failed to send invite");
     }
   }
 
@@ -317,7 +318,7 @@ export default function SettingsPage() {
                           },
                         }),
                       });
-                      if (!res.ok) toast.error("Failed to archive");
+                      if (!res.ok) void toastResponseError(res, "Failed to archive");
                       else {
                         toast.success("Organization archived");
                         router.push("/onboarding");

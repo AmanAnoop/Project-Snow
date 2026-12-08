@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus, UserPlus } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import {
   Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Textarea,
@@ -56,7 +57,7 @@ export default function ClubMembershipPage() {
       setOpen(false);
       setForm({ fullName: "", email: "", classYear: "", interests: "", notes: "" });
       load(orgId);
-    } else toast.error("Failed to add");
+    } else void toastResponseError(res, "Failed to add");
   }
 
   async function updateStatus(id: string, status: string) {

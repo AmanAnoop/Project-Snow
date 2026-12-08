@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { Event } from "@/types";
@@ -17,6 +17,9 @@ export function EventsCalendarGrid({
   onSelectDate: (dateStr: string | null) => void;
 }) {
   const [monthOffset, setMonthOffset] = useState(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+  // Day to focus after a month change caused by arrow keys.
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null);
   const { orgTimeZone } = useOrg();
   // "Today" and each event's day are the chapter's calendar days, not UTC's
   // and not the browser's.
@@ -55,6 +58,54 @@ export function EventsCalendarGrid({
     };
   }, [events, monthOffset, today, orgTimeZone]);
 
+  const visible = new Set(weeks.flat().map((c) => c.dateStr));
+  const inMonthKeys = weeks.flat().filter((c) => c.inMonth).map((c) => c.dateStr);
+  // One tab stop for the whole grid: the selected day, else today, else the 1st.
+  const tabStop =
+    (selectedDate && inMonthKeys.includes(selectedDate) && selectedDate) ||
+    (inMonthKeys.includes(today) && today) ||
+    inMonthKeys[0];
+
+  function focusDay(key: string) {
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-date="${key}"]`)?.focus();
+  }
+
+  useEffect(() => {
+    if (!pendingFocus) return;
+    if (!weeks.some((w) => w.some((c) => c.dateStr === pendingFocus))) return;
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-date="${pendingFocus}"]`)?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus, weeks]);
+
+  function onGridKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const from = (e.target as HTMLElement).dataset.date;
+    if (!from) return;
+    const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    let target: string | null = null;
+    if (e.key in step) target = addDaysToKey(from, step[e.key]);
+    else if (e.key === "Home") target = addDaysToKey(from, -weekdayOfKey(from));
+    else if (e.key === "End") target = addDaysToKey(from, 6 - weekdayOfKey(from));
+    else if (e.key === "PageUp" || e.key === "PageDown") {
+      e.preventDefault();
+      const delta = e.key === "PageUp" ? -1 : 1;
+      setMonthOffset((m) => m + delta);
+      const [y, m, d] = from.split("-").map(Number);
+      const idx = y * 12 + (m - 1) + delta;
+      const ny = Math.floor(idx / 12);
+      const nm = idx % 12;
+      const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+      setPendingFocus(`${ny}-${String(nm + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`);
+      return;
+    }
+    if (!target) return;
+    e.preventDefault();
+    if (visible.has(target)) focusDay(target);
+    else {
+      setMonthOffset((m) => m + (target! < from ? -1 : 1));
+      setPendingFocus(target);
+    }
+  }
+
   return (
     <div className="rounded-xl border border-border overflow-hidden bg-card">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
@@ -71,7 +122,13 @@ export function EventsCalendarGrid({
         ))}
       </div>
 
-      <div className="divide-y divide-border">
+      <div
+        ref={gridRef}
+        className="divide-y divide-border"
+        role="group"
+        aria-label={`${monthLabel}. Use arrow keys to move between days, Page Up and Page Down to change month.`}
+        onKeyDown={onGridKeyDown}
+      >
         {weeks.map((week, wi) => (
           <div key={wi} className="grid grid-cols-7 divide-x divide-border">
             {week.map(({ dateStr, inMonth }) => {
@@ -84,6 +141,8 @@ export function EventsCalendarGrid({
                 <button
                   key={dateStr}
                   type="button"
+                  data-date={dateStr}
+                  tabIndex={dateStr === tabStop ? 0 : -1}
                   onClick={() => onSelectDate(isSelected ? null : dateStr)}
                   aria-pressed={isSelected}
                   aria-current={isToday ? "date" : undefined}

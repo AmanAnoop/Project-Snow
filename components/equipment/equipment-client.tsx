@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Package, Plus, RotateCcw, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Badge, Button, Card, CardHeader, EmptyState, Input, Modal,
   PageHeader, Select, StatCard,
@@ -47,7 +48,7 @@ export function EquipmentClient() {
   const load = useCallback(async (oid: string) => {
     const res = await fetch(`/api/equipment?org_id=${encodeURIComponent(oid)}`);
     if (!res.ok) {
-      toast.error("Failed to load equipment");
+      void toastResponseError(res, "Failed to load equipment");
       return;
     }
     const data = await res.json();
@@ -71,7 +72,7 @@ export function EquipmentClient() {
       toast.success("Equipment added");
       setAddOpen(false);
       load(orgId);
-    } else toast.error("Failed to add");
+    } else void toastResponseError(res, "Failed to add");
   }
 
   async function issueItem() {

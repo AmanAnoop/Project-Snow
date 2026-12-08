@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Plus, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   ActionMenu, Badge, Button, EmptyState, ErrorState,
   Input, Modal, PageHeader, ProgressBar, Section, Select,
@@ -147,7 +148,7 @@ export default function PaymentsPage() {
       setCreateOpen(false);
       setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
       loadPayments(orgId);
-    } else toast.error("Failed to create charge");
+    } else void toastResponseError(res, "Failed to create charge");
   }
 
 

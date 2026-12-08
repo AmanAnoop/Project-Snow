@@ -6,6 +6,7 @@ import {
   Calendar, CheckCircle, Clock, Film, Image as ImageIcon, Instagram, LayoutGrid, List, Plus, Circle,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Badge, Button, Card
 , EmptyState, Input,
@@ -132,7 +133,7 @@ export default function SocialCalendarPage() {
       body: JSON.stringify({ id: postId, orgId, scheduledDate: newDate, status: "scheduled" }),
     });
     if (!res.ok) {
-      toast.error("Failed to reschedule");
+      void toastResponseError(res, "Failed to reschedule");
       return;
     }
     toast.success("Post rescheduled");
@@ -147,7 +148,7 @@ export default function SocialCalendarPage() {
       body: JSON.stringify({ id, orgId, status }),
     });
     if (!res.ok) {
-      toast.error("Failed to update");
+      void toastResponseError(res, "Failed to update");
       return;
     }
     setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)));
