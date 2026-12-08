@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { createNotification } from "@/lib/notifications";
+import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
 
 /** Who may see and decide hardship requests (besides the requester). Matches the RLS in migration 075. */
 const HARDSHIP_REVIEWER_ROLES = ["owner", "president", "treasurer"];
@@ -241,6 +242,39 @@ export async function PATCH(request: Request) {
     }
   }
 
+  // An approved payment-plan request becomes a real plan on the member's
+  // open charge (the one named, or their only one).
+  let paymentPlanId: string | null = null;
+  if (status === "approved" && existing?.arrangement === "payment_plan" && existing.member_id) {
+    const { data: openCharges } = await supabase
+      .from("payments")
+      .select("id, amount, paid_amount, due_date")
+      .eq("org_id", orgId)
+      .eq("member_id", existing.member_id)
+      .in("status", ["pending", "overdue", "partial"]);
+    const open = openCharges ?? [];
+    const charge = paymentId ? open.find((p) => p.id === (adjustedPaymentId ?? paymentId)) : open.length === 1 ? open[0] : undefined;
+    if (charge) {
+      const remaining = Math.max(0, Number(charge.amount) - Number(charge.paid_amount ?? 0));
+      if (remaining > 0) {
+        const schedule = buildInstallmentSchedule(
+          remaining,
+          clampInstallments(existing.plan_installments ?? 3),
+          charge.due_date ? String(charge.due_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+        );
+        const { data: plan, error: planErr } = await supabase
+          .from("payment_plans")
+          .insert({ payment_id: charge.id, installments: schedule.length, installment_amount: schedule[0].amount, schedule })
+          .select("id")
+          .single();
+        if (planErr) adjustmentNote = `Approved, but the payment plan couldn't be created: ${planErr.message}`;
+        paymentPlanId = (plan?.id as string | undefined) ?? null;
+      }
+    } else if (open.length > 1) {
+      adjustmentNote = "Approved. This member has more than one open charge, so set up the plan on the right charge in Payments.";
+    }
+  }
+
   await supabase.from("audit_logs").insert({
     org_id: orgId,
     actor_id: user.id,
@@ -253,5 +287,19 @@ export async function PATCH(request: Request) {
     void triggerBudgetSyncForOrg(orgId, user.id);
   }
 
-  return NextResponse.json({ success: true, request: data, adjustedPaymentId, adjustmentNote });
+  // Only the requester hears the decision, privately.
+  if (existing?.user_id) {
+    await createNotification(supabase, {
+      userId: String(existing.user_id),
+      orgId,
+      type: "hardship_decision",
+      title: status === "approved" ? "Your dues assistance request was approved" : "Your dues assistance request was reviewed",
+      body: status === "approved"
+        ? paymentPlanId ? "A payment plan is set up on your dues. Open Payments to see the schedule." : "Open Payments to see your updated dues."
+        : "The treasurer couldn't approve it as requested. Reach out to them to talk it through.",
+      link: "/payments",
+    });
+  }
+
+  return NextResponse.json({ success: true, request: data, adjustedPaymentId, adjustmentNote, paymentPlanId });
 }
