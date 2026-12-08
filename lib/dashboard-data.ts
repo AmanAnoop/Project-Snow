@@ -319,6 +319,7 @@ export async function loadDashboardData(
       .from("budgets")
       .select("*, budget_lines(*)")
       .eq("org_id", orgId)
+      .is("event_id", null)
       .order("created_at", { ascending: false })
       .limit(1),
     supabase

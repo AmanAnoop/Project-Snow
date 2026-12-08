@@ -37,6 +37,7 @@ export async function ensureSemesterBudgetFromFinance(
     .select("id, budget_lines(id)")
     .eq("org_id", orgId)
     .is("archived_at", null)
+    .is("event_id", null)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

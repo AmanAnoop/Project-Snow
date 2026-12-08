@@ -176,3 +176,13 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 ### Data links (migration 079)
 - Events: expected attendance, off campus. Tasks: owning position, blueprint key. Forms and trips
   can belong to an event. Reimbursements can point at a budget line.
+
+### Budget & reimbursements (follow-up)
+- **Fixed before it could bite:** several screens and the automatic budget sync used "the most
+  recently created budget" as the chapter budget. With every event now getting its own budget,
+  chapter dues would have been synced into the newest event's budget. They now ignore event
+  budgets (Home, Finance, Health, Reimbursements, auto-sync, semester setup).
+- An event's budget, when synced, only counts that event's reimbursements and never the
+  chapter's dues or donations.
+- Reimbursement form: after picking an event you can pick the event's budget line. When the
+  reimbursement is paid, it counts on that line (once) and the event's budget refreshes.

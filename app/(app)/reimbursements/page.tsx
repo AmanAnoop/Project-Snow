@@ -66,8 +66,9 @@ export default function ReimbursementsPage() {
 
   const [form, setForm] = useState({
     amount: "", category: "Food & catering", description: "",
-    eventId: "", receiptUrl: "",
+    eventId: "", receiptUrl: "", budgetLineId: "",
   });
+  const [eventLines, setEventLines] = useState<Array<{ id: string; category: string }>>([]);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
@@ -103,7 +104,9 @@ export default function ReimbursementsPage() {
       .then((data) => {
         if (!data) return;
         const budgets = Array.isArray(data) ? data : [data];
-        const active = budgets.find((b: { archived_at?: string | null }) => !b.archived_at) ?? budgets[0];
+        // The chapter budget, not an event's own budget.
+        const chapter = budgets.filter((b: { event_id?: string | null }) => !b.event_id);
+        const active = chapter.find((b: { archived_at?: string | null }) => !b.archived_at) ?? chapter[0];
         if (!active) return;
         const lines = (active.budget_lines ?? []) as Array<{ type: string; budgeted: number; actual: number }>;
         const expenseLines = lines.filter((l) => l.type === "expense");
@@ -135,6 +138,7 @@ export default function ReimbursementsPage() {
         category: form.category,
         description: form.description,
         eventId: form.eventId || null,
+        budgetLineId: form.budgetLineId || null,
         receiptUrl: receiptUrl || null,
       }),
     });
@@ -147,7 +151,8 @@ export default function ReimbursementsPage() {
     }
     toast.success("Reimbursement submitted");
     setSubmitOpen(false);
-    setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "" });
+    setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "", budgetLineId: "" });
+    setEventLines([]);
     setReceiptFile(null);
     load(orgId);
   }
@@ -313,7 +318,37 @@ export default function ReimbursementsPage() {
           </div>
           <Textarea label="Description *" placeholder="What was purchased and why?" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           {events.length > 0 && (
-            <Select label="Assign to event (optional)" value={form.eventId} onChange={(e) => setForm({ ...form, eventId: e.target.value })} placeholder="No specific event" options={events.map((e) => ({ value: e.id, label: e.title }))} />
+            <>
+            <Select
+              label="Assign to event (optional)"
+              value={form.eventId}
+              onChange={async (e) => {
+                const eventId = e.target.value;
+                setForm({ ...form, eventId, budgetLineId: "" });
+                setEventLines([]);
+                if (!eventId) return;
+                // The event's own budget lines, when you can see them.
+                const { data } = await supabase
+                  .from("budgets")
+                  .select("budget_lines(id, category, type)")
+                  .eq("event_id", eventId)
+                  .maybeSingle();
+                const lines = ((data?.budget_lines ?? []) as Array<{ id: string; category: string; type: string }>).filter((l) => l.type === "expense");
+                setEventLines(lines.map((l) => ({ id: l.id, category: l.category })));
+              }}
+              placeholder="No specific event"
+              options={events.map((e) => ({ value: e.id, label: e.title }))}
+            />
+            {eventLines.length > 0 && (
+              <Select
+                label="Budget line (optional)"
+                value={form.budgetLineId}
+                onChange={(e) => setForm({ ...form, budgetLineId: e.target.value })}
+                placeholder="Not sure"
+                options={eventLines.map((l) => ({ value: l.id, label: l.category }))}
+              />
+            )}
+            </>
           )}
 
           <div>

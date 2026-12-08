@@ -19,7 +19,7 @@ export async function loadHealthScoreForOrg(
     supabase.from("events").select("id").eq("org_id", orgId),
     supabase.from("tasks").select("status").eq("org_id", orgId),
     supabase.from("reimbursements").select("status, created_at").eq("org_id", orgId),
-    supabase.from("budgets").select("*, budget_lines(*)").eq("org_id", orgId).is("archived_at", null),
+    supabase.from("budgets").select("*, budget_lines(*)").eq("org_id", orgId).is("archived_at", null).is("event_id", null),
     loadFinanceSnapshot(supabase, orgId),
   ]);
 

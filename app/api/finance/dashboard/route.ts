@@ -91,6 +91,7 @@ export async function GET(request: Request) {
     .select("id, label, total_budget, budget_lines(id, category, type, description, budgeted, actual)")
     .eq("org_id", orgId)
     .is("archived_at", null)
+    .is("event_id", null)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

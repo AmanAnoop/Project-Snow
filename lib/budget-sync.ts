@@ -39,6 +39,33 @@ export interface ReimbursementRow {
   amount: number | string;
   status: string;
   category: string;
+  event_id?: string | null;
+  budget_line_id?: string | null;
+}
+
+/**
+ * Which reimbursements a budget's sync counts, and where.
+ *  - An event budget counts only that event's reimbursements; a chapter
+ *    budget counts all of them.
+ *  - A paid reimbursement linked to a line of this budget (`budget_line_id`)
+ *    counts on that line; everything else goes to the shared
+ *    "Reimbursements (paid)" line. Each reimbursement is counted once.
+ */
+export function splitReimbursementsForBudget(
+  reimbs: ReimbursementRow[],
+  budget: { eventId: string | null; lineIds: Set<string> },
+): { unlinked: ReimbursementRow[]; paidByLine: Map<string, number> } {
+  const scoped = budget.eventId ? reimbs.filter((r) => r.event_id === budget.eventId) : reimbs;
+  const paidByLine = new Map<string, number>();
+  const unlinked: ReimbursementRow[] = [];
+  for (const r of scoped) {
+    if (r.budget_line_id && budget.lineIds.has(r.budget_line_id)) {
+      if (r.status === "paid") paidByLine.set(r.budget_line_id, (paidByLine.get(r.budget_line_id) ?? 0) + Number(r.amount ?? 0));
+      continue;
+    }
+    unlinked.push(r);
+  }
+  return { unlinked, paidByLine };
 }
 
 /** Map payment.category → budget income line label */
@@ -192,7 +219,7 @@ export async function applyBudgetSync(
 }> {
   const { data: budget } = await supabase
     .from("budgets")
-    .select("id, org_id, budget_lines(*)")
+    .select("id, org_id, event_id, budget_lines(*)")
     .eq("id", budgetId)
     .eq("org_id", orgId)
     .single();
@@ -202,19 +229,23 @@ export async function applyBudgetSync(
   const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
     supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId),
     supabase.from("philanthropy_campaigns").select("raised_amount").eq("org_id", orgId),
-    supabase.from("reimbursements").select("id, amount, status, category").eq("org_id", orgId),
+    supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId),
   ]);
+  const eventId = (budget as { event_id?: string | null }).event_id ?? null;
 
   const payments = normalizePaymentsForLedger((paymentsRes.data ?? []) as PaymentWithItem[]);
-  const reimbs = (reimbsRes.data ?? []) as ReimbursementRow[];
+  const allReimbs = (reimbsRes.data ?? []) as ReimbursementRow[];
   const philanthropyRaised = (campaignsRes.data ?? []).reduce(
     (s, c) => s + Number((c as { raised_amount?: number }).raised_amount ?? 0),
     0,
   );
 
-  const ledger = buildFinanceLedger(payments, reimbs, philanthropyRaised);
-  const incomeMap = aggregatePaymentIncome(payments);
-  if (philanthropyRaised > 0) {
+  const ledger = buildFinanceLedger(payments, allReimbs, philanthropyRaised);
+  const budgetLineIds = new Set(((budget.budget_lines ?? []) as Array<{ id: string }>).map((l) => l.id));
+  const { unlinked: reimbs, paidByLine } = splitReimbursementsForBudget(allReimbs, { eventId, lineIds: budgetLineIds });
+  // An event budget doesn't carry the chapter's dues or donations.
+  const incomeMap = eventId ? new Map<string, number>() : aggregatePaymentIncome(payments);
+  if (!eventId && philanthropyRaised > 0) {
     incomeMap.set(
       "Philanthropy & donations",
       (incomeMap.get("Philanthropy & donations") ?? 0) + philanthropyRaised,
@@ -277,6 +308,17 @@ export async function applyBudgetSync(
   }
 
   await upsertLine("Reimbursements (paid)", "expense", paidTotal, "Synced from paid reimbursements");
+  // Lines that reimbursements were filed against carry their own spend.
+  for (const [lineId, amount] of paidByLine.entries()) {
+    const line = lines.find((l) => l.id === lineId);
+    if (!line) continue;
+    const previous = Number(line.actual ?? 0);
+    if (Math.abs(previous - amount) > 0.009) {
+      await supabase.from("budget_lines").update({ actual: amount }).eq("id", lineId);
+      updates.push({ lineId, category: line.category, previous, next: amount });
+      line.actual = amount;
+    }
+  }
   // Zero stale per-category reimbursement lines from older sync versions (avoid double-counting)
   for (const line of lines.filter((l) => l.type === "expense" && l.category.startsWith("Reimbursement:"))) {
     if (Number(line.actual) > 0) {
@@ -321,6 +363,8 @@ export async function syncActiveOrgBudget(
     .from("budgets")
     .select("id")
     .eq("org_id", orgId)
+    // Event budgets (from the event blueprint) are not the chapter budget.
+    .is("event_id", null)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { orgId, amount, category, description, eventId, receiptUrl } = body;
+  const { orgId, amount, category, description, eventId, receiptUrl, budgetLineId } = body;
   if (!orgId || amount == null || !category || !description) {
     return NextResponse.json({ error: "orgId, amount, category, and description required" }, { status: 400 });
   }
@@ -72,11 +72,27 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
 
+  // A budget line must belong to this chapter (and to the event's budget when an event is set).
+  let lineId: string | null = null;
+  if (budgetLineId) {
+    const { data: line } = await supabase
+      .from("budget_lines")
+      .select("id, budgets!inner(org_id, event_id)")
+      .eq("id", budgetLineId)
+      .maybeSingle();
+    const b = line ? (Array.isArray(line.budgets) ? line.budgets[0] : line.budgets) as { org_id: string; event_id: string | null } : null;
+    if (!b || b.org_id !== orgId || (eventId && b.event_id && b.event_id !== eventId)) {
+      return NextResponse.json({ error: "That budget line isn't part of this chapter's budget" }, { status: 400 });
+    }
+    lineId = String(line!.id);
+  }
+
   const { data, error } = await supabase.from("reimbursements").insert({
     org_id: orgId,
     submitted_by: user.id,
     submitted_by_name: profile?.full_name ?? null,
     event_id: eventId || null,
+    budget_line_id: lineId,
     amount: parseFloat(String(amount)),
     category,
     description,
@@ -181,7 +197,7 @@ export async function PATCH(request: Request) {
   });
 
   if (newStatus === "paid" || newStatus === "approved") {
-    void triggerBudgetSyncForOrg(orgId, user.id);
+    void triggerBudgetSyncForOrg(orgId, user.id, { eventId: (data.event_id as string | null) ?? null });
   }
 
   return NextResponse.json({ ...data, message: toastMessage });
