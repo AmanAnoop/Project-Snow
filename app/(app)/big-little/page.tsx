@@ -57,7 +57,14 @@ export default function BigLittlePage() {
     const memberList = membersRes.ok ? ((await membersRes.json()) as MemberProfile[]) : [];
     if (membersRes.ok) setMembers(memberList);
     const raw = matchesRes.ok ? ((await matchesRes.json()) as MatchRow[]) : [];
-    setMatches(raw.filter((m) => m.big_id !== m.little_id).map((m) => enrichMatch(m, memberList)));
+    // One list feeds the counts and the pairs table: a pair counts only when
+    // both people resolve to a member (a removed member leaves an empty row).
+    setMatches(
+      raw
+        .filter((m) => m.big_id !== m.little_id)
+        .map((m) => enrichMatch(m, memberList))
+        .filter((m) => m.big && m.little),
+    );
     setLoading(false);
   }, []);
 

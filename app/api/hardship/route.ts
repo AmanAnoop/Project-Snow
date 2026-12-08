@@ -1,9 +1,37 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
-import { tagsWithType } from "@/lib/task-config";
-import { insertTaskRow } from "@/lib/tasks-db";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
+import { createNotification } from "@/lib/notifications";
+
+/** Who may see and decide hardship requests (besides the requester). Matches the RLS in migration 075. */
+const HARDSHIP_REVIEWER_ROLES = ["owner", "president", "treasurer"];
+
+async function notifyHardshipReviewers(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  requestId: string,
+) {
+  const { data: reviewers } = await supabase
+    .from("org_members")
+    .select("user_id")
+    .eq("org_id", orgId)
+    .in("role", HARDSHIP_REVIEWER_ROLES)
+    .neq("status", "removed");
+  const userIds = [...new Set((reviewers ?? []).map((r) => r.user_id).filter(Boolean) as string[])];
+  await Promise.all(
+    userIds.map((userId) =>
+      createNotification(supabase, {
+        userId,
+        orgId,
+        type: "hardship_request",
+        title: "New dues assistance request",
+        body: "Open Payments → Hardship requests to review it.",
+        link: `/payments/hardship?request=${requestId}`,
+      }),
+    ),
+  );
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -22,8 +50,7 @@ export async function GET(request: Request) {
     .neq("status", "removed")
     .maybeSingle();
 
-  const officerRoles = ["owner", "president", "treasurer", "vice_president", "advisor"];
-  if (!membership || !officerRoles.includes(String(membership.role))) {
+  if (!membership || !HARDSHIP_REVIEWER_ROLES.includes(String(membership.role))) {
     return NextResponse.json({ error: "Treasurer or president access required" }, { status: 403 });
   }
 
@@ -112,17 +139,11 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await insertTaskRow(supabase, {
-    org_id: orgId,
-    created_by: user.id,
-    // Tasks are readable by the whole chapter, so the task carries no name,
-    // amount or reason. Finance officers open the request itself.
-    title: "Review a dues assistance request",
-    description: "A member asked for help with dues. Open Payments → Hardship requests to review it.",
-    priority: "high",
-    status: "todo",
-    tags: tagsWithType(["hardship", "dues", "treasurer"], "financial"),
-  });
+  // No task is created: tasks are visible to the whole chapter. The request
+  // shows up for the treasurer and president under Payments → Hardship, and
+  // they get a private notification.
+  await notifyHardshipReviewers(supabase, orgId, requestRow.id);
+
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
@@ -155,7 +176,7 @@ export async function PATCH(request: Request) {
     .single();
 
   const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_payments")) {
+  if (!can(role, "manage_payments") || !HARDSHIP_REVIEWER_ROLES.includes(role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

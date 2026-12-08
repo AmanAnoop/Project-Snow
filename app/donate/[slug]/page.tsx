@@ -6,7 +6,8 @@ import { CreditCard, Heart } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { Button, Card, Input, PageHeader, ProgressBar, Textarea } from "@/components/ui";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import { campaignStatus } from "@/lib/status";
 
 export default function PublicDonatePage() {
   const params = useParams();
@@ -99,6 +100,7 @@ export default function PublicDonatePage() {
   const goal = Number(campaign.goal_amount ?? 0);
   const raised = Number(campaign.raised_amount ?? 0);
   const pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
+  const lifecycle = campaignStatus(campaign as { start_date?: string | null; end_date?: string | null; is_active?: boolean | null });
 
   return (
     <div className="min-h-screen bg-background p-4 flex justify-center">
@@ -110,6 +112,22 @@ export default function PublicDonatePage() {
             <ProgressBar value={pct} label={`${pct}% of ${formatCurrency(goal)} goal`} className="mt-3" />
           )}
         </Card>
+        {lifecycle === "ended" ? (
+          <Card>
+            <p className="font-semibold text-foreground">This campaign has ended</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {campaign.end_date ? `It closed on ${formatDate(String(campaign.end_date))}. ` : ""}
+              Thank you to everyone who gave.
+            </p>
+          </Card>
+        ) : lifecycle === "scheduled" ? (
+          <Card>
+            <p className="font-semibold text-foreground">Donations open soon</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {campaign.start_date ? `This campaign starts on ${formatDate(String(campaign.start_date))}.` : "Check back soon."}
+            </p>
+          </Card>
+        ) : (
         <Card className="space-y-3">
           <Input label="Amount ($)" type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
           {!form.isAnonymous && (
@@ -133,6 +151,7 @@ export default function PublicDonatePage() {
             Card payments are processed securely via Stripe. Manual entries are for offline gifts logged by the chapter.
           </p>
         </Card>
+        )}
       </div>
     </div>
   );

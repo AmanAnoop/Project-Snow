@@ -85,3 +85,36 @@ export interface RiskChecklistMetadata {
   expected_attendees?: number;
   sober_monitor_ids?: string[];
 }
+
+/**
+ * What still blocks approval of a risk checklist. Empty means it may be
+ * approved. The database enforces the same rule (trigger
+ * `risk_checklists_enforce_approval`, migration 075), so an approval can't be
+ * forced around the UI.
+ *
+ * - Always: guest ratio, security/door plan, emergency plan, food and water.
+ * - Alcohol (the event or the assessment says so): alcohol policy, a
+ *   transportation plan, and at least one sober monitor actually named
+ *   (`sober_monitors_assigned` plus a monitor id in the metadata).
+ */
+export function riskApprovalBlockers(
+  checklist: Partial<Record<string, unknown>> & { metadata?: unknown },
+  event?: { alcohol?: boolean | null } | null,
+): string[] {
+  const meta = (checklist.metadata ?? {}) as {
+    context?: { alcohol?: boolean };
+    monitorIds?: unknown[];
+    sober_monitor_ids?: unknown[];
+  };
+  const alcohol = Boolean(event?.alcohol) || Boolean(meta.context?.alcohol);
+  const required = ["guest_ratio_checked", "security_plan", "emergency_plan", "food_water_plan"];
+  if (alcohol) required.push("alcohol_policy", "transportation_plan", "sober_monitors_assigned");
+  const blockers = required
+    .filter((key) => checklist[key] !== true)
+    .map((key) => RISK_CHECKLIST_ITEMS.find((i) => i.key === key)?.label ?? key);
+  if (alcohol) {
+    const monitors = (meta.monitorIds?.length ?? 0) + (meta.sober_monitor_ids?.length ?? 0);
+    if (monitors < 1) blockers.push("At least one named sober monitor");
+  }
+  return blockers;
+}

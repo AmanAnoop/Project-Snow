@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { orgTerms } from "@/lib/terminology";
 import { useOrg } from "@/hooks/use-org";
 import { PageHeader } from "@/components/ui";
 import { EngagementDashboard, type EngagementMember, type EngagementEvent } from "@/components/engagement/engagement-dashboard";
@@ -15,7 +16,7 @@ export default function EngagementPage() {
   const [events, setEvents] = useState<EngagementEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const orgLabel = orgType === "sorority" ? "Sisterhood" : "Brotherhood";
+  const orgLabel = orgTerms(orgType).bond;
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
@@ -94,7 +95,7 @@ export default function EngagementPage() {
   if (!loading && orgType && !isGreekOrg(orgType)) {
     return (
       <div className="ds-page-stack">
-        <PageHeader title="Brotherhood & Sisterhood Engagement" description="Greek chapter feature" />
+        <PageHeader title="Engagement" description="Greek chapter feature" />
         <p className="text-sm text-muted-foreground">Engagement tracking is available for fraternity and sorority organizations.</p>
       </div>
     );

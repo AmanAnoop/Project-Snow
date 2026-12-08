@@ -255,8 +255,8 @@ export default function ReimbursementsPage() {
         {budgetSummary && (
           <StatCard
             title="Budget remaining"
-            value={formatCurrency(budgetSummary.remaining)}
-            delta={`${formatCurrency(budgetSummary.spent)} spent of ${formatCurrency(budgetSummary.budgeted)}`}
+            value={budgetSummary.budgeted > 0 ? formatCurrency(budgetSummary.remaining) : "—"}
+            delta={budgetSummary.budgeted > 0 ? `${formatCurrency(budgetSummary.spent)} spent of ${formatCurrency(budgetSummary.budgeted)}` : "No budget set"}
             icon={<DollarSign size={18} />}
           />
         )}

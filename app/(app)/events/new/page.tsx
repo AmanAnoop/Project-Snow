@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { orgTerms } from "@/lib/terminology";
 import { localInputToIso } from "@/lib/datetime-local";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Calendar, ChevronLeft, DollarSign, Image as ImageIcon, Users } from "lucide-react";
@@ -210,7 +211,7 @@ export default function NewEventPage() {
           />
         )}
 
-        <Input label="Event title" required placeholder="Spring Formal 2025" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <Input label="Event title" required placeholder={`Spring Formal ${new Date().getFullYear()}`} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
 
         <div className="grid sm:grid-cols-2 gap-3">
           <Select
@@ -359,7 +360,7 @@ export default function NewEventPage() {
             />
             <Input
               label="Category (optional)"
-              placeholder="Philanthropy, service, brotherhood..."
+              placeholder={`Philanthropy, service, ${orgTerms(orgType).bond.toLowerCase()}...`}
               value={form.pointCategory}
               onChange={(e) => setForm({ ...form, pointCategory: e.target.value })}
             />

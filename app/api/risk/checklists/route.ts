@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
+import { riskApprovalBlockers } from "@/lib/risk-config";
 
 async function roleForOrg(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -79,8 +80,33 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  if (approved === true) {
+    const { data: current } = await supabase
+      .from("risk_checklists")
+      .select("*")
+      .eq("id", id)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (!current) return NextResponse.json({ error: "Checklist not found" }, { status: 404 });
+    let event: { alcohol: boolean | null } | null = null;
+    if (current.event_id) {
+      const { data } = await supabase.from("events").select("alcohol").eq("id", current.event_id).maybeSingle();
+      event = data;
+    }
+    const blockers = riskApprovalBlockers(current, event);
+    if (blockers.length > 0) {
+      return NextResponse.json(
+        { error: `Can't approve yet. Still needed: ${blockers.join(", ")}.`, code: "risk_incomplete", blockers },
+        { status: 422 },
+      );
+    }
+  }
+
   const updates: Record<string, unknown> = {};
-  if (approved !== undefined) updates.approved = approved;
+  if (approved !== undefined) {
+    updates.approved = approved;
+    updates.approved_by = approved ? user.id : null;
+  }
 
   const { data, error } = await supabase
     .from("risk_checklists")
@@ -90,6 +116,19 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // The database trigger refuses an approval the rule above would refuse.
+  if (error) {
+    const status = error.code === "P0001" ? 422 : 500;
+    return NextResponse.json({ error: error.message, code: status === 422 ? "risk_incomplete" : undefined }, { status });
+  }
+
+  if (data?.event_id) {
+    await supabase
+      .from("events")
+      .update({ risk_approved: Boolean(approved), risk_approved_by: approved ? user.id : null })
+      .eq("id", data.event_id)
+      .eq("org_id", orgId);
+  }
+
   return NextResponse.json(data);
 }

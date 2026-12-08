@@ -8,7 +8,7 @@ import { AddressAutocomplete } from "@/components/location/address-autocomplete"
 import { requiredSoberMonitors } from "@/lib/risk-config";
 
 const EVENT_TYPES = [
-  "Social", "Philanthropy", "Recruitment", "Brotherhood/Sisterhood", "Sports", "Other",
+  "Social", "Philanthropy", "Recruitment", "Member bonding", "Sports", "Other",
 ];
 
 interface RiskAssessmentWizardProps {

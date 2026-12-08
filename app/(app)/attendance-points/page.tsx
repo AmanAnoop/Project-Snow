@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { rankMap } from "@/lib/ranking";
 import {
   Award,
   Download,
@@ -162,9 +163,7 @@ export default function AttendancePointsPage() {
   }, [fullLeaderboard, leaderboardSearch]);
 
   const rankByMemberId = useMemo(() => {
-    const m = new Map<string, number>();
-    fullLeaderboard.forEach((mem, i) => m.set(mem.id, i + 1));
-    return m;
+    return rankMap(fullLeaderboard, (mem) => mem.id, (mem) => mem.pts);
   }, [fullLeaderboard]);
 
   const eligibleCount = leaderboard.filter((m) => m.pts >= eligibilityMin).length;

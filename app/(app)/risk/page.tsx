@@ -14,6 +14,7 @@ import {
   RISK_CHECKLIST_ITEMS,
   computeRiskScore,
   riskLabel,
+  riskApprovalBlockers,
 } from "@/lib/risk-config";
 import { RiskAssessmentWizard } from "@/components/risk/risk-assessment-wizard";
 
@@ -32,6 +33,7 @@ interface RiskChecklist {
   risk_score: number | null;
   approved: boolean;
   notes: string | null;
+  metadata?: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -42,7 +44,7 @@ export default function RiskPage() {
   const { orgId } = useOrg();
   const [createOpen, setCreateOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [events, setEvents] = useState<Array<{ id: string; title: string; starts_at: string }>>([]);
+  const [events, setEvents] = useState<Array<{ id: string; title: string; starts_at: string; alcohol?: boolean | null }>>([]);
   const [members, setMembers] = useState<Array<{ id: string; full_name: string }>>([]);
 
   const [newChecklist, setNewChecklist] = useState<Record<string, boolean>>({
@@ -165,7 +167,8 @@ export default function RiskPage() {
       body: JSON.stringify({ id, orgId, approved: true }),
     });
     if (!res.ok) {
-      toast.error("Failed to approve");
+      const body = await res.json().catch(() => ({}));
+      toast.error(body.error ?? "Failed to approve");
       return;
     }
     setChecklists((prev) => prev.map((c) => (c.id === id ? { ...c, approved: true } : c)));
@@ -255,6 +258,10 @@ export default function RiskPage() {
           {checklists.map((c) => {
             const score = c.risk_score ?? 0;
             const { label, color } = riskLabel(score);
+            const blockers = riskApprovalBlockers(
+              c as unknown as Record<string, unknown>,
+              events.find((e) => e.id === c.event_id) ?? null,
+            );
             const items = RISK_CHECKLIST_ITEMS.map((item) => ({
               ...item,
               checked: Boolean(c[item.key as keyof RiskChecklist]),
@@ -270,10 +277,25 @@ export default function RiskPage() {
                     <Badge label={label} color={color} />
                     {c.approved
                       ? <Badge label="Approved" color="green" dot />
-                      : <Button size="sm" variant="secondary" onClick={() => approveChecklist(c.id)}>Approve</Button>
+                      : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => approveChecklist(c.id)}
+                          disabled={blockers.length > 0}
+                          title={blockers.length > 0 ? `Still needed: ${blockers.join(", ")}` : undefined}
+                        >
+                          Approve
+                        </Button>
+                      )
                     }
                   </div>
                 </div>
+                {!c.approved && blockers.length > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">
+                    Can&apos;t approve yet. Still needed: {blockers.join(", ")}.
+                  </p>
+                )}
                 <ProgressBar value={score} color={color} size="md" label={`${score}% complete`} />
                 <div className="mt-3 grid grid-cols-2 gap-1.5">
                   {items.map((item) => (

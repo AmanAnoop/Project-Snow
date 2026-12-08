@@ -1,0 +1,100 @@
+# Changelog
+
+Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database changes are in
+`supabase/migrations/074…` and must be applied before deploying (see PLAN.md → Rollout).
+
+## Phase 0 — bugs from the live audit
+
+### Everywhere
+- **Realtime:** no more crash from reused channels. Each subscription gets its own channel and
+  is removed when the page closes (`lib/realtime.ts`).
+- **Time zones:** dates and times show in the chapter's time zone (`organizations.timezone`,
+  default America/Chicago), not the browser's or the server's. Date-only values (due dates,
+  campaign end dates) are never shifted a day. One helper: `lib/datetime.ts`.
+- **AI features:** a failure now shows a message saying what went wrong (not set up, busy,
+  refused, timed out) instead of doing nothing. Default model updated.
+- **Terminology:** labels follow the org type (`lib/terminology.ts`). A fraternity no longer sees
+  "Sisterhood", a sorority no longer sees "Brotherhood", and non-Greek orgs see neutral words.
+- **404:** a branded "We couldn't find that page" page with a link back to the dashboard.
+- **Phone drawer:** if the window grows to desktop width while the drawer is open, it closes,
+  so its backdrop no longer stays over the page.
+
+### Home (Dashboard)
+- Dues owed, outstanding and overdue figures come from the shared dues ledger, so they match
+  Payments, Admin and Health.
+- The health score is the same number Health shows.
+- "Budget used" says "No budget set" when there is no budget.
+
+### Payments / Dues
+- One ledger rule for everyone (`lib/finance-ledger.ts`, SQL views `payment_balances` and
+  `member_balances`, RPC `org_finance_summary`). Waived, refunded and cancelled charges count for
+  nothing. Paying more than a charge leaves a credit that pays the member's oldest open charge.
+  Collected can't pass 100%.
+- New "Members overdue" card with the overdue amount and number of charges. Unused credit is shown.
+- The member dues table shows each member's credit.
+- **Hardship requests** no longer create a task. Tasks are visible to the whole chapter; the
+  request is now seen only by the requester, the treasurer, the president and owners, who get a
+  private notification. Existing hardship tasks are cancelled and their personal details removed
+  (migration 075).
+
+### Admin
+- Member, dues and reimbursement counts come from the shared metrics, so they match Home.
+- Event status (upcoming, live, past, cancelled) is worked out from the dates, not a stale field.
+- Integration status shows whether AI and SMS are really set up instead of "check env".
+
+### Health
+- "Needs work" is the number of metrics under 60, with their names, so it agrees with the score.
+- Member counts leave out removed members and pending invites; archived budgets are ignored.
+
+### Settings
+- The Members tab counts the chapter's members correctly (it showed 0).
+
+### New Member Education
+- Progress counts required modules only, everywhere. Module order starts at 1.
+
+### Events
+- Calendar "today" and every date use the chapter's time zone.
+- Create Event: the title placeholder uses the current year; the category placeholder uses the
+  org's own word for bonding events.
+
+### Philanthropy
+- Campaign status (scheduled, active, ended) is worked out from the dates.
+- The public donate page says when a campaign has ended or hasn't started and hides the form.
+  (Card checkout on the server is unchanged; see PLAN.md, it touches payments.)
+
+### Risk Management
+- A checklist can't be approved until its required items are done: guest ratio, security plan,
+  emergency plan, food and water, and for alcohol events the alcohol policy, a transportation plan
+  and at least one named sober monitor. The page lists what's missing and disables Approve.
+- The same rule is enforced on the server and in the database (trigger, migration 075), so it
+  can't be bypassed. Approving a checklist marks its event risk-approved; an event can't be marked
+  approved without an approved checklist.
+
+### Big/Little
+- The match counts and the pairs table use the same list, so "1 active match" no longer appears
+  over an empty table. The suggestion button is labelled "Suggest matches" (it is local scoring).
+
+### Tasks
+- Board columns scroll on small screens and long titles wrap instead of being cut off. Tasks can
+  be moved with the keyboard.
+- Hardship tasks no longer show a "Request from" name.
+
+### Points / Study hours
+- Leaderboards give tied members the same rank (1, 2, 2, 4).
+
+### Documents
+- Folder chips have readable contrast; the selected chip is marked for screen readers.
+
+### Profile & Account
+- One page: `/profile` now has Profile, Privacy, Sign-in, Notifications and Organizations tabs.
+  `/account` redirects there.
+- Full name and preferred name have one source (the account profile). Saving copies them to
+  every chapter roster row (and migration 075 keeps them in sync in the database).
+
+### Travel / Forms
+- The travel planner's example chips set the attendee count from the example text.
+- AI failures in the travel planner and form scan show a clear message.
+
+### Reimbursements / Budget
+- "Budget remaining" and "Budget used" say "No budget set" instead of showing $0 when there is
+  no budget.

@@ -4,6 +4,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  KeyboardSensor,
   useSensor,
   useSensors,
   useDroppable,
@@ -58,7 +59,7 @@ function KanbanColumn({
   const { setNodeRef, isOver } = useDroppable({ id });
 
   return (
-    <div className="flex-shrink-0 w-72">
+    <div className="flex-shrink-0 w-[min(18rem,85vw)] min-w-0 snap-start">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           {STATUS_ICON[id]}
@@ -117,7 +118,10 @@ export function TaskKanbanBoard({
   onAdd: () => void;
 }) {
   const [activeTask, setActiveTask] = useState<Task | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor),
+  );
 
   const allTasks = columns.flatMap((c) => c.tasks);
 
@@ -147,7 +151,7 @@ export function TaskKanbanBoard({
 
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex gap-4 overflow-x-auto pb-4 -mx-4 px-4 scrollbar-hide">
+      <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory sm:snap-none" role="region" aria-label="Task board" tabIndex={0}>
         {columns.map((col) => (
           <KanbanColumn
             key={col.id}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { orgTerms } from "@/lib/terminology";
 import { Select } from "@/components/ui";
 import { applyChapterTheme, resolveChapterColors } from "@/lib/chapter-theme";
 import { getGreekOrgById, greekOrgsForKind } from "@/lib/greek-letter-orgs";
@@ -138,7 +139,7 @@ export function ChapterIdentityPicker({
 
       {isGreek && (
         <Select
-          label={orgType === "sorority" ? "Sorority" : "Fraternity"}
+          label={orgTerms(orgType).orgNoun}
           value={value.greekAffiliationId}
           disabled={disabled}
           onChange={(e) => emit({ greekAffiliationId: e.target.value })}

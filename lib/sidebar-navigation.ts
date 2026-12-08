@@ -235,8 +235,7 @@ export function buildSidebarNavigation(
   }
 
   const accountItems: SidebarNavItemDef[] = [
-    { href: "/profile", label: "Profile", icon: "users" },
-    { href: "/account", label: "Account", icon: "settings" },
+    { href: "/profile", label: "Profile & account", icon: "users" },
     {
       href: "/notifications",
       label: "Notifications",

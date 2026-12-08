@@ -43,6 +43,15 @@ export function AppShell({
   const pathname = usePathname();
   // Choosing a destination in the phone drawer closes it.
   useEffect(() => { setSidebarOpen(false); }, [pathname]);
+  // The drawer is phone-only. If the window grows to desktop width while it is
+  // open, close it so its backdrop doesn't stay over the page.
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => { if (mq.matches) setSidebarOpen(false); };
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const hasGreekMembership = userHasGreekOrg(orgs);
 
   return (
