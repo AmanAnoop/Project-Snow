@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { formatInZone } from "@/lib/datetime";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { generatePnmInviteToken, pnmInviteUrl } from "@/lib/pnm-invite";
@@ -127,7 +129,7 @@ export async function POST(request: Request) {
     const orgName = await getOrgSmsDisplayName(supabase, orgId);
     const eventTitle = String(event?.title ?? "chapter event");
     const when = event?.starts_at
-      ? new Date(String(event.starts_at)).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+      ? formatInZone(String(event.starts_at), "weekdayDateTime", await loadOrgTimeZone(supabase, orgId))
       : "";
 
     for (const lead of leads ?? []) {

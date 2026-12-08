@@ -1,8 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { computeHealthScore } from "@/lib/health-score";
+import type { computeHealthScore } from "@/lib/health-score";
+import { loadHealthScoreForOrg } from "@/lib/health-data";
+import { loadFinanceSnapshot, type FinanceSnapshot } from "@/lib/metrics/finance";
+import { isPendingReimbursement } from "@/lib/metrics/org";
 import type { DeadlineItem } from "@/components/dashboard/upcoming-deadlines";
 import { attachPhotoDisplayUrls } from "@/lib/photo-access";
-import { isClubOrg, isGreekOrg, isSportsOrg } from "@/lib/utils";
+import { isClubOrg, isGreekOrg, isSportsOrg, formatDate } from "@/lib/utils";
 import { filterRosterMembers } from "@/lib/member-filters";
 import { enrichMemberPhotos } from "@/lib/member-photo";
 import type {
@@ -28,6 +31,8 @@ export interface DashboardLoadParams {
 }
 
 export interface DashboardData {
+  /** Shared dues ledger (org_finance_summary + member_balances). */
+  finance: FinanceSnapshot;
   members: MemberProfile[];
   events: Event[];
   payments: Payment[];
@@ -99,10 +104,7 @@ function buildAttendanceTrend(
       const checkedIn = rows.filter((r) => r.checked_in).length;
       const rate = total > 0 ? Math.round((checkedIn / total) * 100) : 0;
       return {
-        label: new Date(e.starts_at).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-        }),
+        label: formatDate(e.starts_at, "MMM d"),
         rate,
         checkedIn,
         total,
@@ -118,7 +120,7 @@ function buildEngagementTrend(
   return Array.from({ length: 5 }, (_, i) => {
     const start = startOfWeek(new Date(now.getTime() - (4 - i) * 7 * 86400000));
     const end = new Date(start.getTime() + 7 * 86400000);
-    const label = start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const label = formatDate(start, "MMM d");
     const photos = recentPhotos.filter((p) => {
       const ts = new Date(p.created_at);
       return ts >= start && ts < end;
@@ -485,14 +487,20 @@ export async function loadDashboardData(
   ).length;
   const alumniCount = members.filter((m) => m.membership_status === "alumni").length;
 
-  const totalExpected = payments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = payments.reduce((s, p) => s + Number(p.paid_amount), 0);
-  const collectionRate =
-    totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
-  const overdueCount = payments.filter((p) => p.status === "overdue").length;
-  const unpaidMembers = members.filter((m) => m.payment_status !== "current").length;
+  // Dues and the health score come from the shared metrics layer, the same
+  // numbers the Dues, Admin and Health pages show.
+  const [financeSnapshot, healthResult] = await Promise.all([
+    loadFinanceSnapshot(supabase, orgId),
+    loadHealthScoreForOrg(supabase, orgId),
+  ]);
+  const finance = financeSnapshot.summary;
+  const totalExpected = finance.charged;
+  const totalCollected = finance.collected;
+  const collectionRate = finance.collectionRate ?? 0;
+  const overdueCount = finance.membersOverdue;
+  const unpaidMembers = finance.membersOwing;
 
-  const pendingReimbs = reimbs.filter((r) => ["submitted", "needs_info"].includes(r.status));
+  const pendingReimbs = reimbs.filter((r) => isPendingReimbursement(r.status));
   const pendingReimbAmount = pendingReimbs.reduce((s, r) => s + Number(r.amount), 0);
 
   const budgetLines = budgets[0]?.budget_lines ?? [];
@@ -510,28 +518,9 @@ export async function loadDashboardData(
       ? Math.round(members.reduce((s, m) => s + m.attendance_rate, 0) / members.length)
       : 0;
 
-  const { breakdown, composite, metricsUsed } = computeHealthScore({
-    members: members.map((m) => ({
-      membership_status: m.membership_status,
-      payment_status: m.payment_status,
-      attendance_rate: m.attendance_rate,
-      forms_completed: m.forms_completed,
-      forms_required: m.forms_required,
-    })),
-    payments: payments.map((p) => ({
-      amount: p.amount,
-      paid_amount: p.paid_amount,
-      status: p.status,
-    })),
-    pnmLeads,
-    events: events.map((e) => ({ id: e.id })),
-    rsvps,
-    tasks: tasks.map((t) => ({ status: t.status })),
-    reimbursements: reimbs,
-    budgets,
-    waivers: isSportsOrg(orgType) ? waivers : undefined,
-    orgType,
-  });
+  const breakdown = "error" in healthResult ? {} : healthResult.breakdown;
+  const composite = "error" in healthResult ? null : healthResult.composite;
+  const metricsUsed = "error" in healthResult ? 0 : healthResult.metricsUsed;
 
   const tasksDue = tasks.filter(
     (t) => t.due_date && new Date(t.due_date) <= new Date(Date.now() + 3 * 86400000),
@@ -549,6 +538,7 @@ export async function loadDashboardData(
   );
 
   return {
+    finance: financeSnapshot,
     members,
     events,
     payments,

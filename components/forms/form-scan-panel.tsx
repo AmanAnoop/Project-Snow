@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { ScanLine, Sparkles, Upload } from "lucide-react";
 import toast from "react-hot-toast";
+import { aiFetch } from "@/lib/client/ai-fetch";
 import { Button, Card, Input, Select } from "@/components/ui";
 import type { ScannedFormDraft } from "@/lib/form-ai";
 
@@ -60,14 +61,9 @@ export function FormScanPanel({ orgId, onApplyToBuilder, onSaved }: FormScanPane
     body.append("file", file);
     if (hints.trim()) body.append("hints", hints.trim());
 
-    const res = await fetch("/api/forms/scan", { method: "POST", body });
-    const data = await res.json().catch(() => ({}));
+    const data = await aiFetch<{ draft: ScannedFormDraft; disclaimer?: string }>("/api/forms/scan", { method: "POST", body });
     setScanning(false);
-
-    if (!res.ok) {
-      toast.error(data.error ?? "Scan failed");
-      return;
-    }
+    if (!data?.draft) return;
 
     const scanned = data.draft as ScannedFormDraft;
     setDraft(scanned);

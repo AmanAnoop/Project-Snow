@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getAnthropicClient, ANTHROPIC_DEFAULT_MODEL, isAnthropicConfigured } from "@/lib/anthropic";
+import { AiCallError, aiErrorResponse, claudeComplete, isAnthropicReady } from "@/lib/anthropic";
 import { buildAiOrgContext } from "@/lib/ai-org-context";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
 import { prepareAiInput } from "@/lib/ai-input";
-import { AI_LIMIT_MESSAGE, reserveAiQuota } from "@/lib/ai-quota";
+import { reserveAiQuota } from "@/lib/ai-quota";
 
 const SYSTEM_PROMPT = `You are TouseOS AI for campus organizations (Greek life, club sports, general clubs).
 Help with dues reminders, event recaps, philanthropy reports, and budget explanations.
@@ -38,37 +38,18 @@ export async function POST(request: Request) {
     orgContext = await buildAiOrgContext(supabase, orgId);
   }
 
-  if (!isAnthropicConfigured()) {
-    return NextResponse.json({
-      response:
-        "AI assistant requires ANTHROPIC_API_KEY on the server. Add it to .env.local to enable dues reminders, event recaps, philanthropy reports, and budget explanations.",
-    });
-  }
-
-  const client = await getAnthropicClient();
-  if (!client) {
-    return NextResponse.json({ error: "AI not configured" }, { status: 503 });
-  }
+  if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
 
   // Counted in the database, so the limit holds across server instances.
-  if (!(await reserveAiQuota(user.id))) {
-    return NextResponse.json({ error: AI_LIMIT_MESSAGE }, { status: 429 });
-  }
+  if (!(await reserveAiQuota(user.id))) return aiErrorResponse("ai_quota");
 
   try {
-    const result = await client.messages.create({
-      model: ANTHROPIC_DEFAULT_MODEL,
-      max_tokens: 1500,
+    const response = await claudeComplete({
       system: SYSTEM_PROMPT + orgContext,
       messages: input.turns,
     });
-
-    const block = result.content.find((b) => b.type === "text");
-    const response = block && block.type === "text" ? block.text : "No response generated.";
-
     return NextResponse.json({ response });
   } catch (err: unknown) {
-    console.error("[ai] request failed", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "The assistant could not answer right now. Try again." }, { status: 502 });
+    return aiErrorResponse(err instanceof AiCallError ? err.code : "ai_failed");
   }
 }

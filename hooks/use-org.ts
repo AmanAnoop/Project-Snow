@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { loadActiveMembership } from "@/lib/active-org-membership";
 import { useActiveOrgContext } from "@/components/providers/active-org-provider";
 import type { RoleName } from "@/lib/permissions";
+import { DEFAULT_TIME_ZONE } from "@/lib/datetime";
 
 interface OrgContext {
   orgId: string | null;
@@ -12,6 +13,7 @@ interface OrgContext {
   role: RoleName;
   orgType: string;
   orgName: string;
+  orgTimeZone: string;
   loading: boolean;
   refresh: () => Promise<void>;
 }
@@ -22,6 +24,7 @@ function useOrgFallback(enabled: boolean): OrgContext {
   const [userId, setUserId] = useState<string | null>(null);
   const [orgType, setOrgType] = useState("");
   const [orgName, setOrgName] = useState("");
+  const [orgTimeZone, setOrgTimeZone] = useState(DEFAULT_TIME_ZONE);
   const [role, setRole] = useState<RoleName>("general_member");
   const [loading, setLoading] = useState(enabled);
 
@@ -43,6 +46,7 @@ function useOrgFallback(enabled: boolean): OrgContext {
       setOrgId(membership.orgId);
       setOrgType(membership.orgType);
       setOrgName(membership.orgName);
+      setOrgTimeZone(membership.orgTimeZone);
       setRole(membership.role);
     } else {
       setOrgId(null);
@@ -60,7 +64,7 @@ function useOrgFallback(enabled: boolean): OrgContext {
     refresh();
   }, [refresh, enabled]);
 
-  return { orgId, userId, role, orgType, orgName, loading, refresh };
+  return { orgId, userId, role, orgType, orgName, orgTimeZone, loading, refresh };
 }
 
 export function useOrg(): OrgContext {

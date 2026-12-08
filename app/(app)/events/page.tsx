@@ -13,6 +13,8 @@ import { eventEndsAt } from "@/lib/event-time";
 import { EventsCalendarGrid } from "@/components/events/events-calendar-grid";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
+import { dateKeyInZone } from "@/lib/datetime";
+import { formatDate } from "@/lib/utils";
 import {
   getEventsViewPreference,
   setEventsViewPreference,
@@ -26,7 +28,7 @@ const TABS = [
 ];
 
 export default function EventsPage() {
-  const { orgId, loading: orgLoading } = useOrg();
+  const { orgId, orgTimeZone, loading: orgLoading } = useOrg();
   const { can, loading: permLoading } = usePermissions();
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,7 +96,7 @@ export default function EventsPage() {
     if (!matchesQuery) return false;
 
     if (viewMode === "calendar" && selectedDate) {
-      return e.starts_at.slice(0, 10) === selectedDate;
+      return dateKeyInZone(e.starts_at, orgTimeZone) === selectedDate;
     }
 
     return true;
@@ -161,11 +163,7 @@ export default function EventsPage() {
           <span>
             Showing events on{" "}
             <span className="font-medium text-foreground">
-              {new Date(`${selectedDate}T12:00:00`).toLocaleDateString(undefined, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
+              {formatDate(selectedDate, "EEEE, MMMM d")}
             </span>
           </span>
           <button

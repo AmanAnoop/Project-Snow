@@ -1,4 +1,6 @@
 "use client";
+import { formatDate } from "@/lib/utils";
+import { useOrg } from "@/hooks/use-org";
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { BrowserQRCodeReader } from "@zxing/browser";
@@ -42,6 +44,7 @@ export default function CheckInPage() {
   const params = useParams();
   const eventId = params.id as string;
   const supabase = createClient();
+  const { orgTimeZone } = useOrg();
   const [event, setEvent] = useState<Record<string, unknown> | null>(null);
   const [orgId, setOrgId] = useState<string | null>(null);
   const [attendees, setAttendees] = useState<Attendee[]>([]);
@@ -480,7 +483,7 @@ export default function CheckInPage() {
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
-                      <p className="text-xs text-muted">Checked in {a.checked_in_at ? new Date(a.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
+                      <p className="text-xs text-muted">Checked in {a.checked_in_at ? formatDate(a.checked_in_at, "h:mm a", orgTimeZone) : ""}</p>
                     </div>
                     <button
                       type="button"
@@ -530,7 +533,7 @@ export default function CheckInPage() {
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
-                      <p className="text-xs text-muted">PNM checked in {p.checked_in_at ? new Date(p.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</p>
+                      <p className="text-xs text-muted">PNM checked in {p.checked_in_at ? formatDate(p.checked_in_at, "h:mm a", orgTimeZone) : ""}</p>
                     </div>
                     <button
                       type="button"

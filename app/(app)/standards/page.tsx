@@ -287,7 +287,7 @@ export default function StandardsPage() {
 
   async function fileAppeal() {
     if (!selected || !appealNotes.trim() || !orgId) return;
-    const notes = `${selected.notes ?? ""}\n\n[Appeal ${new Date().toLocaleDateString()}] ${appealNotes.trim()}`.trim();
+    const notes = `${selected.notes ?? ""}\n\n[Appeal ${formatDate(new Date())}] ${appealNotes.trim()}`.trim();
     const res = await fetch("/api/standards/cases", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

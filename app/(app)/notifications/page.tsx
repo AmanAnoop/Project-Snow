@@ -5,6 +5,7 @@ import { safeInternalPath } from "@/lib/safe-link";
 import { Bell, Check, CheckCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeToChanges } from "@/lib/realtime";
 import { Button, EmptyState, PageHeader, Tabs } from "@/components/ui";
 import { timeAgo } from "@/lib/utils";
 import type { Notification } from "@/types";
@@ -57,9 +58,11 @@ export default function NotificationsPage() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
     async function init() {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user || cancelled) return;
       setUserId(user.id);
       load();
 
@@ -78,21 +81,21 @@ export default function NotificationsPage() {
         setPreferences(parseNotificationPreferences(profile.notification_preferences));
       }
 
-      const channel = supabase
-        .channel("notifications")
-        .on("postgres_changes", {
+      if (cancelled) return;
+      unsubscribe = subscribeToChanges(supabase, "notifications-page", [
+        {
           event: "INSERT",
-          schema: "public",
           table: "notifications",
           filter: `user_id=eq.${user.id}`,
-        }, (payload) => {
-          setNotifications((prev) => [payload.new as Notification, ...prev]);
-        })
-        .subscribe();
-
-      return () => { supabase.removeChannel(channel); };
+          handler: (payload) => setNotifications((prev) => [payload.new as unknown as Notification, ...prev]),
+        },
+      ]);
     }
     init();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, [supabase, load]);
 
   async function markRead(id: string) {

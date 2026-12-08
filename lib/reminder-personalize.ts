@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/utils";
 export function personalizeReminderMessage(
   template: string,
   member: { full_name: string },
@@ -8,7 +9,7 @@ export function personalizeReminderMessage(
     ? (Number(payment.amount) - Number(payment.paid_amount)).toFixed(2)
     : "0.00";
   const dueLabel = payment?.due_date
-    ? new Date(payment.due_date).toLocaleDateString()
+    ? formatDate(payment.due_date)
     : "soon";
 
   return template

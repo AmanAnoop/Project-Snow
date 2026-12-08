@@ -13,6 +13,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { PhilanthropyCampaign } from "@/types";
 import { useOrg } from "@/hooks/use-org";
+import { campaignStatus } from "@/lib/status";
 
 const TOOLKIT = [
   {
@@ -42,7 +43,7 @@ const TOOLKIT = [
 ] as const;
 
 export default function PhilanthropyPage() {
-  const { orgId } = useOrg();
+  const { orgId, orgTimeZone } = useOrg();
   const [campaigns, setCampaigns] = useState<PhilanthropyCampaign[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState<typeof TOOLKIT[number] | null>(null);
@@ -107,7 +108,9 @@ export default function PhilanthropyPage() {
 
   const totalRaised = campaigns.reduce((s, c) => s + Number(c.raised_amount ?? 0), 0);
   const totalGoal = campaigns.reduce((s, c) => s + Number(c.goal_amount ?? 0), 0);
-  const activeCampaigns = campaigns.filter((c) => c.is_active);
+  // Status comes from the dates, so a campaign that ended is never "Active".
+  const statusOf = (c: (typeof campaigns)[number]) => campaignStatus(c, orgTimeZone);
+  const activeCampaigns = campaigns.filter((c) => statusOf(c) === "active");
 
   return (
     <div className="ds-page-stack">
@@ -148,7 +151,7 @@ export default function PhilanthropyPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-bold text-foreground">{campaign.title}</p>
-                      <Badge label={campaign.is_active ? "Active" : "Ended"} color={campaign.is_active ? "green" : "gray"} dot />
+                      <Badge label={{ active: "Active", scheduled: "Starts soon", ended: "Ended" }[statusOf(campaign)]} color={statusOf(campaign) === "active" ? "green" : statusOf(campaign) === "scheduled" ? "blue" : "gray"} dot />
                     </div>
                     {campaign.beneficiary && (
                       <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
@@ -183,7 +186,7 @@ export default function PhilanthropyPage() {
                       <Button variant="secondary" size="sm" icon={<QrCode size={12} />} className="w-full">Open page</Button>
                     </a>
                   )}
-                  {campaign.is_active && campaign.public_page_slug && (
+                  {statusOf(campaign) === "active" && campaign.public_page_slug && (
                     <a href={`/donate/${campaign.public_page_slug}`} className="flex-1">
                       <Button size="sm" icon={<DollarSign size={12} />} className="w-full bg-green-600 hover:bg-green-700">Donate</Button>
                     </a>

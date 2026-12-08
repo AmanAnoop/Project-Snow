@@ -1,46 +1,50 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeToChanges } from "@/lib/realtime";
+
+type ChangePayload = { eventType: string; new: Record<string, unknown>; old?: Record<string, unknown> };
 
 interface UseChatRealtimeOptions {
   roomId: string | null;
-  onMessage: (payload: { eventType: string; new: Record<string, unknown>; old?: Record<string, unknown> }) => void;
-  onReaction?: (payload: { eventType: string; new: Record<string, unknown>; old?: Record<string, unknown> }) => void;
+  onMessage: (payload: ChangePayload) => void;
+  onReaction?: (payload: ChangePayload) => void;
 }
 
 export function useChatRealtime({ roomId, onMessage, onReaction }: UseChatRealtimeOptions) {
+  // Handlers live in refs so a new callback identity does not tear the
+  // channel down and resubscribe on every render.
+  const onMessageRef = useRef(onMessage);
+  const onReactionRef = useRef(onReaction);
+  useEffect(() => {
+    onMessageRef.current = onMessage;
+    onReactionRef.current = onReaction;
+  }, [onMessage, onReaction]);
+
   useEffect(() => {
     if (!roomId) return;
-
     const supabase = createClient();
-    const channel = supabase
-      .channel(`chat-room-${roomId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "chat_messages", filter: `room_id=eq.${roomId}` },
-        (payload) => onMessage({
+    return subscribeToChanges(supabase, `chat-room-${roomId}`, [
+      {
+        event: "*",
+        table: "chat_messages",
+        filter: `room_id=eq.${roomId}`,
+        handler: (payload) => onMessageRef.current({
           eventType: payload.eventType,
           new: payload.new as Record<string, unknown>,
           old: payload.old as Record<string, unknown> | undefined,
         }),
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "chat_message_reactions" },
-        (payload) => {
-          if (!onReaction) return;
-          onReaction({
-            eventType: payload.eventType,
-            new: payload.new as Record<string, unknown>,
-            old: payload.old as Record<string, unknown> | undefined,
-          });
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [roomId, onMessage, onReaction]);
+      },
+      {
+        event: "*",
+        table: "chat_message_reactions",
+        handler: (payload) => onReactionRef.current?.({
+          eventType: payload.eventType,
+          new: payload.new as Record<string, unknown>,
+          old: payload.old as Record<string, unknown> | undefined,
+        }),
+      },
+    ]);
+  }, [roomId]);
 }

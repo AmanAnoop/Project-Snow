@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeToChanges } from "@/lib/realtime";
 
 export function useUnreadNotifications() {
   const [count, setCount] = useState(0);
@@ -23,27 +24,21 @@ export function useUnreadNotifications() {
     refresh();
 
     const supabase = createClient();
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    // The user lookup is async: if the effect is cleaned up before it
+    // resolves (StrictMode, fast navigation) we must not subscribe at all.
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
-    async function subscribe() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      channel = supabase
-        .channel("unread-notifications")
-        .on("postgres_changes", {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`,
-        }, () => refresh())
-        .subscribe();
-    }
-
-    subscribe();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (cancelled || !user) return;
+      unsubscribe = subscribeToChanges(supabase, "unread-notifications", [
+        { event: "*", table: "notifications", filter: `user_id=eq.${user.id}`, handler: () => refresh() },
+      ]);
+    });
 
     return () => {
-      if (channel) supabase.removeChannel(channel);
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [refresh]);
 

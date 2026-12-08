@@ -1,4 +1,5 @@
 "use client";
+import { nmeProgress } from "@/lib/nme-module-types";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -16,11 +17,10 @@ export function NmeProgressBanner({ orgId }: { orgId: string }) {
       const data = await res.json();
       const modules = (data.modules ?? []) as Array<{ id: string; is_required: boolean }>;
       const completed = new Set((data.completedModuleIds ?? []) as string[]);
-      const required = modules.filter((m) => m.is_required);
-      const done = required.filter((m) => completed.has(m.id)).length;
-      if (required.length > 0 && done < required.length) {
+      const p = nmeProgress(modules, completed);
+      if (p.total > 0 && p.done < p.total) {
         setIncomplete(true);
-        setProgress(`${done}/${required.length}`);
+        setProgress(`${p.done}/${p.total}`);
       }
     })();
   }, [orgId]);

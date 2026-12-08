@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getAnthropicClient, ANTHROPIC_DEFAULT_MODEL, isAnthropicConfigured } from "@/lib/anthropic";
+import { AiCallError, aiErrorResponse, claudeComplete, isAnthropicReady } from "@/lib/anthropic";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
-import { AI_LIMIT_MESSAGE, reserveAiQuota } from "@/lib/ai-quota";
+import { reserveAiQuota } from "@/lib/ai-quota";
 import { starterChecklist, tripTypesForProduct, type TravelProduct } from "@/lib/travel-config";
 
 const SYSTEM = `You are a campus travel planner for Greek chapters and club sports teams.
@@ -58,46 +58,32 @@ export async function POST(request: Request) {
 
   if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  if (!isAnthropicConfigured()) {
-    return NextResponse.json({
-      error: "AI not configured",
-      hint: "Add ANTHROPIC_API_KEY to config/keys/keys.env or Settings → API keys",
-    }, { status: 503 });
-  }
-
-  const client = await getAnthropicClient();
-  if (!client) return NextResponse.json({ error: "AI not configured" }, { status: 503 });
-
-  if (!(await reserveAiQuota(user.id))) {
-    return NextResponse.json({ error: AI_LIMIT_MESSAGE }, { status: 429 });
-  }
+  if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
+  if (!(await reserveAiQuota(user.id))) return aiErrorResponse("ai_quota");
 
   const tripTypes = tripTypesForProduct(product).map((t) => t.value).join(", ");
   const count = attendeeCount ?? 20;
 
+  let raw: string;
   try {
-    const result = await client.messages.create({
-      model: ANTHROPIC_DEFAULT_MODEL,
-      max_tokens: 2000,
+    raw = await claudeComplete({
       system: SYSTEM,
       messages: [{
         role: "user",
         content: `Product: ${product}\nAttendees: ${count}\nValid trip types: ${tripTypes}\nDefault checklist for formal: ${starterChecklist(product, "formal").join("; ")}\n\nPlan request: ${prompt.trim()}`,
       }],
     });
+  } catch (err) {
+    return aiErrorResponse(err instanceof AiCallError ? err.code : "ai_failed");
+  }
 
-    const block = result.content.find((b) => b.type === "text");
-    const raw = block && block.type === "text" ? block.text.trim() : "";
-    const jsonStart = raw.indexOf("{");
-    const jsonEnd = raw.lastIndexOf("}");
-    if (jsonStart === -1 || jsonEnd === -1) {
-      return NextResponse.json({ error: "Could not parse travel plan" }, { status: 500 });
-    }
-
+  const jsonStart = raw.indexOf("{");
+  const jsonEnd = raw.lastIndexOf("}");
+  if (jsonStart === -1 || jsonEnd === -1) return aiErrorResponse("ai_bad_output");
+  try {
     const plan = JSON.parse(raw.slice(jsonStart, jsonEnd + 1));
     return NextResponse.json({ plan });
-  } catch (err: unknown) {
-    console.error("[ai] travel plan failed", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Could not plan this trip right now. Try again." }, { status: 502 });
+  } catch {
+    return aiErrorResponse("ai_bad_output");
   }
 }

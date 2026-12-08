@@ -5,7 +5,7 @@ import { Heart, RefreshCw, TrendingUp } from "lucide-react";
 import {
   Alert, Badge, Button, Card, CardHeader, PageHeader, ProgressBar, StatCard,
 } from "@/components/ui";
-import { healthScoreLabel, type HealthMetricKey } from "@/lib/health-score";
+import { healthScoreLabel, type HealthMetricKey, metricsNeedingWork } from "@/lib/health-score";
 
 interface MetricMeta {
   score: number;
@@ -66,9 +66,7 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
   }
 
   const healthMeta = healthScoreLabel(composite);
-  const scoredValues = meta
-    ? Object.values(meta).filter((m) => m?.hasData).map((m) => m!.score)
-    : [];
+  const needsWork = metricsNeedingWork(meta);
 
   return (
     <div className="ds-page-stack">
@@ -107,9 +105,10 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
           icon={<TrendingUp size={18} />}
         />
         <StatCard
-          title={scoredValues.length ? "Needs work" : "Range"}
-          value={scoredValues.length ? Math.min(...scoredValues) : "—"}
-          deltaType="down"
+          title="Needs work"
+          value={metricsUsed ? needsWork.length : "—"}
+          delta={needsWork.length ? needsWork.map((k) => labels[k]).join(", ") : metricsUsed ? "All scored areas at 60 or above" : undefined}
+          deltaType={needsWork.length ? "down" : "neutral"}
           icon={<TrendingUp size={18} />}
         />
       </div>

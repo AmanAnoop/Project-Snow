@@ -1,4 +1,6 @@
 "use client";
+import { aiErrorMessage } from "@/lib/ai-errors";
+import toast from "react-hot-toast";
 
 import { useState } from "react";
 import {
@@ -47,14 +49,15 @@ export default function AiAssistantPage() {
       });
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error ?? "The assistant could not answer right now. Try again.");
+        const err = await res.json().catch(() => null);
+        throw new Error(aiErrorMessage(err));
       }
 
       const { response } = await res.json();
       setMessages((prev) => [...prev, { role: "assistant", content: response }]);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to get response";
+      toast.error(message);
       setMessages((prev) => [...prev, {
         role: "assistant",
         content: message,

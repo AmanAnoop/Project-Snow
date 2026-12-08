@@ -1,4 +1,5 @@
 "use client";
+import { formatDate } from "@/lib/utils";
 
 import { useState, useEffect, useCallback } from "react";
 import { Heart, Plus, RefreshCw, Star, Users } from "lucide-react";
@@ -172,7 +173,7 @@ export default function BigLittlePage() {
         action={
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={() => setSuggestMode(!suggestMode)}>
-              {suggestMode ? "Hide suggestions" : "AI suggestions"}
+              {suggestMode ? "Hide suggestions" : "Suggest matches"}
             </Button>
             <Button size="sm" icon={<Plus size={14} />} onClick={() => setMatchOpen(true)}>Create match</Button>
           </div>
@@ -185,7 +186,7 @@ export default function BigLittlePage() {
         <StatCard title="Revealed" value={revealed} deltaType="up" icon={<Heart size={18} />} />
       </div>
 
-      {/* AI Suggestions */}
+      {/* Suggested matches (scored from shared interests and majors; no AI call) */}
       {suggestMode && (
         <Card>
           <CardHeader title="Suggested matches" description="Based on shared interests, major, and hometown" icon={<Star size={16} />} />
@@ -312,7 +313,7 @@ export default function BigLittlePage() {
                       </td>
                       <td data-label="Score">{match.match_score != null ? `${match.match_score}%` : "—"}</td>
                       <td data-label="Status"><Badge label={match.status} color={match.status === "revealed" ? "green" : "blue"} /></td>
-                      <td data-label="Reveal">{match.reveal_date ? new Date(match.reveal_date).toLocaleDateString() : "—"}</td>
+                      <td data-label="Reveal">{match.reveal_date ? formatDate(match.reveal_date) : "—"}</td>
                       <td data-label="">
                         {match.status === "confirmed" && (
                           <Button size="sm" variant="secondary" onClick={() => updateMatchStatus(match.id, "revealed")}>
@@ -335,7 +336,7 @@ export default function BigLittlePage() {
         <EmptyState
           icon={<Heart size={24} />}
           title="No big/little matches yet"
-          description="Create matches manually or use AI suggestions based on member profiles."
+          description="Create matches manually or use suggested matches based on member profiles."
           action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setMatchOpen(true)}>Create match</Button>}
         />
       ) : null}

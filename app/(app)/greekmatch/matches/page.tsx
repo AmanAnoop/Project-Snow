@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { ArrowLeft, Heart, Send } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeToChanges } from "@/lib/realtime";
 import { Button, EmptyState, Spinner } from "@/components/ui";
 
 interface Match {
@@ -61,26 +62,17 @@ export default function GreekMatchMatchesPage() {
     if (!selectedMatch?.id) return;
     loadMessages(selectedMatch.id);
 
-    const channel = supabase
-      .channel(`match:${selectedMatch.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "greekmatch_messages",
-          filter: `match_id=eq.${selectedMatch.id}`,
-        },
-        (payload) => {
-          setMessages((prev) => [...prev, payload.new as Message]);
+    return subscribeToChanges(supabase, `match:${selectedMatch.id}`, [
+      {
+        event: "INSERT",
+        table: "greekmatch_messages",
+        filter: `match_id=eq.${selectedMatch.id}`,
+        handler: (payload) => {
+          setMessages((prev) => [...prev, payload.new as unknown as Message]);
           setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
         },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+      },
+    ]);
   }, [selectedMatch, supabase, loadMessages]);
 
   async function sendMessage() {

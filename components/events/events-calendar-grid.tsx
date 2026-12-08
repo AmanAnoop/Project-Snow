@@ -4,10 +4,8 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { Event } from "@/types";
-
-function eventDateKey(iso: string): string {
-  return iso.slice(0, 10);
-}
+import { useOrg } from "@/hooks/use-org";
+import { addDaysToKey, dateKeyInZone, formatInZone, todayInZone, weekdayOfKey } from "@/lib/datetime";
 
 export function EventsCalendarGrid({
   events,
@@ -19,30 +17,25 @@ export function EventsCalendarGrid({
   onSelectDate: (dateStr: string | null) => void;
 }) {
   const [monthOffset, setMonthOffset] = useState(0);
+  const { orgTimeZone } = useOrg();
+  // "Today" and each event's day are the chapter's calendar days, not UTC's
+  // and not the browser's.
+  const today = todayInZone(orgTimeZone);
 
   const { monthLabel, weeks, eventsByDate } = useMemo(() => {
-    const base = new Date();
-    base.setDate(1);
-    base.setMonth(base.getMonth() + monthOffset);
-    const year = base.getFullYear();
-    const month = base.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const startPad = firstDay.getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const [ty, tm] = today.split("-").map(Number);
+    const monthIndex = ty * 12 + (tm - 1) + monthOffset;
+    const year = Math.floor(monthIndex / 12);
+    const month = monthIndex % 12;
+    const firstKey = `${year}-${String(month + 1).padStart(2, "0")}-01`;
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const startPad = weekdayOfKey(firstKey);
 
     const cells: Array<{ dateStr: string; inMonth: boolean }> = [];
-    for (let i = 0; i < startPad; i++) {
-      const d = new Date(year, month, -startPad + i + 1);
-      cells.push({ dateStr: d.toISOString().slice(0, 10), inMonth: false });
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      cells.push({ dateStr, inMonth: true });
-    }
+    for (let i = startPad; i > 0; i--) cells.push({ dateStr: addDaysToKey(firstKey, -i), inMonth: false });
+    for (let d = 0; d < daysInMonth; d++) cells.push({ dateStr: addDaysToKey(firstKey, d), inMonth: true });
     while (cells.length % 7 !== 0) {
-      const last = new Date(cells[cells.length - 1].dateStr);
-      last.setDate(last.getDate() + 1);
-      cells.push({ dateStr: last.toISOString().slice(0, 10), inMonth: false });
+      cells.push({ dateStr: addDaysToKey(cells[cells.length - 1].dateStr, 1), inMonth: false });
     }
 
     const weeks: Array<Array<{ dateStr: string; inMonth: boolean }>> = [];
@@ -50,19 +43,17 @@ export function EventsCalendarGrid({
 
     const eventsByDate = new Map<string, Event[]>();
     for (const e of events) {
-      const key = eventDateKey(e.starts_at);
+      const key = dateKeyInZone(e.starts_at, orgTimeZone);
       if (!eventsByDate.has(key)) eventsByDate.set(key, []);
       eventsByDate.get(key)!.push(e);
     }
 
     return {
-      monthLabel: base.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+      monthLabel: formatInZone(firstKey, "monthYear"),
       weeks,
       eventsByDate,
     };
-  }, [events, monthOffset]);
-
-  const today = new Date().toISOString().slice(0, 10);
+  }, [events, monthOffset, today, orgTimeZone]);
 
   return (
     <div className="rounded-xl border border-border overflow-hidden bg-card">
@@ -94,6 +85,9 @@ export function EventsCalendarGrid({
                   key={dateStr}
                   type="button"
                   onClick={() => onSelectDate(isSelected ? null : dateStr)}
+                  aria-pressed={isSelected}
+                  aria-current={isToday ? "date" : undefined}
+                  aria-label={`${formatInZone(dateStr, "date")}${dayEvents.length ? `, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}` : ""}`}
                   className={`min-h-[72px] p-1.5 text-left transition-colors ${
                     inMonth ? "bg-card" : "bg-surface-1/50"
                   } ${isSelected ? "ring-2 ring-inset ring-greek-500 bg-greek-50 dark:bg-greek-950/30" : "hover:bg-surface-1"}`}

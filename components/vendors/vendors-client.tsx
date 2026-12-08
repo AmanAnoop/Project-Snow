@@ -1,4 +1,5 @@
 "use client";
+import { formatDate } from "@/lib/utils";
 
 import { useCallback, useEffect, useState } from "react";
 import { Building, Phone, Plus, Star } from "lucide-react";
@@ -160,7 +161,7 @@ export function VendorsClient() {
                             {u.event_label}
                             {u.amount != null && u.amount > 0 ? ` · $${u.amount}` : ""}
                             {" · "}
-                            {new Date(u.logged_at).toLocaleDateString()}
+                            {formatDate(u.logged_at)}
                           </p>
                         ))}
                       </div>

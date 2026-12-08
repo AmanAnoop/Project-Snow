@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { loadActiveMembership } from "@/lib/active-org-membership";
 import type { RoleName } from "@/lib/permissions";
+import { DEFAULT_TIME_ZONE } from "@/lib/datetime";
 
 export interface ActiveOrgSnapshot {
   orgId: string;
@@ -19,6 +20,7 @@ export interface ActiveOrgSnapshot {
   role: RoleName;
   orgType: string;
   orgName: string;
+  orgTimeZone?: string;
 }
 
 interface ActiveOrgContextValue {
@@ -27,6 +29,7 @@ interface ActiveOrgContextValue {
   role: RoleName;
   orgType: string;
   orgName: string;
+  orgTimeZone: string;
   loading: boolean;
   refresh: () => Promise<void>;
 }
@@ -65,6 +68,7 @@ export function ActiveOrgProvider({
           role: membership.role,
           orgType: membership.orgType,
           orgName: membership.orgName,
+          orgTimeZone: membership.orgTimeZone,
         });
       } else {
         setSnapshot(null);
@@ -80,6 +84,7 @@ export function ActiveOrgProvider({
     role: snapshot?.role ?? "general_member",
     orgType: snapshot?.orgType ?? "",
     orgName: snapshot?.orgName ?? "",
+    orgTimeZone: snapshot?.orgTimeZone ?? DEFAULT_TIME_ZONE,
     loading,
     refresh: async () => {
       await refresh();
