@@ -140,3 +140,39 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 ### Events calendar
 - Keyboard: one tab stop for the month; arrow keys move between days (crossing into the next or
   previous month), Home/End jump to the start/end of the week, Page Up/Page Down change month.
+
+## Phase 3 & 4 — events as the hub, template-driven risk (migration 079, applied)
+
+### Create Event
+- New fields: **Expected guests** and **Off campus**. As you fill in the form it tells you the
+  risk tier and which checklist sections the event will get.
+- Creating an event now sets up its plan automatically: a risk checklist built from templates,
+  tasks with due dates counted back from the event (each owned by a position — Risk Chair,
+  Social Chair, Treasurer… — and assigned to whoever holds it), the forms attendees sign (waiver,
+  guest list) and a starting budget. A "Mixer, alcohol, 120 guests, off campus" gets the Every
+  event, Alcohol, Off campus, More than 100 guests and Social sections (17 items, 5 sober
+  monitors), 11 tasks, a waiver and a guest list, and a budget with vendor, transport and security
+  lines.
+
+### Event page
+- New **event plan** with tabs: Risk, Tasks, Forms, Budget & reimbursements, and Trip (when one
+  is linked). Older events get a "Set up event plan" button.
+- **Risk tab:** each item shows what proof it needs — upload a file (stored privately), write the
+  details, or name the people (e.g. sober monitors from the roster). The page lists what is still
+  missing. Approval buttons appear for the roles the tier needs: low risk → Risk Chair; high risk
+  → President, plus Advisor when the chapter has one. Approvals can be withdrawn.
+- **Cannot be approved without proof** — enforced by the database: an approval is refused while
+  any required item lacks its proof, only someone holding the role can give it, the last approval
+  marks the checklist and the event approved, and un-checking an item or withdrawing an approval
+  reopens both.
+
+### Home → My to-dos
+- Members going to an event see "Sign: Event waiver — …" until they sign, due the day before.
+
+### Risk Management
+- Checklists that belong to an event link to the event's checklist and approvals. Existing
+  checklists were copied into the new item model with the same items; approved ones stay approved.
+
+### Data links (migration 079)
+- Events: expected attendance, off campus. Tasks: owning position, blueprint key. Forms and trips
+  can belong to an event. Reimbursements can point at a budget line.

@@ -30,6 +30,8 @@ export interface TodoInputs {
   tasks?: Array<{ id: string; title: string; due_date?: string | null; status?: string | null }>;
   formsLeft?: number;
   rsvps?: Array<{ id: string; title: string; starts_at: string }>;
+  /** Forms tied to events the member is going to, not yet signed. */
+  eventForms?: Array<{ id: string; title: string; eventStartsAt: string }>;
   nme?: { done: number; total: number } | null;
   studyHours?: { logged: number; goal: number; periodLabel: string } | null;
 }
@@ -103,6 +105,18 @@ export function buildMemberTodos(
       href: `/events/${e.id}`,
       due: e.starts_at,
       urgency: urgencyForDay(dayKey, timeZone, now) === "normal" ? "normal" : "soon",
+    });
+  }
+
+  for (const f of input.eventForms ?? []) {
+    const dayKey = addDaysToKey(dateKeyInZone(f.eventStartsAt, timeZone), -1);
+    todos.push({
+      id: `event_form:${f.id}`,
+      kind: "form",
+      title: `Sign: ${f.title}`,
+      href: `/forms/${f.id}/fill`,
+      due: dayKey,
+      urgency: urgencyForDay(dayKey, timeZone, now),
     });
   }
 
@@ -265,6 +279,37 @@ export async function getMemberTodos(
           .filter((e) => !done.has(String(e.id)))
           .slice(0, 5)
           .map((e) => ({ id: String(e.id), title: String(e.title), starts_at: String(e.starts_at) }));
+      }),
+
+    // Event forms (waiver, guest list) for upcoming events the member is going to.
+    memberId &&
+      safe(async () => {
+        const { data: going } = await supabase
+          .from("event_rsvps")
+          .select("event_id, events!inner(id, starts_at)")
+          .eq("member_id", memberId)
+          .eq("status", "going")
+          .gte("events.starts_at", now.toISOString());
+        const starts = new Map<string, string>();
+        for (const r of (going ?? []) as Array<{ event_id: string; events: { starts_at: string } | { starts_at: string }[] }>) {
+          const ev = Array.isArray(r.events) ? r.events[0] : r.events;
+          if (ev) starts.set(String(r.event_id), String(ev.starts_at));
+        }
+        if (starts.size === 0) return;
+        const { data: forms } = await supabase
+          .from("forms")
+          .select("id, title, event_id")
+          .in("event_id", [...starts.keys()]);
+        if (!forms?.length) return;
+        const { data: done } = await supabase
+          .from("form_responses")
+          .select("form_id")
+          .eq("member_id", memberId)
+          .in("form_id", forms.map((f) => f.id));
+        const signed = new Set((done ?? []).map((d) => String(d.form_id)));
+        input.eventForms = forms
+          .filter((f) => !signed.has(String(f.id)))
+          .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! }));
       }),
 
     // Study hours: only when the chapter set a weekly goal

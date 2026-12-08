@@ -39,6 +39,15 @@ describe("buildMemberTodos", () => {
     ).toEqual([]);
   });
 
+  it("asks members going to an event to sign its forms the day before", () => {
+    const [t] = buildMemberTodos(
+      { eventForms: [{ id: "f1", title: "Event waiver — Mixer", eventStartsAt: "2026-03-14T02:00:00Z" }] },
+      opts,
+    );
+    // Event is Mar 13 at 9pm Chicago → due Mar 12, which is within 3 days.
+    expect(t).toMatchObject({ kind: "form", title: "Sign: Event waiver — Mixer", due: "2026-03-12", urgency: "soon", href: "/forms/f1/fill" });
+  });
+
   it("uses the chapter's calendar day for due dates", () => {
     // Due Mar 10 is today in Chicago, so it is due soon, not overdue.
     const [t] = buildMemberTodos({ tasks: [{ id: "a", title: "x", due_date: "2026-03-10" }] }, opts);

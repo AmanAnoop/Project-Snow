@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveEventCoverUrl } from "@/lib/event-cover";
+import { applyEventBlueprint } from "@/lib/event-hub";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { riskTier } from "@/lib/risk-model";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -32,7 +35,17 @@ export async function POST(request: Request) {
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
     riskLevel, budgetAmount, dresscode, playlistUrl, theme, isPrivate,
     coverImageUrl, isPointOpportunity, pointValue, pointCategory,
+    expectedAttendance, offCampus,
   } = body;
+
+  const attendance = expectedAttendance != null && expectedAttendance !== "" ? Math.max(0, Math.round(Number(expectedAttendance) || 0)) : null;
+  // The risk tier comes from what the event involves, not a hand-picked level.
+  const tier = riskTier({
+    eventType: String(type ?? "other"),
+    alcohol: Boolean(alcohol),
+    offCampus: Boolean(offCampus),
+    expectedAttendance: attendance ?? 0,
+  });
 
   let resolvedCover = coverImageUrl ?? null;
   if (!resolvedCover && (location || address)) {
@@ -54,7 +67,9 @@ export async function POST(request: Request) {
     waitlist_enabled: waitlistEnabled ?? false,
     show_guest_list: showGuestList ?? false,
     alcohol: alcohol ?? false,
-    risk_level: riskLevel ?? "low",
+    risk_level: tier === "high" ? "high" : (riskLevel ?? "low"),
+    expected_attendance: attendance,
+    off_campus: Boolean(offCampus),
     budget_amount: budgetAmount,
     dress_code: dresscode,
     playlist_url: playlistUrl,
@@ -78,5 +93,17 @@ export async function POST(request: Request) {
     metadata: { title, type, risk_level: riskLevel },
   });
 
-  return NextResponse.json(data, { status: 201 });
+  // Risk checklist, tasks, forms and budget for this kind of event.
+  let blueprint: Awaited<ReturnType<typeof applyEventBlueprint>> | null = null;
+  if (data.status !== "draft") {
+    blueprint = await applyEventBlueprint(supabase, data, {
+      actorId: user.id,
+      timeZone: await loadOrgTimeZone(supabase, orgId),
+    });
+  }
+
+  return NextResponse.json(
+    { ...data, blueprint: blueprint ? { tier: blueprint.blueprint.tier, created: blueprint.created, errors: blueprint.errors } : null },
+    { status: 201 },
+  );
 }

@@ -1,6 +1,7 @@
 import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
+import { EventHub } from "@/components/events/event-hub";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -198,6 +199,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
         </div>
       </section>
+
+      <EventHub eventId={id} />
 
       <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
       <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />

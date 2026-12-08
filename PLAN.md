@@ -131,6 +131,18 @@ Migration `078_foundations.sql`: `org_positions`, `org_position_holders`, `activ
 
 ## Phase 3 — connect the modules
 
+**Done (migration 079 dry-run with a full mixer scenario, then applied):** event hub links
+(`events.expected_attendance/off_campus`, `tasks.assigned_position/blueprint_key`,
+`forms.event_id`, `greek_travel_trips.event_id`, `reimbursements.budget_line_id`),
+`lib/event-blueprint.ts` (tested), `lib/event-hub.ts` (`applyEventBlueprint`, run on event
+create and from "Set up event plan"), `/api/events/[id]/hub`, `<EventHub>` tabs on the event page
+(Risk, Tasks, Forms, Budget & reimbursements, Trip). Event forms feed "My to-dos".
+**Deliberately not done:** a trigger writing paid reimbursements into `budget_lines.actual` — the
+existing budget sync recomputes actuals and would double-count; linking via `budget_line_id` in
+that sync is the follow-up. Standards/sanction links and hardship → payment plan are still open.
+Overview / RSVPs / Photos / Debrief remain the existing sections above the new tabs rather than
+tabs of their own.
+
 Migration `079_module_links.sql`: every column/table in the brief (`greek_travel_trips.event_id`,
 `reimbursements.budget_line_id`, `standards_cases.incident_report_id/governance_meeting_id`,
 `sanction_obligations`, maintenance/study-hours/PNM/task/form columns, hardship → plan link),
@@ -142,6 +154,16 @@ budget. Event detail page gets tabs: Overview, RSVPs & check-in, Risk, Tasks, Fo
 Budget & reimbursements, Trip, Photos, Debrief.
 
 ## Phase 4 — interactive modules
+
+**Risk done:** `risk_templates`, `risk_template_items` (seeded from `lib/risk-model.ts`; a test
+checks they match), `risk_checklist_items` (proof: file / note / people), `risk_approvals`
+(policy: only the role holder, as themselves). `risk_checklist_blockers` now covers items, proof
+and approvals; triggers refuse approvals without proof, finalize on the last approval, reopen on
+un-check or withdrawal. Dry-run on live data: approval refused without proof (listing exactly what
+is missing), refused for the wrong role, approved after proof + President, reopened after
+un-checking. 3 existing checklists backfilled into items (2 approved stay approved).
+Still open in Phase 4: day-of mode, debrief, incident → standards case; then tasks, recruitment,
+reimbursements, travel, forms, standards, housing, study hours.
 
 Migration `080_risk_templates.sql`: `risk_templates`, `risk_template_items`,
 `risk_checklist_items`, `risk_monitor_assignments`, `risk_guest_list`, approvals; seed templates
@@ -164,7 +186,8 @@ percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a 
   the server touches payments, so it waits for approval.
 
 ## Drop later — needs approval
-- `risk_checklists` boolean columns (after the template model has run for a while).
+- `risk_checklists` boolean columns (after the template model has run for a while; every
+  checklist now has items).
 - `member_profiles.preferred_name` (after all readers use `profiles`).
 
 ## Rollout

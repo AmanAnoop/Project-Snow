@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect, useCallback } from "react";
 import { AlertTriangle, Calendar, CheckCircle2, Plus, Shield } from "lucide-react";
 import toast from "react-hot-toast";
@@ -34,6 +35,8 @@ interface RiskChecklist {
   approved: boolean;
   notes: string | null;
   metadata?: Record<string, unknown> | null;
+  template_model?: boolean;
+  tier?: "low" | "high" | null;
   created_at: string;
 }
 
@@ -277,7 +280,11 @@ export default function RiskPage() {
                     <Badge label={label} color={color} />
                     {c.approved
                       ? <Badge label="Approved" color="green" dot />
-                      : (
+                      : c.template_model && c.event_id ? (
+                        <Link href={`/events/${c.event_id}`} className="text-xs font-medium text-greek-700 underline">
+                          Open checklist & approvals
+                        </Link>
+                      ) : (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -291,7 +298,7 @@ export default function RiskPage() {
                     }
                   </div>
                 </div>
-                {!c.approved && blockers.length > 0 && (
+                {!c.approved && !c.template_model && blockers.length > 0 && (
                   <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">
                     Can&apos;t approve yet. Still needed: {blockers.join(", ")}.
                   </p>
