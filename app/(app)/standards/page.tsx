@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { CaseObligations } from "@/components/standards/case-obligations";
+import { localInputToIso } from "@/lib/datetime-local";
 import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
@@ -249,8 +251,9 @@ export default function StandardsPage() {
 
   async function scheduleMeeting() {
     if (!orgId || !meetingForm.caseId || !meetingForm.date) return;
+    // A date and time typed in the browser is local time; send a real instant.
     const hearingAt = meetingForm.time
-      ? `${meetingForm.date}T${meetingForm.time}:00`
+      ? localInputToIso(`${meetingForm.date}T${meetingForm.time}`)
       : meetingForm.date;
     const attendeeNames = meetingForm.attendeeIds
       .map((id) => members.find((m) => m.id === id)?.full_name)
@@ -513,6 +516,8 @@ export default function StandardsPage() {
                 </Button>
               </div>
             </div>
+
+            {orgId && <CaseObligations orgId={orgId} caseId={selected.id} hasRespondent={Boolean(selected.respondent_id)} />}
 
             <div>
               <p className="text-xs text-muted-foreground font-medium mb-2">Restorative actions</p>

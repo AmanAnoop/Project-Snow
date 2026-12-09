@@ -48,6 +48,11 @@ describe("buildMemberTodos", () => {
     expect(t).toMatchObject({ kind: "form", title: "Sign: Event waiver — Mixer", due: "2026-03-12", urgency: "soon", href: "/forms/f1/fill" });
   });
 
+  it("lists open standards obligations with their due date", () => {
+    const [t] = buildMemberTodos({ obligations: [{ id: "o1", description: "Alcohol education course", due_date: "2026-03-05" }] }, opts);
+    expect(t).toMatchObject({ kind: "obligation", href: "/standards/mine", urgency: "overdue" });
+  });
+
   it("uses the chapter's calendar day for due dates", () => {
     // Due Mar 10 is today in Chicago, so it is due soon, not overdue.
     const [t] = buildMemberTodos({ tasks: [{ id: "a", title: "x", due_date: "2026-03-10" }] }, opts);

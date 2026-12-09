@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     notes,
     panelLevel,
     panelMemberIds,
+    incidentReportId,
   } = body;
 
   if (!orgId || !description) {
@@ -72,12 +73,18 @@ export async function POST(request: Request) {
       notes: notes || null,
       panel_level: panelLevel || null,
       panel_member_ids: Array.isArray(panelMemberIds) ? panelMemberIds : [],
+      incident_report_id: incidentReportId || null,
       status: "open",
     })
     .select()
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // An incident referred to standards is marked as such.
+  if (incidentReportId) {
+    await supabase.from("incident_reports").update({ status: "referred" }).eq("id", incidentReportId).eq("org_id", orgId);
+  }
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
@@ -98,7 +105,7 @@ export async function PATCH(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { caseId, orgId, sanctions, restorativeActions, status, notes } = body;
+  const { caseId, orgId, sanctions, restorativeActions, status, notes, hearingDate } = body;
 
   if (!caseId || !orgId) {
     return NextResponse.json({ error: "caseId and orgId required" }, { status: 400 });
@@ -127,6 +134,8 @@ export async function PATCH(request: Request) {
     }
   }
   if (notes !== undefined) updates.notes = notes;
+  // The page has always sent this when scheduling a hearing; it was dropped.
+  if (hearingDate !== undefined) updates.hearing_date = hearingDate || null;
 
   const { data: updated, error } = await supabase
     .from("standards_cases")

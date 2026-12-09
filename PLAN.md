@@ -139,7 +139,12 @@ create and from "Set up event plan"), `/api/events/[id]/hub`, `<EventHub>` tabs 
 (Risk, Tasks, Forms, Budget & reimbursements, Trip). Event forms feed "My to-dos".
 **Deliberately not done:** a trigger writing paid reimbursements into `budget_lines.actual` — the
 existing budget sync recomputes actuals and would double-count; linking via `budget_line_id` in
-that sync is the follow-up. Standards/sanction links and hardship → payment plan are still open.
+that sync — done: `splitReimbursementsForBudget` counts paid reimbursements on their linked line
+once, event budgets only see their event's reimbursements and no dues, and "latest budget"
+lookups skip event budgets. Hardship → payment plan done (approved plan requests create the plan).
+Standards done (migration 080, dry-run then applied): `standards_cases.incident_report_id /
+governance_meeting_id`, `sanction_obligations` (fines are charges, completed when paid; last
+obligation closes a resolved case), member view `/standards/mine`, incident → case referral.
 Overview / RSVPs / Photos / Debrief remain the existing sections above the new tabs rather than
 tabs of their own.
 

@@ -186,3 +186,18 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
   chapter's dues or donations.
 - Reimbursement form: after picking an event you can pick the event's budget line. When the
   reimbursement is paid, it counts on that line (once) and the event's budget refreshes.
+
+### Standards (migration 080, applied)
+- **Obligations:** a case can now carry obligations — fine, service hours, education, probation
+  or other — each with a due date. Standards officers mark them done or waived; the member can
+  never mark their own.
+- **Fines are real charges:** adding a fine puts a "Standards fine" charge on the member's dues
+  (no case details on it). Paying it completes the obligation automatically.
+- **Cases close themselves:** when the last open obligation of a resolved case is done or waived,
+  the case closes.
+- **Members** see their open obligations in My to-dos and on a new "My obligations" page
+  (`/standards/mine`), which shows only their own — never the case file.
+- **Incidents → cases:** Risk Management has "Refer to standards" on open incidents; it opens a
+  standards case linked to the incident and marks the incident referred.
+- **Fixed:** scheduling a hearing never saved the hearing date (the API ignored it), and the time
+  was read as UTC. Both fixed.

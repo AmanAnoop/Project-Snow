@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { mutate } from "@/lib/client/mutate";
 import { useState, useEffect, useCallback } from "react";
 import { AlertTriangle, Calendar, CheckCircle2, Plus, Shield } from "lucide-react";
 import toast from "react-hot-toast";
@@ -160,6 +161,25 @@ export default function RiskPage() {
     setNotes("");
     setSelectedEventId("");
     load(orgId);
+  }
+
+  // Opens a standards case from an incident; the incident is marked referred.
+  async function referIncident(inc: Record<string, unknown>) {
+    if (!orgId) return;
+    const r = await mutate(
+      "/api/standards/cases",
+      {
+        method: "POST",
+        body: {
+          orgId,
+          caseType: "conduct",
+          description: `From incident report (${formatDate(String(inc.created_at))}): ${String(inc.description)}`,
+          incidentReportId: String(inc.id),
+        },
+      },
+      { success: "Standards case opened" },
+    );
+    if (r.ok) setIncidents((prev) => prev.map((x) => (x.id === inc.id ? { ...x, status: "referred" } : x)));
   }
 
   async function approveChecklist(id: string) {
@@ -351,7 +371,12 @@ export default function RiskPage() {
                   {Boolean(inc.is_anonymous) && <Badge label="Anonymous" color="blue" />}
                 </div>
                 <p className="text-sm line-clamp-2">{String(inc.description)}</p>
-                <p className="text-xs text-muted-foreground mt-1">{formatDate(String(inc.created_at))}</p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-xs text-muted-foreground">{formatDate(String(inc.created_at))}</p>
+                  {can("manage_incidents") && inc.status !== "referred" && inc.status !== "resolved" && (
+                    <Button size="sm" variant="ghost" onClick={() => referIncident(inc)}>Refer to standards</Button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

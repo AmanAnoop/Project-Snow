@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeLedger, type LedgerCharge } from "@/lib/finance-ledger";
 import { DEFAULT_TIME_ZONE, addDaysToKey, dateKeyInZone, isPastDateKey, todayInZone } from "@/lib/datetime";
 
-export type TodoKind = "dues" | "task" | "form" | "rsvp" | "nme" | "study_hours";
+export type TodoKind = "dues" | "task" | "form" | "rsvp" | "nme" | "study_hours" | "obligation";
 export type TodoUrgency = "overdue" | "soon" | "normal";
 
 export interface Todo {
@@ -30,6 +30,8 @@ export interface TodoInputs {
   tasks?: Array<{ id: string; title: string; due_date?: string | null; status?: string | null }>;
   formsLeft?: number;
   rsvps?: Array<{ id: string; title: string; starts_at: string }>;
+  /** Open standards obligations (fines are already in dues). */
+  obligations?: Array<{ id: string; description: string; due_date: string | null }>;
   /** Forms tied to events the member is going to, not yet signed. */
   eventForms?: Array<{ id: string; title: string; eventStartsAt: string }>;
   nme?: { done: number; total: number } | null;
@@ -117,6 +119,17 @@ export function buildMemberTodos(
       href: `/forms/${f.id}/fill`,
       due: dayKey,
       urgency: urgencyForDay(dayKey, timeZone, now),
+    });
+  }
+
+  for (const o of input.obligations ?? []) {
+    todos.push({
+      id: `obligation:${o.id}`,
+      kind: "obligation",
+      title: o.description,
+      href: "/standards/mine",
+      due: o.due_date,
+      urgency: urgencyForDay(o.due_date, timeZone, now),
     });
   }
 
@@ -310,6 +323,18 @@ export async function getMemberTodos(
         input.eventForms = forms
           .filter((f) => !signed.has(String(f.id)))
           .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! }));
+      }),
+
+    // Standards obligations (not fines: those are charges, counted under dues).
+    memberId &&
+      safe(async () => {
+        const { data } = await supabase
+          .from("sanction_obligations")
+          .select("id, description, due_date, kind")
+          .eq("member_id", memberId)
+          .eq("status", "open")
+          .neq("kind", "fine");
+        input.obligations = (data ?? []).map((o) => ({ id: String(o.id), description: String(o.description), due_date: (o.due_date as string | null) ?? null }));
       }),
 
     // Study hours: only when the chapter set a weekly goal
