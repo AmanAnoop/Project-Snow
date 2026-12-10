@@ -9,6 +9,8 @@ import { createClient } from "@/lib/supabase/client";
 import { mutate } from "@/lib/client/mutate";
 import { APPROVAL_ROLES, itemBlocker, type ProofKind } from "@/lib/risk-model";
 import { formatCurrency } from "@/lib/utils";
+import { canDebrief, eventPhase } from "@/lib/event-phase";
+import { DayOfPanel, DebriefPanel } from "@/components/events/event-day-of";
 
 interface Item {
   id: string;
@@ -28,7 +30,16 @@ interface Item {
 }
 
 interface Hub {
-  event: { id: string; org_id: string; title: string; risk_approved: boolean | null };
+  event: {
+    id: string;
+    org_id: string;
+    title: string;
+    starts_at: string;
+    ends_at: string | null;
+    expected_attendance: number | null;
+    risk_approved: boolean | null;
+    awaiting_risk_approval?: boolean;
+  };
   role: string;
   canManage: boolean;
   checklist: null | {
@@ -344,6 +355,12 @@ export function EventHub({ eventId }: { eventId: string }) {
     void load();
   }, [load]);
 
+  const phase = hub ? eventPhase(hub.event.starts_at, hub.event.ends_at) : "before";
+  // On the day, open on the day-of view.
+  useEffect(() => {
+    if (phase === "day_of") setTab((t) => (t === "risk" ? "dayof" : t));
+  }, [phase]);
+
   const counts = useMemo(() => {
     if (!hub) return {};
     return {
@@ -364,15 +381,34 @@ export function EventHub({ eventId }: { eventId: string }) {
     <section aria-label="Event plan" className="space-y-4">
       <Tabs
         tabs={[
+          ...(phase === "day_of" ? [{ id: "dayof", label: "Day of" }] : []),
           { id: "risk", label: "Risk" },
           { id: "tasks", label: "Tasks", count: counts.tasks },
           { id: "forms", label: "Forms", count: counts.forms },
           { id: "budget", label: "Budget & reimbursements" },
           ...(hub.trip ? [{ id: "trip", label: "Trip" }] : []),
+          ...(hub.canManage && canDebrief(hub.event.starts_at) ? [{ id: "debrief", label: "Debrief" }] : []),
         ]}
         active={tab}
         onChange={setTab}
       />
+
+      {hub.event.awaiting_risk_approval && (
+        <Alert type="warning" title="Held as a draft until the risk checklist is approved." description="Members can't see it or RSVP yet. High-risk events need the President's approval." />
+      )}
+
+      {tab === "dayof" && (
+        <DayOfPanel
+          eventId={eventId}
+          orgId={hub.event.org_id}
+          items={(hub.checklist?.items ?? []).map((i) => ({ key: i.key, label: i.label, proof_kind: i.proof_kind, proof_note: i.proof_note, people: i.people }))}
+          people={hub.people}
+          approved={Boolean(hub.checklist?.approved || hub.event.risk_approved)}
+          canManage={hub.canManage}
+        />
+      )}
+
+      {tab === "debrief" && <DebriefPanel eventId={eventId} expected={hub.event.expected_attendance} />}
 
       {tab === "risk" && <RiskTab hub={hub} reload={() => void load()} />}
 
