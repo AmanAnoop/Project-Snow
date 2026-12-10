@@ -187,7 +187,9 @@ export default function NewEventPage() {
 
     const data = await res.json();
     const made = data.blueprint?.created;
-    toast.success(
+    if (data.heldForApproval) {
+      toast.success("Event created as a draft. It goes live once its risk checklist is approved by the President.", { duration: 6000 });
+    } else toast.success(
       made && (made.tasks || made.items)
         ? `Event created with ${made.tasks} tasks and a ${data.blueprint.tier}-risk checklist`
         : "Event created!",
