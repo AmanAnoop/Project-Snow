@@ -1,16 +1,23 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Plus, Shield } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { mutate } from "@/lib/client/mutate";
+import { useState, useEffect, useCallback } from "react";
+import { AlertTriangle, Calendar, CheckCircle2, Plus, Shield } from "lucide-react";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/use-permissions";
-import { createClient } from "@/lib/supabase/client";
+import { useOrg } from "@/hooks/use-org";
 import {
-  Alert, Badge, Button, Card, CardHeader,
+  Alert, Badge, Button, Card, CardHeader, Select,
   EmptyState, Modal, PageHeader, ProgressBar, StatCard,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
+import {
+  RISK_CHECKLIST_ITEMS,
+  riskLabel,
+  riskApprovalBlockers,
+} from "@/lib/risk-config";
 
 interface RiskChecklist {
   id: string;
@@ -27,90 +34,139 @@ interface RiskChecklist {
   risk_score: number | null;
   approved: boolean;
   notes: string | null;
+  metadata?: Record<string, unknown> | null;
+  template_model?: boolean;
+  tier?: "low" | "high" | null;
   created_at: string;
 }
 
-const CHECKLIST_ITEMS = [
-  { key: "alcohol_policy", label: "Alcohol policy checklist completed", risk: 20 },
-  { key: "sober_monitors_assigned", label: "Sober monitors assigned", risk: 15 },
-  { key: "guest_ratio_checked", label: "Guest ratio within limits", risk: 10 },
-  { key: "venue_contract_uploaded", label: "Venue contract uploaded", risk: 10 },
-  { key: "transportation_plan", label: "Transportation plan in place", risk: 15 },
-  { key: "security_plan", label: "Security/door plan confirmed", risk: 15 },
-  { key: "emergency_plan", label: "Emergency action plan ready", risk: 10 },
-  { key: "food_water_plan", label: "Food and water available", risk: 5 },
-];
-
 export default function RiskPage() {
-  const supabase = createClient();
   const { can, loading: permLoading } = usePermissions();
   const [checklists, setChecklists] = useState<RiskChecklist[]>([]);
   const [loading, setLoading] = useState(true);
-  const [orgId, setOrgId] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [events, setEvents] = useState<Array<{ id: string; title: string; starts_at: string }>>([]);
-
-  const [newChecklist, setNewChecklist] = useState<Record<string, boolean>>({
-    alcohol_policy: false,
-    sober_monitors_assigned: false,
-    guest_ratio_checked: false,
-    venue_contract_uploaded: false,
-    transportation_plan: false,
-    security_plan: false,
-    emergency_plan: false,
-    food_water_plan: false,
-  });
+  const { orgId } = useOrg();
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const router = useRouter();
+  const [events, setEvents] = useState<Array<{ id: string; title: string; starts_at: string; alcohol?: boolean | null }>>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
-  const [notes, setNotes] = useState("");
+  const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [incidentForm, setIncidentForm] = useState({
+    description: "",
+    severity: "medium",
+    isAnonymous: false,
+    reportType: "general",
+    involvedParties: "",
+  });
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const [ckRes, evRes] = await Promise.all([
-      supabase.from("risk_checklists").select("*").eq("org_id", oid).order("created_at", { ascending: false }),
-      supabase.from("events").select("id, title, starts_at").eq("org_id", oid).gte("starts_at", new Date().toISOString()).order("starts_at").limit(20),
+    const [ckRes, evRes, incRes] = await Promise.all([
+      fetch(`/api/risk/checklists?org_id=${encodeURIComponent(oid)}`),
+      fetch(`/api/events?org_id=${encodeURIComponent(oid)}`).then(async (r) => {
+        if (!r.ok) return { data: [] };
+        const all = (await r.json()) as Array<{ id: string; title: string; starts_at: string }>;
+        const now = new Date().toISOString();
+        return {
+          data: all
+            .filter((e) => new Date(e.starts_at) >= new Date(now))
+            .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
+            .slice(0, 20),
+        };
+      }),
+      fetch(`/api/incidents?org_id=${oid}`).then((r) => (r.ok ? r.json() : [])),
     ]);
-    setChecklists((ckRes.data ?? []) as RiskChecklist[]);
+    setChecklists(ckRes.ok ? ((await ckRes.json()) as RiskChecklist[]) : []);
     setEvents((evRes.data ?? []) as Array<{ id: string; title: string; starts_at: string }>);
+    setIncidents(Array.isArray(incRes) ? incRes : []);
     setLoading(false);
-  }, [supabase]);
+  }, []);
 
-  useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data: m } = await supabase.from("org_members").select("org_id").eq("user_id", user.id).limit(1).single();
-      if (m) { setOrgId(m.org_id); load(m.org_id); }
-    }
-    init();
-  }, [supabase, load]);
-
-  function computeRiskScore(items: Record<string, boolean>) {
-    const completed = CHECKLIST_ITEMS.filter((i) => items[i.key]).length;
-    return Math.round((completed / CHECKLIST_ITEMS.length) * 100);
+  function exportIncidents() {
+    if (!orgId) return;
+    window.open(`/api/incidents/export?org_id=${encodeURIComponent(orgId)}`, "_blank");
+    toast.success("Downloading incident report CSV");
   }
 
-  async function createChecklist() {
-    if (!orgId) return;
-    const score = computeRiskScore(newChecklist);
-    const { error } = await supabase.from("risk_checklists").insert({
-      org_id: orgId,
-      event_id: selectedEventId || null,
-      ...newChecklist,
-      risk_score: score,
-      notes: notes || null,
+  async function fileIncident() {
+    if (!orgId || !incidentForm.description.trim()) return;
+    const res = await fetch("/api/incidents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orgId,
+        description: incidentForm.description,
+        severity: incidentForm.severity,
+        isAnonymous: incidentForm.isAnonymous,
+        reportType: incidentForm.reportType,
+        involvedParties: incidentForm.involvedParties || null,
+      }),
     });
-    if (error) { toast.error(error.message); return; }
-    toast.success("Risk checklist saved");
-    setCreateOpen(false);
-    setNewChecklist(Object.fromEntries(CHECKLIST_ITEMS.map((i) => [i.key, false])));
-    setNotes("");
-    setSelectedEventId("");
+    if (!res.ok) {
+      toast.error((await res.json()).error ?? "Failed to file report");
+      return;
+    }
+    toast.success("Incident report filed");
+    setIncidentOpen(false);
+    setIncidentForm({ description: "", severity: "medium", isAnonymous: false, reportType: "general", involvedParties: "" });
     load(orgId);
   }
 
+  useEffect(() => {
+    if (orgId) load(orgId);
+  }, [orgId, load]);
+
+
+
+  // Builds (or tops up) the event's plan, then opens the event's Risk tab.
+  async function setUpEventPlan() {
+    if (!selectedEventId) return;
+    setPlanBusy(true);
+    const r = await mutate(`/api/events/${selectedEventId}/hub`, { method: "POST" });
+    setPlanBusy(false);
+    if (r.ok) router.push(`/events/${selectedEventId}`);
+  }
+
+  // A checklist without an event is approved from the event it belongs to.
+  async function attachToEvent(checklistId: string, eventId: string) {
+    if (!orgId || !eventId) return;
+    const r = await mutate("/api/risk/checklists", { method: "PATCH", body: { id: checklistId, orgId, eventId } }, { success: "Attached. Approve it from the event page." });
+    if (r.ok) setChecklists((prev) => prev.map((c) => (c.id === checklistId ? { ...c, event_id: eventId } : c)));
+  }
+
+  // Opens a standards case from an incident; the incident is marked referred.
+  async function referIncident(inc: Record<string, unknown>) {
+    if (!orgId) return;
+    const r = await mutate(
+      "/api/standards/cases",
+      {
+        method: "POST",
+        body: {
+          orgId,
+          caseType: "conduct",
+          description: `From incident report (${formatDate(String(inc.created_at))}): ${String(inc.description)}`,
+          incidentReportId: String(inc.id),
+        },
+      },
+      { success: "Standards case opened" },
+    );
+    if (r.ok) setIncidents((prev) => prev.map((x) => (x.id === inc.id ? { ...x, status: "referred" } : x)));
+  }
+
   async function approveChecklist(id: string) {
-    await supabase.from("risk_checklists").update({ approved: true }).eq("id", id);
-    setChecklists((prev) => prev.map((c) => c.id === id ? { ...c, approved: true } : c));
+    if (!orgId) return;
+    const res = await fetch("/api/risk/checklists", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, orgId, approved: true }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      toast.error(body.error ?? "Failed to approve");
+      return;
+    }
+    setChecklists((prev) => prev.map((c) => (c.id === id ? { ...c, approved: true } : c)));
     toast.success("Checklist approved");
   }
 
@@ -118,13 +174,13 @@ export default function RiskPage() {
   const pending = checklists.filter((c) => !c.approved).length;
 
   return (
-    <div className="space-y-5">
+    <div className="ds-page-stack">
       <PageHeader
         title="Risk Management"
         description="Event risk checklists, incident reports, and approval workflows"
         action={
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)} disabled={permLoading || !can("manage_incidents")}>
-            New risk checklist
+          <Button size="sm" icon={<Plus size={14} />} onClick={() => setPlanOpen(true)} disabled={permLoading || !can("manage_incidents")}>
+            Event checklist
           </Button>
         }
       />
@@ -135,6 +191,44 @@ export default function RiskPage() {
         <StatCard title="Pending approval" value={pending} deltaType={pending > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
         <StatCard title="High risk events" value={checklists.filter((c) => (c.risk_score ?? 0) < 60).length} icon={<AlertTriangle size={18} />} />
       </div>
+
+      {events.length > 0 && (
+        <Card>
+          <CardHeader
+            title="Live event dashboard"
+            description="Upcoming events — link checklists before doors open"
+            icon={<Calendar size={16} />}
+          />
+          <div className="space-y-2">
+            {events.slice(0, 6).map((ev) => {
+              const linked = checklists.find((c) => c.event_id === ev.id);
+              const score = linked?.risk_score ?? 0;
+              const { label, color } = riskLabel(score);
+              return (
+                <div key={ev.id} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-border">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{ev.title}</p>
+                    <p className="text-xs text-muted-foreground">{formatDate(ev.starts_at)}</p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    {linked ? (
+                      <>
+                        <Badge label={label} color={color} />
+                        <Badge label={linked.approved ? "Approved" : "Pending"} color={linked.approved ? "green" : "yellow"} />
+                      </>
+                    ) : (
+                      <Badge label="No checklist" color="red" />
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => { setSelectedEventId(ev.id); setPlanOpen(true); }}>
+                      {linked ? "Open" : "Add checklist"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {pending > 0 && (
         <Alert type="warning" title={`${pending} risk checklist${pending > 1 ? "s" : ""} pending approval`} description="Review and approve before the event." />
@@ -147,15 +241,18 @@ export default function RiskPage() {
           icon={<Shield size={24} />}
           title="No risk checklists"
           description="Create a risk checklist before your next social event."
-          action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)} disabled={permLoading || !can("manage_incidents")}>Create checklist</Button>}
+          action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setPlanOpen(true)} disabled={permLoading || !can("manage_incidents")}>Create checklist</Button>}
         />
       ) : (
         <div className="space-y-3">
           {checklists.map((c) => {
             const score = c.risk_score ?? 0;
-            const color = score >= 80 ? "green" : score >= 60 ? "yellow" : "red";
-            const label = score >= 80 ? "Low risk" : score >= 60 ? "Medium risk" : "High risk";
-            const items = CHECKLIST_ITEMS.map((item) => ({
+            const { label, color } = riskLabel(score);
+            const blockers = riskApprovalBlockers(
+              c as unknown as Record<string, unknown>,
+              events.find((e) => e.id === c.event_id) ?? null,
+            );
+            const items = RISK_CHECKLIST_ITEMS.map((item) => ({
               ...item,
               checked: Boolean(c[item.key as keyof RiskChecklist]),
             }));
@@ -170,10 +267,36 @@ export default function RiskPage() {
                     <Badge label={label} color={color} />
                     {c.approved
                       ? <Badge label="Approved" color="green" dot />
-                      : <Button size="sm" variant="secondary" onClick={() => approveChecklist(c.id)}>Approve</Button>
+                      : c.template_model && c.event_id ? (
+                        <Link href={`/events/${c.event_id}`} className="text-xs font-medium text-greek-700 underline">
+                          Open checklist & approvals
+                        </Link>
+                      ) : c.template_model && !c.event_id ? (
+                        <Select
+                          aria-label="Attach this checklist to an event"
+                          value=""
+                          onChange={(e) => attachToEvent(c.id, e.target.value)}
+                          options={[{ value: "", label: "Attach to event…" }, ...events.map((e) => ({ value: e.id, label: e.title }))]}
+                        />
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => approveChecklist(c.id)}
+                          disabled={blockers.length > 0}
+                          title={blockers.length > 0 ? `Still needed: ${blockers.join(", ")}` : undefined}
+                        >
+                          Approve
+                        </Button>
+                      )
                     }
                   </div>
                 </div>
+                {!c.approved && !c.template_model && blockers.length > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">
+                    Can&apos;t approve yet. Still needed: {blockers.join(", ")}.
+                  </p>
+                )}
                 <ProgressBar value={score} color={color} size="md" label={`${score}% complete`} />
                 <div className="mt-3 grid grid-cols-2 gap-1.5">
                   {items.map((item) => (
@@ -193,69 +316,136 @@ export default function RiskPage() {
       )}
 
       <Card>
-        <CardHeader title="Incident reports" description="File and track risk incidents" icon={<AlertTriangle size={16} />}
-          action={<Link href="/api/incidents" className="text-xs text-greek-600 hover:underline">View all</Link>} />
-        <div className="space-y-2">
-          {["Anonymous report", "Officer-only report", "Standards referral"].map((type) => (
-            <div key={type} className="flex items-center justify-between p-3 border border-border rounded-lg">
-              <p className="text-sm font-medium">{type}</p>
-              <Button size="sm" variant="secondary">File report</Button>
+        <CardHeader
+          title="Incident reports"
+          description="File and track risk incidents"
+          icon={<AlertTriangle size={16} />}
+          action={
+            <div className="flex flex-wrap gap-2">
+              {incidents.length > 0 && can("manage_incidents") && (
+                <Button size="sm" variant="secondary" onClick={exportIncidents}>
+                  Export CSV
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => setIncidentOpen(true)}>
+                File report
+              </Button>
             </div>
-          ))}
-        </div>
+          }
+        />
+        {incidents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No incidents filed yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {incidents.slice(0, 8).map((inc) => (
+              <div key={String(inc.id)} className="p-3 border border-border rounded-lg">
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <Badge label={String(inc.severity)} color={inc.severity === "critical" ? "red" : inc.severity === "high" ? "orange" : "yellow"} />
+                  <Badge label={String(inc.status)} color="gray" />
+                  {Boolean(inc.is_anonymous) && <Badge label="Anonymous" color="blue" />}
+                </div>
+                <p className="text-sm line-clamp-2">{String(inc.description)}</p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-xs text-muted-foreground">{formatDate(String(inc.created_at))}</p>
+                  {can("manage_incidents") && inc.status !== "referred" && inc.status !== "resolved" && (
+                    <Button size="sm" variant="ghost" onClick={() => referIncident(inc)}>Refer to standards</Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="New risk checklist"
-        description="Complete before any social event with alcohol or large guest lists."
+        open={incidentOpen}
+        onClose={() => setIncidentOpen(false)}
+        title="File incident report"
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createChecklist} icon={<Shield size={14} />}>Save checklist</Button>
+            <Button variant="secondary" onClick={() => setIncidentOpen(false)}>Cancel</Button>
+            <Button onClick={fileIncident}>Submit report</Button>
           </>
         }
       >
         <div className="space-y-4">
-          {events.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Link to event (optional)</label>
-              <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={selectedEventId} onChange={(e) => setSelectedEventId(e.target.value)}>
-                <option value="">No specific event</option>
-                {events.map((e) => <option key={e.id} value={e.id}>{e.title} · {formatDate(e.starts_at)}</option>)}
-              </select>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            {CHECKLIST_ITEMS.map((item) => (
-              <label key={item.key} className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-border hover:bg-surface-1">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 rounded"
-                  checked={!!newChecklist[item.key]}
-                  onChange={(e) => setNewChecklist({ ...newChecklist, [item.key]: e.target.checked })}
-                />
-                <div>
-                  <p className="text-sm font-medium">{item.label}</p>
-                  <p className="text-xs text-muted-foreground">Risk weight: {item.risk}%</p>
-                </div>
-              </label>
-            ))}
-          </div>
-
-          <div className="p-3 rounded-lg border border-border bg-surface-1">
-            <p className="text-sm font-medium">Risk score: {computeRiskScore(newChecklist)}%</p>
-            <ProgressBar value={computeRiskScore(newChecklist)} color={computeRiskScore(newChecklist) >= 80 ? "green" : computeRiskScore(newChecklist) >= 60 ? "yellow" : "red"} className="mt-2" />
-          </div>
-
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Notes</label>
-            <textarea className="min-h-[80px] w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none" placeholder="Add any additional risk notes..." value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <label className="text-sm font-medium">Report type</label>
+            <select
+              className="h-9 rounded-lg border border-border bg-background px-3 text-sm"
+              value={incidentForm.reportType}
+              onChange={(e) => setIncidentForm({ ...incidentForm, reportType: e.target.value })}
+            >
+              <option value="general">General incident</option>
+              <option value="anonymous">Anonymous report</option>
+              <option value="standards_referral">Standards referral</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={incidentForm.isAnonymous || incidentForm.reportType === "anonymous"}
+              onChange={(e) => setIncidentForm({ ...incidentForm, isAnonymous: e.target.checked })}
+              disabled={incidentForm.reportType === "anonymous"}
+            />
+            <span className="text-sm">Submit anonymously</span>
+          </label>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium">Severity</label>
+            <select
+              className="h-9 rounded-lg border border-border bg-background px-3 text-sm"
+              value={incidentForm.severity}
+              onChange={(e) => setIncidentForm({ ...incidentForm, severity: e.target.value })}
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium">Description *</label>
+            <textarea
+              className="min-h-[100px] w-full rounded-lg border border-border bg-background px-3 py-2 text-sm resize-none"
+              value={incidentForm.description}
+              onChange={(e) => setIncidentForm({ ...incidentForm, description: e.target.value })}
+              placeholder="Describe what happened..."
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium">Involved parties (optional)</label>
+            <textarea
+              className="min-h-[60px] w-full rounded-lg border border-border bg-background px-3 py-2 text-sm resize-none"
+              value={incidentForm.involvedParties}
+              onChange={(e) => setIncidentForm({ ...incidentForm, involvedParties: e.target.value })}
+            />
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={planOpen}
+        onClose={() => setPlanOpen(false)}
+        title="Risk checklist for an event"
+        description="Checklists belong to events: pick one and its checklist is built from what the event involves (alcohol, guests, off campus)."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPlanOpen(false)}>Cancel</Button>
+            <Button onClick={setUpEventPlan} loading={planBusy} disabled={!selectedEventId} icon={<Shield size={14} />}>Open checklist</Button>
+          </>
+        }
+      >
+        {events.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Create the event first; its risk checklist is set up automatically.</p>
+        ) : (
+          <Select
+            label="Event"
+            value={selectedEventId}
+            onChange={(e) => setSelectedEventId(e.target.value)}
+            options={[{ value: "", label: "Choose an event…" }, ...events.map((e) => ({ value: e.id, label: `${e.title} · ${formatDate(e.starts_at)}` }))]}
+          />
+        )}
       </Modal>
     </div>
   );

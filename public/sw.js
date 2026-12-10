@@ -8,7 +8,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      badge: "/favicon.ico",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       data: { url: data.url ?? "/notifications" },
     }),
   );
@@ -16,6 +17,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url ?? "/notifications";
+  const raw = event.notification.data?.url;
+  // In-app paths only: never open an absolute or script URL from a push payload.
+  const url = typeof raw === "string" && /^\/[^/\\]/.test(raw) ? raw : "/notifications";
   event.waitUntil(clients.openWindow(url));
 });

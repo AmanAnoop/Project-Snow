@@ -1,26 +1,53 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { AlertTriangle, Plus, Scale } from "lucide-react";
+import { CaseObligations } from "@/components/standards/case-obligations";
+import { localInputToIso } from "@/lib/datetime-local";
+import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
+import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
-import { createClient } from "@/lib/supabase/client";
-import { Badge, Button, Card, EmptyState,
+import {
+  Badge, Button, Card, EmptyState, Input,
   Modal, PageHeader, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
+import { useOrg } from "@/hooks/use-org";
+import { filterActiveMembers } from "@/lib/member-filters";
+
+interface RestorativeAction {
+  action: string;
+  dueDate?: string;
+  completed?: boolean;
+}
 
 interface StandardsCase {
   id: string;
+  respondent_id: string | null;
   respondent_name: string | null;
   case_type: string;
   description: string;
   status: string;
   sanctions: string[];
+  restorative_actions: RestorativeAction[];
   hearing_date: string | null;
   resolved_at: string | null;
   notes: string | null;
   created_at: string;
 }
+
+interface Member {
+  id: string;
+  full_name: string;
+  role?: string;
+}
+
+const PANEL_LEVELS = [
+  { value: "", label: "Choose board level…" },
+  { value: "exec", label: "Exec board" },
+  { value: "standards", label: "Standards board" },
+  { value: "advisor", label: "Advisors" },
+  { value: "committee", label: "Committee chairs" },
+];
 
 const STATUS_COLOR: Record<string, string> = {
   open: "yellow",
@@ -30,84 +57,269 @@ const STATUS_COLOR: Record<string, string> = {
   closed: "gray",
 };
 
+const SANCTION_OPTIONS = [
+  "Written warning",
+  "Probation",
+  "Social suspension",
+  "Fine",
+  "Service hours",
+  "Education module",
+  "Loss of privileges",
+];
+
 export default function StandardsPage() {
-  const supabase = createClient();
   const [cases, setCases] = useState<StandardsCase[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
-  const [orgId, setOrgId] = useState<string | null>(null);
+  const { orgId } = useOrg();
   const [tab, setTab] = useState("open");
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<StandardsCase | null>(null);
+  const [sanctionInput, setSanctionInput] = useState("");
+  const [restorativeForm, setRestorativeForm] = useState({ action: "", dueDate: "" });
+  const [editNotes, setEditNotes] = useState("");
+  const [appealNotes, setAppealNotes] = useState("");
+  const [meetingOpen, setMeetingOpen] = useState(false);
+  const [meetingForm, setMeetingForm] = useState({
+    caseId: "",
+    date: "",
+    time: "",
+    location: "",
+    attendeeIds: [] as string[],
+    notes: "",
+  });
 
   const [form, setForm] = useState({
+    respondentId: "",
     respondentName: "",
     caseType: "conduct",
     description: "",
     hearingDate: "",
     notes: "",
+    panelLevel: "",
+    panelMemberId: "",
   });
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const { data } = await supabase
-      .from("standards_cases")
-      .select("*")
-      .eq("org_id", oid)
-      .order("created_at", { ascending: false });
-    setCases((data ?? []) as StandardsCase[]);
+    const [caseRes, memberRes] = await Promise.all([
+      fetch(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
+      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
+    ]);
+    const caseData = caseRes.ok ? await caseRes.json() : [];
+    const allMembers = memberRes.ok ? await memberRes.json() : [];
+    const memberData = filterActiveMembers(
+      allMembers as Array<{ id: string; full_name: string; membership_status: string; role: string }>,
+    ).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }));
+    setCases((caseData as StandardsCase[]).map((c) => ({
+      ...c,
+      sanctions: c.sanctions ?? [],
+      restorative_actions: (c.restorative_actions ?? []) as RestorativeAction[],
+    })));
+    setMembers(memberData as Member[]);
     setLoading(false);
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data: m } = await supabase.from("org_members").select("org_id").eq("user_id", user.id).limit(1).single();
-      if (m) { setOrgId(m.org_id); load(m.org_id); }
+    if (orgId) load(orgId);
+  }, [orgId, load]);
+
+  useEffect(() => {
+    if (selected) {
+      setEditNotes(selected.notes ?? "");
+      setAppealNotes("");
     }
-    init();
-  }, [supabase, load]);
+  }, [selected]);
 
   async function createCase() {
     if (!orgId || !form.description) return;
-    const { error } = await supabase.from("standards_cases").insert({
-      org_id: orgId,
-      respondent_name: form.respondentName || null,
-      case_type: form.caseType,
-      description: form.description,
-      hearing_date: form.hearingDate || null,
-      notes: form.notes || null,
-      status: "open",
+    const member = members.find((m) => m.id === form.respondentId);
+    const res = await fetch("/api/standards/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orgId,
+        respondentId: form.respondentId || null,
+        respondentName: member?.full_name ?? (form.respondentName || null),
+        caseType: form.caseType,
+        description: form.description,
+        hearingDate: form.hearingDate || null,
+        notes: form.notes || null,
+        panelLevel: form.panelLevel || null,
+        panelMemberIds: form.panelMemberId ? [form.panelMemberId] : [],
+      }),
     });
-    if (error) { toast.error(error.message); return; }
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Could not create case");
+      return;
+    }
     toast.success("Case created");
     setCreateOpen(false);
-    setForm({ respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "" });
+    setForm({ respondentId: "", respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "", panelLevel: "", panelMemberId: "" });
     load(orgId);
   }
 
-  async function updateStatus(id: string, status: string) {
-    const updates: Record<string, unknown> = { status };
-    if (status === "resolved" || status === "closed") updates.resolved_at = new Date().toISOString();
-    await supabase.from("standards_cases").update(updates).eq("id", id);
-    setCases((prev) => prev.map((c) => c.id === id ? { ...c, ...updates } : c));
-    toast.success(`Case ${status}`);
-    setSelected(null);
+  async function patchCase(updates: Record<string, unknown>) {
+    if (!orgId || !selected) return;
+    const res = await fetch("/api/standards/cases", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caseId: selected.id, orgId, ...updates }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Update failed");
+      return;
+    }
+    setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
+    setSelected({ ...selected, ...data });
+    toast.success("Case updated");
   }
 
-  const filtered = cases.filter((c) =>
-    tab === "all" || c.status === tab || (tab === "open" && ["open", "hearing_scheduled"].includes(c.status)),
-  );
+  async function updateStatus(id: string, status: string) {
+    if (!orgId) return;
+    const res = await fetch("/api/standards/cases", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caseId: id, orgId, status }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Update failed");
+      return;
+    }
+    setCases((prev) => prev.map((c) => (c.id === id ? { ...c, ...data } : c)));
+    if (selected?.id === id) setSelected({ ...selected, ...data });
+    toast.success(`Case ${status.replace("_", " ")}`);
+    if (status === "closed" || status === "resolved") setSelected(null);
+  }
 
-  const open = cases.filter((c) => ["open","hearing_scheduled"].includes(c.status)).length;
-  const resolved = cases.filter((c) => ["resolved","closed"].includes(c.status)).length;
+  function addSanction(label: string) {
+    if (!selected || !label) return;
+    const next = [...new Set([...(selected.sanctions ?? []), label])];
+    patchCase({ sanctions: next });
+    setSanctionInput("");
+  }
+
+  function removeSanction(label: string) {
+    if (!selected) return;
+    patchCase({ sanctions: (selected.sanctions ?? []).filter((s) => s !== label) });
+  }
+
+  function addRestorative() {
+    if (!selected || !restorativeForm.action.trim()) return;
+    const next = [
+      ...(selected.restorative_actions ?? []),
+      { action: restorativeForm.action.trim(), dueDate: restorativeForm.dueDate || undefined, completed: false },
+    ];
+    patchCase({ restorativeActions: next });
+    setRestorativeForm({ action: "", dueDate: "" });
+  }
+
+  function toggleRestorative(index: number) {
+    if (!selected) return;
+    const next = (selected.restorative_actions ?? []).map((r, i) =>
+      i === index ? { ...r, completed: !r.completed } : r,
+    );
+    patchCase({ restorativeActions: next });
+  }
+
+  const filtered = cases.filter((c) => {
+    if (tab === "appeals") return c.status === "appealed";
+    if (tab === "all") return true;
+    if (tab === "open") return ["open", "hearing_scheduled"].includes(c.status);
+    return c.status === tab;
+  });
+
+  const open = cases.filter((c) => ["open", "hearing_scheduled"].includes(c.status)).length;
+  const appealed = cases.filter((c) => c.status === "appealed").length;
+  const resolved = cases.filter((c) => ["resolved", "closed"].includes(c.status)).length;
+
+  function openMeetingModal(caseId?: string) {
+    const c = caseId ? cases.find((x) => x.id === caseId) : selected;
+    setMeetingForm({
+      caseId: c?.id ?? "",
+      date: c?.hearing_date?.slice(0, 10) ?? "",
+      time: "",
+      location: "",
+      attendeeIds: c?.respondent_id ? [c.respondent_id] : [],
+      notes: "",
+    });
+    setMeetingOpen(true);
+  }
+
+  async function scheduleMeeting() {
+    if (!orgId || !meetingForm.caseId || !meetingForm.date) return;
+    // A date and time typed in the browser is local time; send a real instant.
+    const hearingAt = meetingForm.time
+      ? localInputToIso(`${meetingForm.date}T${meetingForm.time}`)
+      : meetingForm.date;
+    const attendeeNames = meetingForm.attendeeIds
+      .map((id) => members.find((m) => m.id === id)?.full_name)
+      .filter(Boolean);
+    const notes = [
+      meetingForm.notes,
+      meetingForm.location ? `Location: ${meetingForm.location}` : "",
+      attendeeNames.length ? `Attendees: ${attendeeNames.join(", ")}` : "",
+    ].filter(Boolean).join("\n");
+
+    const res = await fetch("/api/standards/cases", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        caseId: meetingForm.caseId,
+        orgId,
+        status: "hearing_scheduled",
+        hearingDate: hearingAt,
+        notes: notes || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Could not schedule meeting");
+      return;
+    }
+    toast.success("Standards meeting scheduled");
+    setMeetingOpen(false);
+    load(orgId);
+    if (selected?.id === meetingForm.caseId) {
+      setSelected({ ...selected, ...data });
+    }
+  }
+
+  async function fileAppeal() {
+    if (!selected || !appealNotes.trim() || !orgId) return;
+    const notes = `${selected.notes ?? ""}\n\n[Appeal ${formatDate(new Date())}] ${appealNotes.trim()}`.trim();
+    const res = await fetch("/api/standards/cases", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caseId: selected.id, orgId, status: "appealed", notes }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Appeal failed");
+      return;
+    }
+    setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
+    setSelected({ ...selected, ...data });
+    setAppealNotes("");
+    toast.success("Appeal recorded");
+  }
 
   return (
-    <div className="space-y-5">
+    <div className="ds-page-stack">
       <PageHeader
         title="Standards & Accountability"
         description="Manage standards cases with permission controls and audit logs"
-        action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New case</Button>}
+        action={
+          <div className="flex gap-2 flex-wrap">
+            <Button size="sm" variant="secondary" className="officer-touch" icon={<Calendar size={14} />} onClick={() => openMeetingModal()} disabled={cases.length === 0}>
+              Schedule meeting
+            </Button>
+            <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New case</Button>
+          </div>
+        }
       />
 
       <div className="grid grid-cols-3 gap-3">
@@ -119,6 +331,7 @@ export default function StandardsPage() {
       <Tabs
         tabs={[
           { id: "open", label: "Open", count: open },
+          { id: "appeals", label: "Appeals", count: appealed },
           { id: "resolved", label: "Resolved" },
           { id: "all", label: "All", count: cases.length },
         ]}
@@ -127,7 +340,7 @@ export default function StandardsPage() {
       />
 
       {loading ? (
-        <div className="space-y-2">{[1,2,3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+        <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Scale size={24} />}
@@ -158,6 +371,9 @@ export default function StandardsPage() {
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-xs text-muted-foreground">Opened {formatDate(c.created_at)}</span>
                     {c.hearing_date && <span className="text-xs text-blue-600">Hearing: {formatDate(c.hearing_date)}</span>}
+                    {(c.sanctions?.length ?? 0) > 0 && (
+                      <span className="text-xs text-red-600">{c.sanctions.length} sanction(s)</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -166,7 +382,6 @@ export default function StandardsPage() {
         </div>
       )}
 
-      {/* Create modal */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -180,36 +395,74 @@ export default function StandardsPage() {
         }
       >
         <div className="space-y-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Respondent name (optional — leave blank for anonymous)</label>
-            <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={form.respondentName} onChange={(e) => setForm({ ...form, respondentName: e.target.value })} />
-          </div>
+          <Select
+            label="Respondent (member)"
+            value={form.respondentId}
+            onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "" })}
+            options={[
+              { value: "", label: "Anonymous / not listed" },
+              ...members.map((m) => ({ value: m.id, label: m.full_name })),
+            ]}
+          />
+          {!form.respondentId && (
+            <Input
+              label="Respondent name (if not on roster)"
+              value={form.respondentName}
+              onChange={(e) => setForm({ ...form, respondentName: e.target.value })}
+            />
+          )}
           <Select label="Case type" value={form.caseType} onChange={(e) => setForm({ ...form, caseType: e.target.value })} options={[
             { value: "conduct", label: "Conduct" },
             { value: "attendance", label: "Attendance violation" },
             { value: "dues", label: "Dues violation" },
             { value: "other", label: "Other" },
           ]} />
+          <Select
+            label="Board level"
+            value={form.panelLevel}
+            onChange={(e) => setForm({ ...form, panelLevel: e.target.value, panelMemberId: "" })}
+            options={PANEL_LEVELS}
+          />
+          {form.panelLevel && (
+            <Select
+              label="Member to meet with respondent"
+              value={form.panelMemberId}
+              onChange={(e) => setForm({ ...form, panelMemberId: e.target.value })}
+              options={[
+                { value: "", label: "Select member…" },
+                ...members
+                  .filter((m) => {
+                    if (form.panelLevel === "exec") {
+                      return ["owner", "president", "vice_president", "treasurer", "secretary"].includes(m.role ?? "");
+                    }
+                    if (form.panelLevel === "standards") {
+                      return ["standards_chair", "vice_president", "president"].includes(m.role ?? "");
+                    }
+                    if (form.panelLevel === "advisor") {
+                      return m.role === "advisor";
+                    }
+                    return !["general_member", "new_member"].includes(m.role ?? "");
+                  })
+                  .map((m) => ({ value: m.id, label: m.full_name })),
+              ]}
+            />
+          )}
           <Textarea label="Description *" placeholder="Describe the situation..." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="min-h-[100px]" />
-          <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Hearing date (optional)</label>
-            <input type="date" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={form.hearingDate} onChange={(e) => setForm({ ...form, hearingDate: e.target.value })} />
-          </div>
+          <Input label="Hearing date (optional)" type="date" value={form.hearingDate} onChange={(e) => setForm({ ...form, hearingDate: e.target.value })} />
           <Textarea label="Notes" placeholder="Internal notes..." value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </div>
       </Modal>
 
-      {/* Case detail modal */}
       <Modal
         open={!!selected}
         onClose={() => setSelected(null)}
         title={selected ? `Case: ${selected.respondent_name ?? "Anonymous"}` : ""}
-        size="md"
+        size="lg"
         footer={
           <div className="flex gap-2 flex-wrap w-full">
             {selected?.status === "open" && (
               <>
-                <Button variant="secondary" onClick={() => updateStatus(selected.id, "hearing_scheduled")}>Schedule hearing</Button>
+                <Button variant="secondary" onClick={() => openMeetingModal(selected.id)}>Schedule meeting</Button>
                 <Button onClick={() => updateStatus(selected.id, "resolved")}>Mark resolved</Button>
               </>
             )}
@@ -217,7 +470,16 @@ export default function StandardsPage() {
               <Button onClick={() => updateStatus(selected.id, "resolved")}>Mark resolved</Button>
             )}
             {selected?.status === "resolved" && (
-              <Button variant="secondary" onClick={() => updateStatus(selected.id, "closed")}>Close case</Button>
+              <>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "appealed")}>Record appeal</Button>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "closed")}>Close case</Button>
+              </>
+            )}
+            {selected?.status === "appealed" && (
+              <>
+                <Button onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "open")}>Reopen case</Button>
+              </>
             )}
             <Button variant="secondary" onClick={() => setSelected(null)} className="ml-auto">Close</Button>
           </div>
@@ -230,31 +492,155 @@ export default function StandardsPage() {
               <Badge label={selected.case_type.replace("_", " ")} color="gray" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Description</p>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Description</p>
               <p className="text-sm text-foreground whitespace-pre-wrap">{selected.description}</p>
             </div>
-            {selected.notes && (
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Notes</p>
-                <p className="text-sm text-foreground">{selected.notes}</p>
+
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-2">Sanctions</p>
+              <div className="flex flex-wrap gap-2 mb-2">
+                {(selected.sanctions ?? []).map((s) => (
+                  <button aria-label="Remove sanction" key={s} type="button" onClick={() => removeSanction(s)} className="inline-flex">
+                    <Badge label={`${s} ×`} color="red" />
+                  </button>
+                ))}
               </div>
-            )}
+              <div className="flex gap-2 flex-wrap">
+                <Select
+                  value={sanctionInput}
+                  onChange={(e) => setSanctionInput(e.target.value)}
+                  options={[{ value: "", label: "Add sanction..." }, ...SANCTION_OPTIONS.map((s) => ({ value: s, label: s }))]}
+                />
+                <Button size="sm" variant="secondary" onClick={() => addSanction(sanctionInput)} disabled={!sanctionInput}>
+                  Add
+                </Button>
+              </div>
+            </div>
+
+            {orgId && <CaseObligations orgId={orgId} caseId={selected.id} hasRespondent={Boolean(selected.respondent_id)} />}
+
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-2">Restorative actions</p>
+              <div className="space-y-2 mb-2">
+                {(selected.restorative_actions ?? []).map((r, i) => (
+                  <label key={`${r.action}-${i}`} className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" checked={Boolean(r.completed)} onChange={() => toggleRestorative(i)} />
+                    <span className={r.completed ? "line-through text-muted-foreground" : ""}>
+                      {r.action}
+                      {r.dueDate ? ` (due ${formatDate(r.dueDate)})` : ""}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input placeholder="Action (e.g. apology letter)" value={restorativeForm.action} onChange={(e) => setRestorativeForm({ ...restorativeForm, action: e.target.value })} />
+                <Input type="date" value={restorativeForm.dueDate} onChange={(e) => setRestorativeForm({ ...restorativeForm, dueDate: e.target.value })} />
+                <Button size="sm" onClick={addRestorative} disabled={!restorativeForm.action.trim()}>Add</Button>
+              </div>
+            </div>
+
+            <Textarea
+              label="Internal notes"
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              onBlur={() => {
+                if (editNotes !== (selected.notes ?? "")) patchCase({ notes: editNotes });
+              }}
+            />
+
             {selected.hearing_date && (
               <div className="flex items-center gap-2 p-3 rounded-lg bg-blue-50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-400 text-sm">
                 <AlertTriangle size={14} />
                 Hearing scheduled: {formatDate(selected.hearing_date)}
               </div>
             )}
-            {selected.sanctions?.length > 0 && (
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Sanctions</p>
-                <div className="flex flex-wrap gap-2">
-                  {selected.sanctions.map((s) => <Badge key={s} label={s} color="red" />)}
-                </div>
+
+            {selected.status === "resolved" && (
+              <div className="border-t border-border pt-4 space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">File appeal</p>
+                <Textarea
+                  placeholder="Appeal rationale and requested outcome..."
+                  value={appealNotes}
+                  onChange={(e) => setAppealNotes(e.target.value)}
+                  className="min-h-[80px]"
+                />
+                <Button size="sm" variant="secondary" onClick={fileAppeal} disabled={!appealNotes.trim()}>
+                  Submit appeal
+                </Button>
               </div>
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={meetingOpen}
+        onClose={() => setMeetingOpen(false)}
+        title="Schedule standards meeting"
+        description="Set hearing date, location, and attendees"
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setMeetingOpen(false)}>Cancel</Button>
+            <Button onClick={scheduleMeeting} disabled={!meetingForm.caseId || !meetingForm.date}>Schedule</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Select
+            label="Case"
+            value={meetingForm.caseId}
+            onChange={(e) => {
+              const c = cases.find((x) => x.id === e.target.value);
+              setMeetingForm({
+                ...meetingForm,
+                caseId: e.target.value,
+                attendeeIds: c?.respondent_id ? [c.respondent_id] : [],
+              });
+            }}
+            options={[
+              { value: "", label: "Select case…" },
+              ...cases
+                .filter((c) => ["open", "hearing_scheduled", "appealed"].includes(c.status))
+                .map((c) => ({
+                  value: c.id,
+                  label: c.respondent_name ? `Case: ${c.respondent_name}` : `Case ${c.id.slice(0, 8)}`,
+                })),
+            ]}
+          />
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input label="Meeting date *" type="date" value={meetingForm.date} onChange={(e) => setMeetingForm({ ...meetingForm, date: e.target.value })} />
+            <Input label="Start time" type="time" value={meetingForm.time} onChange={(e) => setMeetingForm({ ...meetingForm, time: e.target.value })} />
+          </div>
+          <AddressAutocomplete
+            label="Location"
+            value={meetingForm.location}
+            onSelect={({ address }) => setMeetingForm({ ...meetingForm, location: address })}
+          />
+          <div>
+            <p className="text-sm font-medium mb-2">Attendees (members)</p>
+            <div className="max-h-40 overflow-y-auto space-y-1 border border-border rounded-lg p-2">
+              {members.map((m) => (
+                <label key={m.id} className="flex items-center gap-2 text-sm min-h-[36px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={meetingForm.attendeeIds.includes(m.id)}
+                    onChange={() => {
+                      setMeetingForm((prev) => ({
+                        ...prev,
+                        attendeeIds: prev.attendeeIds.includes(m.id)
+                          ? prev.attendeeIds.filter((id) => id !== m.id)
+                          : [...prev.attendeeIds, m.id],
+                      }));
+                    }}
+                  />
+                  {m.full_name}
+                </label>
+              ))}
+            </div>
+          </div>
+          <Textarea label="Meeting notes" value={meetingForm.notes} onChange={(e) => setMeetingForm({ ...meetingForm, notes: e.target.value })} className="min-h-[80px]" />
+        </div>
       </Modal>
     </div>
   );

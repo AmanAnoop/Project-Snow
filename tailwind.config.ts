@@ -1,7 +1,9 @@
 import type { Config } from "tailwindcss";
 
+/** Layout-only Tailwind — all colors via CSS variables in globals.css */
 const config: Config = {
-  darkMode: "class",
+  // `dark:` classes follow the app's own theme switch, not the OS setting.
+  darkMode: ["selector", '[data-theme="dark"]'],
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
@@ -10,100 +12,85 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        /* TouseGreek brand – emerald */
+        bg: "var(--color-bg)",
+        "bg-subtle": "var(--color-bg-subtle)",
+        "bg-raised": "var(--color-bg-raised)",
+        sidebar: "var(--color-sidebar)",
+        border: "var(--color-border)",
+        "border-strong": "var(--color-border-strong)",
+        foreground: "var(--color-text-primary)",
+        muted: "var(--color-text-secondary)",
+        "muted-foreground": "var(--color-text-secondary)",
+        tertiary: "var(--color-text-tertiary)",
+        background: "var(--color-bg)",
+        card: "var(--color-bg-raised)",
+        primary: "var(--color-org-primary)",
+        "primary-foreground": "var(--color-text-on-brand)",
+        org: "var(--color-org-primary)",
+        success: "var(--color-success)",
+        warning: "var(--color-warning)",
+        error: "var(--color-error)",
+        info: "var(--color-info)",
+        /* Legacy aliases — map old utility names to design tokens */
+        "surface-1": "var(--color-bg-subtle)",
+        "surface-2": "color-mix(in srgb, var(--color-text-primary) 4%, var(--color-bg))",
         greek: {
-          50: "#ecfdf5",
-          100: "#d1fae5",
-          200: "#a7f3d0",
-          300: "#6ee7b7",
-          400: "#34d399",
-          500: "#10b981",
-          600: "#059669",
-          700: "#047857",
-          800: "#065f46",
-          900: "#064e3b",
-          950: "#022c22",
+          50: "color-mix(in srgb, var(--color-org-primary) 8%, var(--color-bg))",
+          100: "color-mix(in srgb, var(--color-org-primary) 12%, var(--color-bg))",
+          200: "color-mix(in srgb, var(--color-org-primary) 20%, var(--color-bg))",
+          300: "color-mix(in srgb, var(--color-org-primary) 30%, var(--color-border))",
+          400: "color-mix(in srgb, var(--color-org-primary) 55%, var(--color-text-secondary))",
+          500: "var(--color-org-primary)",
+          600: "var(--color-org-primary)",
+          700: "var(--color-org-primary)",
+          950: "color-mix(in srgb, var(--color-org-primary) 18%, var(--color-bg-subtle))",
         },
-        /* SportsOS brand – blue */
-        sports: {
-          50: "#eff6ff",
-          100: "#dbeafe",
-          200: "#bfdbfe",
-          300: "#93c5fd",
-          400: "#60a5fa",
-          500: "#3b82f6",
-          600: "#2563eb",
-          700: "#1d4ed8",
-          800: "#1e40af",
-          900: "#1e3a8a",
-          950: "#172554",
+        club: {
+          50: "color-mix(in srgb, var(--color-org-primary) 8%, var(--color-bg))",
+          600: "var(--color-org-primary)",
+          700: "color-mix(in srgb, var(--color-org-primary) 85%, #000000)",
         },
-        surface: {
-          0: "hsl(var(--surface-0))",
-          1: "hsl(var(--surface-1))",
-          2: "hsl(var(--surface-2))",
-        },
-        border: "hsl(var(--border))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
+        ring: "var(--color-org-primary)",
+        ink: "var(--color-ink)",
+        "ink-foreground": "var(--color-ink-foreground)",
+        accent: "var(--color-org-primary)",
+        "accent-foreground": "var(--color-text-on-brand)",
+        destructive: "var(--color-error)",
+        input: "var(--color-border)",
+        popover: "var(--color-bg-raised)",
+        "popover-foreground": "var(--color-text-primary)",
+        "card-foreground": "var(--color-text-primary)",
+        secondary: "var(--color-bg-subtle)",
+        "secondary-foreground": "var(--color-text-primary)",
       },
       borderRadius: {
-        "4xl": "2rem",
+        sm: "var(--radius-sm)",
+        control: "var(--radius-control)",
+        card: "var(--radius-card)",
+        lg: "var(--radius-lg)",
       },
-      fontFamily: {
-        sans: [
-          "Inter",
-          "ui-sans-serif",
-          "system-ui",
-          "-apple-system",
-          "sans-serif",
-        ],
+      transitionDuration: {
+        fast: "var(--dur-fast)",
+        base: "var(--dur-base)",
+        slow: "var(--dur-slow)",
+      },
+      transitionTimingFunction: {
+        "out-soft": "var(--ease-out)",
+        spring: "var(--ease-spring)",
       },
       boxShadow: {
-        card: "0 1px 3px 0 rgb(0 0 0 / .08), 0 1px 2px -1px rgb(0 0 0 / .06)",
-        "card-md":
-          "0 4px 6px -1px rgb(0 0 0 / .08), 0 2px 4px -2px rgb(0 0 0 / .06)",
-        "card-lg":
-          "0 10px 15px -3px rgb(0 0 0 / .08), 0 4px 6px -4px rgb(0 0 0 / .06)",
+        card: "var(--shadow-sm)",
       },
-      animation: {
-        "fade-in": "fade-in 0.2s ease-out",
-        "slide-up": "slide-up 0.3s ease-out",
+      fontFamily: {
+        sans: ["var(--font-body)"],
+        display: ["var(--font-display)"],
+        mono: ["var(--font-mono)"],
       },
-      keyframes: {
-        "fade-in": {
-          from: { opacity: "0" },
-          to: { opacity: "1" },
-        },
-        "slide-up": {
-          from: { opacity: "0", transform: "translateY(8px)" },
-          to: { opacity: "1", transform: "translateY(0)" },
-        },
+      maxWidth: {
+        content: "var(--content-max)",
+      },
+      spacing: {
+        sidebar: "var(--sidebar-width)",
       },
     },
   },

@@ -26,7 +26,7 @@ export function ProfileHeader({
       <div className="flex items-center gap-4">
         <div className="relative">
           <Avatar name={fullName} src={photoUrl} size="xl" />
-          <button
+          <button aria-label="Change photo"
             type="button"
             onClick={onAvatarClick}
             disabled={uploading}

@@ -1,22 +1,39 @@
 "use client";
 
-import { Avatar, Badge, Button, Card } from "@/components/ui";
+import { Avatar, Badge, Button, Skeleton } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Payment, MemberProfile } from "@/types";
 
-export type PaymentWithMember = Payment & { member_profiles: MemberProfile | null };
+export type PaymentWithMember = Payment & {
+  member_profiles: MemberProfile | null;
+  payment_items?: { title?: string; category?: string; event_id?: string | null } | { title?: string; category?: string; event_id?: string | null }[] | null;
+};
 
 interface PaymentListProps {
   payments: PaymentWithMember[];
   loading?: boolean;
+  stripeCheckoutEnabled?: boolean;
   onCopyParentLink?: (payment: PaymentWithMember) => void;
   onPayStripe?: (payment: PaymentWithMember) => void;
   onSelect?: (payment: PaymentWithMember) => void;
+  /** A member looking at their own charges: lead with the charge, not their name. */
+  ownView?: boolean;
 }
 
-export function PaymentList({ payments, loading, onCopyParentLink, onPayStripe, onSelect }: PaymentListProps) {
+export function PaymentList({ payments, loading, stripeCheckoutEnabled = false, onCopyParentLink, onPayStripe, onSelect, ownView = false }: PaymentListProps) {
   if (loading) {
-    return <Card className="h-48 animate-pulse bg-surface-2 border-0">&nbsp;</Card>;
+    return (
+      <div aria-busy="true" className="flex flex-col">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="flex min-h-12 items-center gap-3 border-b border-border py-2">
+            <Skeleton className="h-7 w-7 rounded-full" />
+            <Skeleton className="h-3.5 flex-1" style={{ maxWidth: 220 }} />
+            <span className="flex-1" />
+            <Skeleton className="h-3.5 w-14" />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   if (payments.length === 0) {
@@ -24,38 +41,56 @@ export function PaymentList({ payments, loading, onCopyParentLink, onPayStripe, 
   }
 
   return (
-    <Card padding="none">
-      <div className="divide-y divide-border">
-        {payments.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onSelect?.(p)}
-            className="w-full text-left flex items-center gap-3 p-4 hover:bg-surface-1 transition-colors flex-wrap"
-          >
-            <Avatar name={p.member_profiles?.full_name ?? "?"} src={p.member_profiles?.profile_photo_url} size="sm" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-foreground">{p.member_profiles?.full_name ?? "Member"}</p>
-              <p className="text-xs text-muted-foreground">
-                Due {p.due_date ? formatDate(p.due_date) : "—"}
-                {p.paid_amount > 0 && p.paid_amount < p.amount && ` · ${formatCurrency(p.paid_amount)} paid`}
-              </p>
-            </div>
-            <div className="text-right flex-shrink-0">
-              <p className="text-sm font-semibold text-foreground">{formatCurrency(p.amount)}</p>
+    <ul className="m-0 list-none p-0">
+      {payments.map((p) => {
+        const item = Array.isArray(p.payment_items) ? p.payment_items[0] : p.payment_items;
+        const chargeTitle = item?.title ?? (item?.category ? item.category.replace(/_/g, " ") : "Dues");
+        const memberName = p.member_profiles?.full_name ?? "Member";
+        const balance = Math.max(0, Number(p.amount) - Number(p.paid_amount));
+        const unpaid = p.status === "pending" || p.status === "overdue" || p.status === "partial";
+        const canPayNow = unpaid && Boolean(onPayStripe) && stripeCheckoutEnabled;
+        return (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-2">
+            <button
+              type="button"
+              onClick={() => onSelect?.(p)}
+              className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 border-0 bg-transparent p-0 text-left text-inherit"
+            >
+              {!ownView && <Avatar name={memberName} src={p.member_profiles?.profile_photo_url} size="sm" />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-foreground">
+                  {ownView ? chargeTitle : `${chargeTitle} · ${memberName}`}
+                </span>
+                <span className="block truncate text-xs text-muted">
+                  {p.due_date ? `Due ${formatDate(p.due_date)}` : "No due date"}
+                  {p.paid_amount > 0 && p.paid_amount < p.amount && ` · ${formatCurrency(p.paid_amount)} paid`}
+                </span>
+              </span>
               <Badge
-                label={p.status}
-                color={p.status === "paid" ? "green" : p.status === "overdue" ? "red" : p.status === "pending" ? "yellow" : "gray"}
-                dot
+                label={p.status === "pending" ? "Due" : p.status === "partial" ? "Part paid" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}
+                color={p.status === "paid" ? "green" : p.status === "overdue" ? "red" : p.status === "pending" || p.status === "partial" ? "yellow" : "gray"}
               />
-            </div>
-            {onCopyParentLink && <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onCopyParentLink(p); }}>Parent link</Button>}
-            {(p.status === "pending" || p.status === "overdue") && onPayStripe && (
-              <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onPayStripe(p); }}>Pay</Button>
+              <span className="w-20 shrink-0 text-right font-mono text-[13px] tabular-nums text-foreground">
+                {formatCurrency(unpaid ? balance : Number(p.amount))}
+              </span>
+            </button>
+            {(canPayNow || (unpaid && onCopyParentLink)) && (
+              <span className="flex w-full gap-2 sm:w-auto">
+                {canPayNow && (
+                  <Button size="sm" variant={ownView ? "secondary" : "accent"} className="flex-1 sm:flex-none" onClick={() => onPayStripe?.(p)}>
+                    Pay {formatCurrency(balance)}
+                  </Button>
+                )}
+                {unpaid && onCopyParentLink && (
+                  <Button variant="ghost" size="sm" className="flex-1 sm:flex-none" onClick={() => onCopyParentLink(p)}>
+                    Copy link for a parent
+                  </Button>
+                )}
+              </span>
             )}
-          </button>
-        ))}
-      </div>
-    </Card>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

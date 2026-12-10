@@ -1,134 +1,116 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Check } from "lucide-react";
 import toast from "react-hot-toast";
-import { createClient } from "@/lib/supabase/client";
-import { Button } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
+import { cn } from "@/lib/utils";
 
 export default function EventRsvpButton({
   eventId,
-  userId,
+  orgId,
   capacity,
   goingCount,
 }: {
   eventId: string;
-  userId: string;
+  orgId: string;
   capacity: number | null;
   goingCount: number;
 }) {
-  const supabase = createClient();
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     async function loadRsvp() {
-      // Find member profile for this user
-      const { data: mp } = await supabase
-        .from("member_profiles")
-        .select("id")
-        .eq("user_id", userId)
-        .limit(1)
-        .maybeSingle();
-
-      if (!mp) { setLoading(false); return; }
-
-      const { data: rsvp } = await supabase
-        .from("event_rsvps")
-        .select("status")
-        .eq("event_id", eventId)
-        .eq("member_id", mp.id)
-        .maybeSingle();
-
-      setStatus(rsvp?.status ?? null);
+      const res = await fetch(
+        `/api/events/rsvp?event_id=${encodeURIComponent(eventId)}&org_id=${encodeURIComponent(orgId)}`,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setStatus(data.status ?? null);
+      }
       setLoading(false);
     }
     loadRsvp();
-  }, [supabase, eventId, userId]);
+  }, [eventId, orgId]);
 
   async function rsvp(newStatus: string) {
     setSaving(true);
-
-    // Get member id
-    const { data: mp } = await supabase
-      .from("member_profiles")
-      .select("id")
-      .eq("user_id", userId)
-      .limit(1)
-      .maybeSingle();
-
-    if (!mp) {
-      toast.error("Profile not found for this org");
-      setSaving(false);
-      return;
-    }
-
-    if (capacity && newStatus === "going" && goingCount >= capacity) {
-      const { error } = await supabase.from("event_rsvps").upsert({
-        event_id: eventId,
-        member_id: mp.id,
-        user_id: userId,
-        status: "waitlist",
-      }, { onConflict: "event_id,member_id" });
-      if (!error) {
-        setStatus("waitlist");
-        toast.success("Added to waitlist");
-      }
-      setSaving(false);
-      return;
-    }
-
-    const { error } = await supabase.from("event_rsvps").upsert({
-      event_id: eventId,
-      member_id: mp.id,
-      user_id: userId,
-      status: newStatus,
-    }, { onConflict: "event_id,member_id" });
-
+    const res = await fetch("/api/events/rsvp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventId,
+        orgId,
+        status: newStatus,
+        capacity,
+        goingCount,
+      }),
+    });
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
-
-    setStatus(newStatus);
-    const label = newStatus === "going" ? "You&apos;re going! 🎉" : newStatus === "not_going" ? "RSVP updated" : "Marked as maybe";
+    if (!res.ok) {
+      toast.error((await res.json().catch(() => ({}))).error ?? "RSVP failed");
+      return;
+    }
+    const data = await res.json();
+    setStatus(data.status);
+    if (data.waitlisted) {
+      toast.success("Added to waitlist");
+      return;
+    }
+    const label = data.status === "going"
+      ? "You're going"
+      : data.status === "not_going"
+        ? "Marked as can't go"
+        : "Marked as maybe";
     toast.success(label);
   }
 
-  if (loading) return <div className="h-12 bg-surface-2 rounded-xl animate-pulse" />;
-
-  if (status === "going") {
-    return (
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 flex-1 justify-center py-3 rounded-xl bg-greek-50 dark:bg-greek-950/30 text-greek-700 dark:text-greek-400">
-          <Check size={16} />
-          <span className="font-semibold">You&apos;re going!</span>
-        </div>
-        <Button variant="secondary" size="sm" onClick={() => rsvp("not_going")} className="flex-shrink-0">
-          {saving ? <Loader2 size={14} className="animate-spin" /> : "Cancel"}
-        </Button>
-      </div>
-    );
-  }
+  if (loading) return <Skeleton className="h-11" />;
 
   if (status === "waitlist") {
     return (
-      <div className="flex items-center justify-center py-3 rounded-xl bg-yellow-50 dark:bg-yellow-950/30 text-yellow-700">
-        <span className="font-semibold text-sm">On waitlist</span>
-      </div>
+      <p className="m-0 flex min-h-11 items-center justify-center rounded-control bg-bg-subtle text-sm font-medium text-foreground">
+        You are on the waitlist
+      </p>
     );
   }
 
+  const options = [
+    { id: "going", label: "Going" },
+    { id: "maybe", label: "Maybe" },
+    { id: "not_going", label: "Can't go" },
+  ] as const;
+
   return (
-    <div className="flex gap-2">
-      <Button onClick={() => rsvp("going")} loading={saving} className="flex-1 h-11 text-base font-semibold">
-        ✓ Going
-      </Button>
-      <Button variant="secondary" onClick={() => rsvp("maybe")} disabled={saving} className="flex-1 h-11">
-        Maybe
-      </Button>
-      <Button variant="secondary" onClick={() => rsvp("not_going")} disabled={saving} className="px-3 h-11">
-        ✕
-      </Button>
+    <div>
+      <div role="group" aria-label="RSVP" className="grid grid-cols-3 gap-1 rounded-control bg-bg-subtle p-1">
+        {options.map((o) => {
+          const on = status === o.id;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={on}
+              disabled={saving}
+              onClick={() => !on && rsvp(o.id)}
+              className={cn(
+                "flex min-h-10 items-center justify-center gap-1.5 rounded-sm border-0 text-sm font-medium transition-[background-color,color,transform] duration-fast active:scale-[0.97] disabled:opacity-60",
+                on
+                  ? o.id === "going"
+                    ? "bg-primary text-[var(--color-text-on-brand)]"
+                    : "bg-bg-raised text-foreground shadow-sm"
+                  : "bg-transparent text-muted hover:text-foreground",
+              )}
+            >
+              {on && o.id === "going" && <Check size={14} aria-hidden />}
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+      {!status && <p className="m-0 mt-1.5 text-center text-xs text-muted">Let the chapter know if you are coming.</p>}
     </div>
   );
 }

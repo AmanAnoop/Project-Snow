@@ -1,19 +1,48 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { format, formatDistanceToNow, isToday, isTomorrow } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
+import { DEFAULT_TIME_ZONE, addDaysToKey, dateKeyInZone, resolveTimeZone, todayInZone } from "@/lib/datetime";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatDate(date: string | Date, fmt = "MMM d, yyyy") {
-  return format(new Date(date), fmt);
+/**
+ * A Date whose local fields (year…minute) are the wall-clock time of `date`
+ * in `timeZone`, so date-fns `format` prints the chapter's time instead of
+ * the server's (UTC) or the browser's. Date-only strings ("2026-10-22") are
+ * a calendar day and are never shifted.
+ */
+function wallClock(date: string | Date, timeZone: string): Date {
+  if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const [y, m, d] = date.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const instant = new Date(date);
+  if (Number.isNaN(instant.getTime())) return instant;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: resolveTimeZone(timeZone),
+    year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+  }).formatToParts(instant);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return new Date(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
 }
 
-export function formatDateTime(date: string | Date) {
-  const d = new Date(date);
-  if (isToday(d)) return `Today at ${format(d, "h:mm a")}`;
-  if (isTomorrow(d)) return `Tomorrow at ${format(d, "h:mm a")}`;
+/** Format in the chapter's zone (defaults to America/Chicago, never UTC). */
+export function formatDate(date: string | Date, fmt = "MMM d, yyyy", timeZone: string = DEFAULT_TIME_ZONE) {
+  const d = wallClock(date, timeZone);
+  if (Number.isNaN(d.getTime())) return "";
+  return format(d, fmt);
+}
+
+export function formatDateTime(date: string | Date, timeZone: string = DEFAULT_TIME_ZONE) {
+  const d = wallClock(date, timeZone);
+  if (Number.isNaN(d.getTime())) return "";
+  const key = dateKeyInZone(date, timeZone);
+  const today = todayInZone(timeZone);
+  if (key === today) return `Today at ${format(d, "h:mm a")}`;
+  if (key === addDaysToKey(today, 1)) return `Tomorrow at ${format(d, "h:mm a")}`;
   return format(d, "MMM d, h:mm a");
 }
 
@@ -146,4 +175,8 @@ export function isGreekOrg(type: string): boolean {
 
 export function isSportsOrg(type: string): boolean {
   return type === "club_sports";
+}
+
+export function isClubOrg(type: string): boolean {
+  return type === "general_org";
 }
