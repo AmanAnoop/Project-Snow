@@ -73,12 +73,37 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { id, orgId, approved } = await request.json();
+  const { id, orgId, approved, eventId } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
   const role = await roleForOrg(supabase, user.id, orgId);
   if (!can(role, "manage_incidents")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  // Attach a checklist that has no event to one (it's then approved from the event page).
+  if (eventId !== undefined && approved === undefined) {
+    const { data: ev } = await supabase.from("events").select("id").eq("id", eventId).eq("org_id", orgId).maybeSingle();
+    if (!ev) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    const { data: taken } = await supabase
+      .from("risk_checklists")
+      .select("id")
+      .eq("event_id", eventId)
+      .eq("template_model", true)
+      .neq("id", id)
+      .maybeSingle();
+    if (taken) return NextResponse.json({ error: "That event already has a checklist." }, { status: 409 });
+    const { data, error } = await supabase
+      .from("risk_checklists")
+      .update({ event_id: eventId })
+      .eq("id", id)
+      .eq("org_id", orgId)
+      .is("event_id", null)
+      .select()
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "Checklist not found or already attached" }, { status: 404 });
+    return NextResponse.json(data);
   }
 
   if (approved === true) {
