@@ -88,6 +88,11 @@ describe("dues ledger", () => {
     expect(summary).toMatchObject({ overdueCharges: 3, membersOverdue: 2, membersOwing: 3 });
   });
 
+  it("respects an officer marking a charge overdue before its due date", () => {
+    const { summary } = computeLedger([charge({ id: "a", status: "overdue", due_date: "2026-12-31" })], { now: NOW });
+    expect(summary).toMatchObject({ overdueCharges: 1, membersOverdue: 1 });
+  });
+
   it("treats an undated charge as overdue only when marked so", () => {
     const { summary } = computeLedger([charge({ id: "a", status: "overdue" }), charge({ id: "b", member_id: "m2" })], { now: NOW });
     expect(summary.overdueCharges).toBe(1);

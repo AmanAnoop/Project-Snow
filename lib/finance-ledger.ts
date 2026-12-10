@@ -18,8 +18,9 @@
  *   collection rate can never pass 100%. Credit nobody owes against yet is
  *   reported separately as `unappliedCredit`.
  * - A charge is overdue when something is still outstanding after credit and
- *   its due date has fully passed in the chapter's time zone (a charge with
- *   no due date is overdue only if an officer marked it so).
+ *   either its due date has fully passed in the chapter's time zone, or an
+ *   officer marked it overdue. A charge paid off (or covered by credit) is
+ *   never overdue, whatever its stored status says.
  */
 
 import { DEFAULT_TIME_ZONE, isPastDateKey } from "@/lib/datetime";
@@ -126,7 +127,7 @@ export function computeLedger(
     const outstanding = cents(rawOpen - creditApplied);
     const dueDate = c.due_date ? String(c.due_date).slice(0, 10) : null;
     const overdue =
-      outstanding > 0 && (dueDate ? isPastDateKey(dueDate, timeZone, now) : c.status === "overdue");
+      outstanding > 0 && (c.status === "overdue" || (dueDate !== null && isPastDateKey(dueDate, timeZone, now)));
     return {
       id: c.id,
       memberId: c.member_id,
