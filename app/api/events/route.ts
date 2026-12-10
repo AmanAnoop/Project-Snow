@@ -95,7 +95,8 @@ export async function POST(request: Request) {
 
   // Risk checklist, tasks, forms and budget for this kind of event.
   let blueprint: Awaited<ReturnType<typeof applyEventBlueprint>> | null = null;
-  if (data.status !== "draft") {
+  // Events held for risk approval are drafts too, and they need their plan most.
+  if (data.status !== "draft" || data.awaiting_risk_approval) {
     blueprint = await applyEventBlueprint(supabase, data, {
       actorId: user.id,
       timeZone: await loadOrgTimeZone(supabase, orgId),
@@ -103,7 +104,11 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(
-    { ...data, blueprint: blueprint ? { tier: blueprint.blueprint.tier, created: blueprint.created, errors: blueprint.errors } : null },
+    {
+      ...data,
+      heldForApproval: Boolean(data.awaiting_risk_approval),
+      blueprint: blueprint ? { tier: blueprint.blueprint.tier, created: blueprint.created, errors: blueprint.errors } : null,
+    },
     { status: 201 },
   );
 }

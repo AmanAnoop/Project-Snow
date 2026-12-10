@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { mutate } from "@/lib/client/mutate";
 import { useState, useEffect, useCallback } from "react";
 import { AlertTriangle, Calendar, CheckCircle2, Plus, Shield } from "lucide-react";
@@ -8,17 +9,15 @@ import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Alert, Badge, Button, Card, CardHeader,
+  Alert, Badge, Button, Card, CardHeader, Select,
   EmptyState, Modal, PageHeader, ProgressBar, StatCard,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import {
   RISK_CHECKLIST_ITEMS,
-  computeRiskScore,
   riskLabel,
   riskApprovalBlockers,
 } from "@/lib/risk-config";
-import { RiskAssessmentWizard } from "@/components/risk/risk-assessment-wizard";
 
 interface RiskChecklist {
   id: string;
@@ -46,23 +45,11 @@ export default function RiskPage() {
   const [checklists, setChecklists] = useState<RiskChecklist[]>([]);
   const [loading, setLoading] = useState(true);
   const { orgId } = useOrg();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [wizardOpen, setWizardOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const router = useRouter();
   const [events, setEvents] = useState<Array<{ id: string; title: string; starts_at: string; alcohol?: boolean | null }>>([]);
-  const [members, setMembers] = useState<Array<{ id: string; full_name: string }>>([]);
-
-  const [newChecklist, setNewChecklist] = useState<Record<string, boolean>>({
-    alcohol_policy: false,
-    sober_monitors_assigned: false,
-    guest_ratio_checked: false,
-    venue_contract_uploaded: false,
-    transportation_plan: false,
-    security_plan: false,
-    emergency_plan: false,
-    food_water_plan: false,
-  });
   const [selectedEventId, setSelectedEventId] = useState("");
-  const [notes, setNotes] = useState("");
   const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [incidentForm, setIncidentForm] = useState({
@@ -75,7 +62,7 @@ export default function RiskPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const [ckRes, evRes, incRes, memRes] = await Promise.all([
+    const [ckRes, evRes, incRes] = await Promise.all([
       fetch(`/api/risk/checklists?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/events?org_id=${encodeURIComponent(oid)}`).then(async (r) => {
         if (!r.ok) return { data: [] };
@@ -89,16 +76,10 @@ export default function RiskPage() {
         };
       }),
       fetch(`/api/incidents?org_id=${oid}`).then((r) => (r.ok ? r.json() : [])),
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`).then((r) => (r.ok ? r.json() : [])),
     ]);
     setChecklists(ckRes.ok ? ((await ckRes.json()) as RiskChecklist[]) : []);
     setEvents((evRes.data ?? []) as Array<{ id: string; title: string; starts_at: string }>);
     setIncidents(Array.isArray(incRes) ? incRes : []);
-    setMembers(
-      (Array.isArray(memRes) ? memRes : [])
-        .filter((m: { membership_status?: string }) => m.membership_status === "active" || m.membership_status === "new_member")
-        .map((m: { id: string; full_name: string }) => ({ id: m.id, full_name: m.full_name })),
-    );
     setLoading(false);
   }, []);
 
@@ -136,31 +117,22 @@ export default function RiskPage() {
     if (orgId) load(orgId);
   }, [orgId, load]);
 
-  async function createChecklist() {
-    if (!orgId) return;
-    const score = computeRiskScore(newChecklist);
-    const res = await fetch("/api/risk/checklists", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orgId,
-        eventId: selectedEventId || null,
-        items: newChecklist,
-        riskScore: score,
-        notes,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error((err as { error?: string }).error ?? "Failed to save");
-      return;
-    }
-    toast.success("Risk checklist saved");
-    setCreateOpen(false);
-    setNewChecklist(Object.fromEntries(RISK_CHECKLIST_ITEMS.map((i) => [i.key, false])));
-    setNotes("");
-    setSelectedEventId("");
-    load(orgId);
+
+
+  // Builds (or tops up) the event's plan, then opens the event's Risk tab.
+  async function setUpEventPlan() {
+    if (!selectedEventId) return;
+    setPlanBusy(true);
+    const r = await mutate(`/api/events/${selectedEventId}/hub`, { method: "POST" });
+    setPlanBusy(false);
+    if (r.ok) router.push(`/events/${selectedEventId}`);
+  }
+
+  // A checklist without an event is approved from the event it belongs to.
+  async function attachToEvent(checklistId: string, eventId: string) {
+    if (!orgId || !eventId) return;
+    const r = await mutate("/api/risk/checklists", { method: "PATCH", body: { id: checklistId, orgId, eventId } }, { success: "Attached. Approve it from the event page." });
+    if (r.ok) setChecklists((prev) => prev.map((c) => (c.id === checklistId ? { ...c, event_id: eventId } : c)));
   }
 
   // Opens a standards case from an incident; the incident is marked referred.
@@ -207,14 +179,9 @@ export default function RiskPage() {
         title="Risk Management"
         description="Event risk checklists, incident reports, and approval workflows"
         action={
-          <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setWizardOpen(true)} disabled={permLoading || !can("manage_incidents")}>
-              Risk assessment
-            </Button>
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)} disabled={permLoading || !can("manage_incidents")}>
-              Quick checklist
-            </Button>
-          </div>
+          <Button size="sm" icon={<Plus size={14} />} onClick={() => setPlanOpen(true)} disabled={permLoading || !can("manage_incidents")}>
+            Event checklist
+          </Button>
         }
       />
 
@@ -252,8 +219,8 @@ export default function RiskPage() {
                     ) : (
                       <Badge label="No checklist" color="red" />
                     )}
-                    <Button size="sm" variant="secondary" onClick={() => { setSelectedEventId(ev.id); setCreateOpen(true); }}>
-                      {linked ? "Update" : "Add checklist"}
+                    <Button size="sm" variant="secondary" onClick={() => { setSelectedEventId(ev.id); setPlanOpen(true); }}>
+                      {linked ? "Open" : "Add checklist"}
                     </Button>
                   </div>
                 </div>
@@ -274,7 +241,7 @@ export default function RiskPage() {
           icon={<Shield size={24} />}
           title="No risk checklists"
           description="Create a risk checklist before your next social event."
-          action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)} disabled={permLoading || !can("manage_incidents")}>Create checklist</Button>}
+          action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setPlanOpen(true)} disabled={permLoading || !can("manage_incidents")}>Create checklist</Button>}
         />
       ) : (
         <div className="space-y-3">
@@ -304,6 +271,13 @@ export default function RiskPage() {
                         <Link href={`/events/${c.event_id}`} className="text-xs font-medium text-greek-700 underline">
                           Open checklist & approvals
                         </Link>
+                      ) : c.template_model && !c.event_id ? (
+                        <Select
+                          aria-label="Attach this checklist to an event"
+                          value=""
+                          onChange={(e) => attachToEvent(c.id, e.target.value)}
+                          options={[{ value: "", label: "Attach to event…" }, ...events.map((e) => ({ value: e.id, label: e.title }))]}
+                        />
                       ) : (
                         <Button
                           size="sm"
@@ -451,68 +425,28 @@ export default function RiskPage() {
       </Modal>
 
       <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="New risk checklist"
-        description="Complete before any social event with alcohol or large guest lists."
-        size="lg"
+        open={planOpen}
+        onClose={() => setPlanOpen(false)}
+        title="Risk checklist for an event"
+        description="Checklists belong to events: pick one and its checklist is built from what the event involves (alcohol, guests, off campus)."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createChecklist} icon={<Shield size={14} />}>Save checklist</Button>
+            <Button variant="secondary" onClick={() => setPlanOpen(false)}>Cancel</Button>
+            <Button onClick={setUpEventPlan} loading={planBusy} disabled={!selectedEventId} icon={<Shield size={14} />}>Open checklist</Button>
           </>
         }
       >
-        <div className="space-y-4">
-          {events.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Link to event (optional)</label>
-              <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={selectedEventId} onChange={(e) => setSelectedEventId(e.target.value)}>
-                <option value="">No specific event</option>
-                {events.map((e) => <option key={e.id} value={e.id}>{e.title} · {formatDate(e.starts_at)}</option>)}
-              </select>
-            </div>
-          )}
-
-          <div className="space-y-3">
-            {RISK_CHECKLIST_ITEMS.map((item) => (
-              <label key={item.key} className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-border hover:bg-surface-1">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 rounded"
-                  checked={!!newChecklist[item.key]}
-                  onChange={(e) => setNewChecklist({ ...newChecklist, [item.key]: e.target.checked })}
-                />
-                <div>
-                  <p className="text-sm font-medium">{item.label}</p>
-                  <p className="text-xs text-muted-foreground">{item.description}</p>
-                </div>
-              </label>
-            ))}
-          </div>
-
-          <div className="p-3 rounded-lg border border-border bg-surface-1">
-            <p className="text-sm font-medium">Risk score: {computeRiskScore(newChecklist)}%</p>
-            <ProgressBar value={computeRiskScore(newChecklist)} color={computeRiskScore(newChecklist) >= 80 ? "green" : computeRiskScore(newChecklist) >= 60 ? "yellow" : "red"} className="mt-2" />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Notes</label>
-            <textarea className="min-h-[80px] w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none" placeholder="Add any additional risk notes..." value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
-        </div>
+        {events.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Create the event first; its risk checklist is set up automatically.</p>
+        ) : (
+          <Select
+            label="Event"
+            value={selectedEventId}
+            onChange={(e) => setSelectedEventId(e.target.value)}
+            options={[{ value: "", label: "Choose an event…" }, ...events.map((e) => ({ value: e.id, label: `${e.title} · ${formatDate(e.starts_at)}` }))]}
+          />
+        )}
       </Modal>
-
-      {orgId && (
-        <RiskAssessmentWizard
-          open={wizardOpen}
-          onClose={() => setWizardOpen(false)}
-          orgId={orgId}
-          events={events}
-          members={members}
-          onSubmitted={() => load(orgId)}
-        />
-      )}
     </div>
   );
 }

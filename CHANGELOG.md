@@ -201,3 +201,28 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
   standards case linked to the incident and marks the incident referred.
 - **Fixed:** scheduling a hearing never saved the hearing date (the API ignored it), and the time
   was read as UTC. Both fixed.
+
+## Events can't go ahead unsanctioned (migration 083, applied)
+- An event that needs sanction — alcohol, off campus, more than 100 guests, a retreat or trip, or
+  marked high risk — is created as a **draft held for approval**: members can't see it or RSVP.
+  Approving its risk checklist (the President, for high risk) publishes it automatically. If
+  approval is lost later (an item un-checked, an approval withdrawn, the risk raised), it goes back
+  to a held draft. Low-risk events (a chapter meeting) publish as before.
+- The event page says when an event is being held, and Create Event tells you on save.
+- **Editing an event** now includes Expected guests, Alcohol and Off campus. Changing them adds
+  the missing risk sections and tasks and updates the risk level (re-opening approval if needed).
+- **Payment plans are private:** only finance officers and the member whose charge it is can see a
+  plan; only finance officers can change one (every member could read them before).
+
+## Risk Management
+- "Event checklist" replaces the old Risk assessment wizard and Quick checklist: pick an event,
+  its checklist is built from what it involves, and its Risk tab opens. Old checklists without an
+  event can be attached to one and approved there.
+
+## Event page — Day of and Debrief (migration 081, applied)
+- **Day of** tab (from 6 hours before to 6 hours after the event): who's on duty (sober monitors,
+  security, drivers), the written plans (emergency, transport), a link to check-in, and
+  **Report an incident**, which goes straight to the risk officers.
+- **Debrief** tab for officers once the event has started: actual attendance, what went well,
+  what to change, and — if something happened — file an incident report linked to the event in
+  the same step.

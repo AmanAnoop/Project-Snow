@@ -42,6 +42,12 @@ export function EventEditPanel({
     event.point_gate_min != null ? String(event.point_gate_min) : "",
   );
   const [pointGateCategory, setPointGateCategory] = useState(String(event.point_gate_category ?? ""));
+  // What the event involves decides its risk plan; changing it updates the plan.
+  const [alcohol, setAlcohol] = useState(Boolean(event.alcohol));
+  const [offCampus, setOffCampus] = useState(Boolean(event.off_campus));
+  const [expectedAttendance, setExpectedAttendance] = useState(
+    event.expected_attendance != null ? String(event.expected_attendance) : "",
+  );
   const [locationValues, setLocationValues] = useState<LocationFieldValues>({
     venueName: String(event.location ?? ""),
     address: String(event.address ?? ""),
@@ -87,6 +93,9 @@ export function EventEditPanel({
         pointCategory: pointCategory || null,
         pointGateMin: pointGateMin ? parseInt(pointGateMin, 10) : null,
         pointGateCategory: pointGateCategory || null,
+        alcohol,
+        offCampus,
+        expectedAttendance: expectedAttendance ? parseInt(expectedAttendance, 10) : null,
       }),
     });
     setSaving(false);
@@ -95,7 +104,12 @@ export function EventEditPanel({
       toast.error((err as { error?: string }).error ?? "Could not save");
       return;
     }
-    toast.success("Event updated");
+    const data = (await res.json().catch(() => ({}))) as { message?: string; blueprint?: { created?: { items?: number; tasks?: number } } | null };
+    const added = data.blueprint?.created;
+    if (data.message) toast(data.message, { icon: "⚠️", duration: 6000 });
+    else if (added && ((added.items ?? 0) > 0 || (added.tasks ?? 0) > 0)) {
+      toast.success(`Event updated. Added ${added.items ?? 0} risk items and ${added.tasks ?? 0} tasks.`);
+    } else toast.success("Event updated");
     setOpen(false);
     onSaved();
   }
@@ -123,6 +137,23 @@ export function EventEditPanel({
           <div className="grid sm:grid-cols-2 gap-3">
             <Input label="Starts" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
             <Input label="Ends" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3 items-end">
+            <Input
+              label="Expected guests"
+              type="number"
+              min={0}
+              value={expectedAttendance}
+              onChange={(e) => setExpectedAttendance(e.target.value)}
+            />
+            <label className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm">
+              <input type="checkbox" className="rounded" checked={alcohol} onChange={(e) => setAlcohol(e.target.checked)} />
+              Alcohol present
+            </label>
+            <label className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm">
+              <input type="checkbox" className="rounded" checked={offCampus} onChange={(e) => setOffCampus(e.target.checked)} />
+              Off campus
+            </label>
           </div>
           <LocationFields
             variant="event"

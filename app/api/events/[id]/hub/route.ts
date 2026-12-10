@@ -15,7 +15,7 @@ import { logActivity } from "@/lib/activity";
 async function loadEvent(supabase: Awaited<ReturnType<typeof createClient>>, id: string) {
   const { data } = await supabase
     .from("events")
-    .select("id, org_id, title, type, starts_at, alcohol, off_campus, expected_attendance, risk_approved")
+    .select("id, org_id, title, type, starts_at, ends_at, alcohol, off_campus, expected_attendance, risk_approved, status, awaiting_risk_approval")
     .eq("id", id)
     .maybeSingle();
   return data as (HubEvent & { risk_approved: boolean | null }) | null;
