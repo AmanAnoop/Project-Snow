@@ -5,7 +5,6 @@ import {
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { taskTypeFromTags, taskTypeLabel } from "@/lib/task-config";
-import { getHardshipRequesterName, isHardshipTask } from "@/lib/task-display";
 import type { Task, TaskPriority, TaskStatus } from "@/types";
 
 export const PRIORITY_DOT: Record<TaskPriority, string> = {
@@ -33,7 +32,6 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
   const assigneeCount = task.assignees?.length ?? 0;
   const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== "done";
   const taskType = taskTypeFromTags(task.tags);
-  const hardshipRequester = isHardshipTask(task) ? getHardshipRequesterName(task) : null;
 
   return (
     <div
@@ -54,31 +52,20 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
           >
             {STATUS_ICON[task.status]}
           </button>
-          <p className={`text-sm font-medium leading-snug ${task.status === "done" ? "line-through text-muted-foreground" : "text-foreground"}`}>
+          <p className={`text-sm font-medium leading-snug break-words min-w-0 ${task.status === "done" ? "line-through text-muted-foreground" : "text-foreground"}`}>
             {task.title}
           </p>
         </div>
-        <button
+        <button aria-label="Edit task"
           onClick={(e) => { e.stopPropagation(); onEdit(task); }}
-          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground flex-shrink-0"
+          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground flex-shrink-0"
         >
           <MoreHorizontal size={14} />
         </button>
       </div>
 
-      {hardshipRequester && (
-        <p className="text-xs font-medium text-greek-700 dark:text-greek-300 mt-1.5 ml-6">
-          Request from: {hardshipRequester}
-        </p>
-      )}
-
-      {task.description && !hardshipRequester && (
+      {task.description && (
         <p className="text-xs text-muted-foreground mt-1.5 ml-6 line-clamp-2">{task.description}</p>
-      )}
-      {task.description && hardshipRequester && (
-        <p className="text-xs text-muted-foreground mt-1 ml-6 line-clamp-2">
-          {task.description.split("\n").slice(2).join(" ").trim() || task.description}
-        </p>
       )}
 
       <div className="flex items-center justify-between mt-2.5 ml-6">

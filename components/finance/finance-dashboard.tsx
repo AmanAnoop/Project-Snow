@@ -6,6 +6,7 @@ import {
   AlertTriangle, Banknote, Download, RefreshCw, Send, Wallet,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Alert, Badge, Button, Card, Input, ProgressBar, Select, StatCard,
 } from "@/components/ui";
@@ -90,7 +91,7 @@ export function FinanceDashboard({
     setLoading(true);
     const res = await fetch(`/api/finance/dashboard?org_id=${encodeURIComponent(orgId)}`);
     if (res.ok) setData(await res.json());
-    else toast.error("Failed to load finance dashboard");
+    else void toastResponseError(res, "Failed to load finance dashboard");
     setLoading(false);
   }, [orgId, isFinanceOfficer]);
 

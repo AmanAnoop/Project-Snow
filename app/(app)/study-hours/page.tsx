@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { competitionRanks } from "@/lib/ranking";
 import { BookOpen, CheckCircle2, Plus, Trophy, Flame } from "lucide-react";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
@@ -66,6 +67,7 @@ export default function StudyHoursPage() {
     .slice(0, 8);
 
   const topStreak = leaderboard[0];
+  const leaderboardRanks = competitionRanks(leaderboard, (m) => `${m.verified}|${m.hours}`);
   const badges = [
     { label: "10h club", earned: verifiedHours >= 10 },
     { label: "25h scholar", earned: verifiedHours >= 25 },
@@ -142,7 +144,7 @@ export default function StudyHoursPage() {
           <div className="space-y-2">
             {leaderboard.map((m, i) => (
               <div key={m.name} className="flex items-center justify-between text-sm p-2 rounded-lg bg-surface-1">
-                <span className="font-medium">#{i + 1} {m.name}</span>
+                <span className="font-medium">#{leaderboardRanks[i]} {m.name}</span>
                 <span className="text-muted-foreground">{m.verified.toFixed(1)}h verified · {m.sessions} sessions</span>
               </div>
             ))}

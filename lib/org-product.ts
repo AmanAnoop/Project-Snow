@@ -1,3 +1,5 @@
+import { withoutOtherBondType } from "@/lib/terminology";
+
 /** Product skins — distinct experiences on shared TouseOS platform */
 export type ProductId = "greek" | "sports" | "club" | "university";
 
@@ -330,5 +332,5 @@ export function eventTypesForOrgType(orgType: string) {
   const product = getProductId(orgType);
   if (product === "sports") return [...SPORTS_EVENT_TYPES];
   if (product === "club") return [...CLUB_EVENT_TYPES];
-  return [...GREEK_EVENT_TYPES];
+  return withoutOtherBondType([...GREEK_EVENT_TYPES], orgType);
 }

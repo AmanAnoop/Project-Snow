@@ -12,6 +12,7 @@ const PROFILE_INTERESTS = [
 ];
 
 export interface ProfileFormData {
+  fullName: string;
   preferredName: string;
   phone: string;
   classYear: string;
@@ -43,6 +44,7 @@ export function ProfileForm({ form, saving, universityId, onChange, onToggleInte
       <Card>
         <CardHeader title="Personal info" />
         <div className="grid sm:grid-cols-2 gap-4 profile-academic-grid">
+          <Input label="Full name" value={form.fullName} onChange={(e) => onChange({ fullName: e.target.value })} />
           <Input label="Preferred name" placeholder="Alex" value={form.preferredName} onChange={(e) => onChange({ preferredName: e.target.value })} />
           <Input label="Pronouns" placeholder="she/her, he/him, they/them..." value={form.pronouns} onChange={(e) => onChange({ pronouns: e.target.value })} />
           <Input label="Phone" type="tel" placeholder="+1 (555) 000-0000" value={form.phone} onChange={(e) => onChange({ phone: e.target.value })} />

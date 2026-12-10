@@ -133,7 +133,7 @@ function SortableFieldRow({
             </div>
           </div>
         </div>
-        <button type="button" onClick={() => onRemove(field.id)} className="mt-2 text-muted-foreground hover:text-red-500 flex-shrink-0">
+        <button aria-label="Remove field" type="button" onClick={() => onRemove(field.id)} className="mt-2 text-muted-foreground hover:text-red-500 flex-shrink-0">
           <Trash2 size={14} />
         </button>
       </div>

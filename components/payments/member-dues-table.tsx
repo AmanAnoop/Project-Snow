@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Avatar, Badge, Button, EmptyState, MemberIdentity } from "@/components/ui";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import type { MemberProfile } from "@/types";
 import type { PaymentWithMember } from "@/components/payments/payment-list";
+import { computeLedger } from "@/lib/finance-ledger";
 
 export interface PaymentPlanSummary {
   installments: number;
@@ -17,6 +18,8 @@ export interface MemberDuesRow {
   amountDue: number;
   amountPaid: number;
   balance: number;
+  /** Overpaid money not yet needed by any open charge. */
+  credit: number;
   status: "paid" | "pending" | "overdue" | "partial";
   lastActivity: string | null;
   paymentPlan: PaymentPlanSummary | null;
@@ -33,6 +36,7 @@ export function buildMemberDuesRows(
   members: MemberProfile[],
   payments: PaymentWithMember[],
   plans: PlanInput[] = [],
+  timeZone?: string,
 ): MemberDuesRow[] {
   const planByMemberId = new Map<string, PaymentPlanSummary>();
   for (const plan of plans) {
@@ -55,33 +59,30 @@ export function buildMemberDuesRows(
       amountDue: 0,
       amountPaid: 0,
       balance: 0,
+      credit: 0,
       status: "paid",
       lastActivity: null,
       paymentPlan: planByMemberId.get(m.id) ?? null,
     });
   }
 
-  const statusRank: Record<MemberDuesRow["status"], number> = {
-    overdue: 4,
-    partial: 3,
-    pending: 2,
-    paid: 1,
-  };
-
+  // Same rules as the database ledger (lib/finance-ledger.ts): void charges
+  // ignored, overpayments credited to the member's oldest open charge, so a
+  // member can never show "paid more than owed" and still be overdue.
+  const ledger = computeLedger(payments, { timeZone });
+  for (const m of ledger.members) {
+    const row = rows.get(m.memberId);
+    if (!row) continue;
+    row.amountDue = m.charged;
+    row.amountPaid = Math.round((m.charged - m.outstanding) * 100) / 100;
+    row.balance = m.outstanding;
+    row.credit = m.creditAvailable;
+    row.status = m.overdueAmount > 0 ? "overdue" : m.outstanding <= 0 ? "paid" : m.outstanding < m.charged ? "partial" : "pending";
+  }
   for (const p of payments) {
     if (!p.member_id) continue;
     const row = rows.get(p.member_id);
     if (!row) continue;
-
-    const amount = Number(p.amount);
-    const paid = Number(p.paid_amount);
-    row.amountDue += amount;
-    row.amountPaid += paid;
-    row.balance += Math.max(0, amount - paid);
-
-    const pStatus = p.status as MemberDuesRow["status"];
-    if (statusRank[pStatus] > statusRank[row.status]) row.status = pStatus;
-
     const activity = p.paid_at ?? p.updated_at ?? p.created_at ?? null;
     if (activity && (!row.lastActivity || activity > row.lastActivity)) {
       row.lastActivity = activity;
@@ -132,6 +133,7 @@ export function MemberDuesTable({ rows, onSelectMember }: MemberDuesTableProps) 
                 <span className="block truncate font-medium text-foreground">{row.member.full_name}</span>
                 <span className="block truncate text-xs text-muted">
                   {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)} paid
+                  {row.credit > 0 && ` · ${formatCurrency(row.credit)} credit`}
                 </span>
               </span>
               {row.balance > 0 ? (
@@ -175,15 +177,16 @@ export function MemberDuesTable({ rows, onSelectMember }: MemberDuesTableProps) 
                 <td className="text-right font-mono text-[13px] tabular-nums text-foreground">{formatCurrency(row.balance)}</td>
                 <td className="text-right font-mono text-[13px] tabular-nums text-muted">
                   {formatCurrency(row.amountPaid)} of {formatCurrency(row.amountDue)}
+                  {row.credit > 0 && <span className="block text-success">{formatCurrency(row.credit)} credit</span>}
                 </td>
                 {hasPlans && (
                   <td className="text-[13px] text-muted">
                     {row.paymentPlan
-                      ? `${row.paymentPlan.installments} installments${row.paymentPlan.nextDueDate ? ` · next ${new Date(row.paymentPlan.nextDueDate).toLocaleDateString()}` : ""}`
+                      ? `${row.paymentPlan.installments} installments${row.paymentPlan.nextDueDate ? ` · next ${formatDate(row.paymentPlan.nextDueDate)}` : ""}`
                       : "—"}
                   </td>
                 )}
-                <td className="text-[13px] text-muted">{row.lastActivity ? new Date(row.lastActivity).toLocaleDateString() : "—"}</td>
+                <td className="text-[13px] text-muted">{row.lastActivity ? formatDate(row.lastActivity) : "—"}</td>
                 <td className="text-right">
                   <Button size="sm" variant="ghost" onClick={() => onSelectMember?.(row.member.id)} aria-label={`Open ${row.member.full_name}'s payments`}>
                     View

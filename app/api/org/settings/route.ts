@@ -42,13 +42,35 @@ export async function GET(request: Request) {
 
   if (error || !org) return NextResponse.json({ error: "Org not found" }, { status: 404 });
 
-  const { data: members } = await supabase
+  // org_members has no foreign key to profiles or member_profiles (both point
+  // at auth.users), so PostgREST cannot embed them: the embedded query failed
+  // and the Members tab showed 0. Load the three tables and join here.
+  const { data: rows, error: membersError } = await supabase
     .from("org_members")
-    .select("*, profiles(full_name, avatar_url), member_profiles(id, full_name, email)")
+    .select("*")
     .eq("org_id", orgId)
     .order("joined_at");
+  if (membersError) return NextResponse.json({ error: membersError.message }, { status: 500 });
 
-  return NextResponse.json({ org, members: members ?? [], myRole: role });
+  const userIds = [...new Set((rows ?? []).map((m) => String(m.user_id)).filter(Boolean))];
+  const [profilesRes, rosterRes] = userIds.length
+    ? await Promise.all([
+        supabase.from("profiles").select("id, full_name, preferred_name, avatar_url").in("id", userIds),
+        supabase.from("member_profiles").select("id, user_id, full_name, email").eq("org_id", orgId).in("user_id", userIds),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const profileById = new Map((profilesRes.data ?? []).map((p) => [String(p.id), p]));
+  const rosterByUser = new Map((rosterRes.data ?? []).map((p) => [String(p.user_id), p]));
+  const members = (rows ?? []).map((m) => {
+    const roster = rosterByUser.get(String(m.user_id)) ?? null;
+    return {
+      ...m,
+      profiles: profileById.get(String(m.user_id)) ?? null,
+      member_profiles: roster,
+    };
+  });
+
+  return NextResponse.json({ org, members, myRole: role });
 }
 
 export async function PATCH(request: Request) {

@@ -1,4 +1,5 @@
 "use client";
+import { nmeProgress } from "@/lib/nme-module-types";
 
 import { useState, useEffect, useCallback } from "react";
 import { BookOpen, Download, Lock, Play, HelpCircle } from "lucide-react";
@@ -84,8 +85,9 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
     load();
   }
 
+  const progress = nmeProgress(modules, completedIds);
   const required = modules.filter((m) => m.is_required);
-  const doneRequired = required.filter((m) => completedIds.has(m.id)).length;
+  const doneRequired = progress.done;
 
   return (
     <div className="ds-page-stack">
@@ -93,8 +95,8 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 200 }}>
             <ProgressBar
-              value={Math.round((doneRequired / required.length) * 100)}
-              label={`${doneRequired} of ${required.length} modules complete`}
+              value={progress.percent ?? 0}
+              label={`${progress.label} complete`}
             />
           </div>
           {!can("manage_nme") && doneRequired >= required.length && (

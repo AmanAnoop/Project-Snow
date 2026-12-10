@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trophy } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Badge, Button, Card, CardHeader, EmptyState, Input, Modal, Select,
 } from "@/components/ui";
@@ -68,7 +69,7 @@ export function TournamentBracketManager({ orgId }: { orgId: string }) {
       setTitle("");
       setTeamsText("");
       load();
-    } else toast.error("Failed to create bracket");
+    } else void toastResponseError(res, "Failed to create bracket");
   }
 
   async function reportScore(bracketId: string, roundIdx: number, matchId: string, winner: string, score1: number, score2: number) {

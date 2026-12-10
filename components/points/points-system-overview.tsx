@@ -1,4 +1,5 @@
 "use client";
+import { formatDate } from "@/lib/utils";
 
 import { Trophy } from "lucide-react";
 import { Avatar, Badge, Card, EmptyState } from "@/components/ui";
@@ -155,7 +156,7 @@ export function PointsSystemOverview({
                           {e.entry_type === "deduction" ? "−" : "+"}{e.points}
                         </td>
                         <td className="type-small" style={{ color: "var(--color-text-secondary)" }}>
-                          {new Date(e.created_at).toLocaleDateString()}
+                          {formatDate(e.created_at)}
                         </td>
                       </tr>
                     ))}

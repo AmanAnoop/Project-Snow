@@ -155,12 +155,12 @@ export function NmeModuleEditor({
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm">{mod.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  {mod.is_required ? "Required" : "Optional"} · Order {mod.order_index}
+                  {mod.is_required ? "Required" : "Optional"} · Order {mod.order_index + 1}
                   {(mod.quiz_questions?.length ?? 0) > 0 ? ` · ${mod.quiz_questions!.length} quiz Q` : ""}
                 </p>
               </div>
               <Button size="sm" variant="secondary" onClick={() => openEdit(mod)}>Edit</Button>
-              <button type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-1">
+              <button aria-label="Delete module" type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-1">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -182,7 +182,7 @@ export function NmeModuleEditor({
       >
         <div className="space-y-3">
           <Input label="Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-          <Input label="Order" type="number" value={String(form.orderIndex)} onChange={(e) => setForm({ ...form, orderIndex: parseInt(e.target.value, 10) || 0 })} />
+          <Input label="Order" type="number" min={1} value={String(form.orderIndex + 1)} onChange={(e) => setForm({ ...form, orderIndex: Math.max(0, (parseInt(e.target.value, 10) || 1) - 1) })} />
           <Textarea label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} />
           <Textarea label="Content (markdown)" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={6} />
           <label className="flex items-center gap-2 text-sm">
@@ -210,7 +210,7 @@ export function NmeModuleEditor({
                     value={q.question}
                     onChange={(e) => updateQuestion(qi, { question: e.target.value })}
                   />
-                  <button
+                  <button aria-label="Delete question"
                     type="button"
                     className="self-end p-2 text-muted-foreground hover:text-red-500"
                     onClick={() => setForm({

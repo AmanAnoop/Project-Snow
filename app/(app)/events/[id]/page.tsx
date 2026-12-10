@@ -1,5 +1,7 @@
+import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
-import { viewerTimeZone } from "@/lib/viewer-time-zone";
+import { ActivityTimeline } from "@/components/activity/activity-timeline";
+import { EventHub } from "@/components/events/event-hub";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -55,9 +57,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
   const start = new Date(String(event.starts_at));
   const end = event.ends_at ? new Date(String(event.ends_at)) : null;
-  const timeZone = await viewerTimeZone();
-  const dayLine = start.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone });
-  const timeOf = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+  const timeZone = membership.orgTimeZone;
+  const dayLine = formatDate(start, "EEEE, MMMM d", timeZone);
+  const timeOf = (d: Date) => formatDate(d, "h:mm a", timeZone);
   const timeLine = end ? `${timeOf(start)} to ${timeOf(end)}` : timeOf(start);
   const goingPeople = rsvps
     .filter((r: Record<string, unknown>) => r.status === "going" && r.guest_name)
@@ -198,6 +200,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
         </div>
       </section>
 
+      <EventHub eventId={id} />
+
       <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
       <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
       <EventCommentsPanel eventId={id} />
@@ -205,6 +209,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
       {isUpcoming && <EventRotatingTicket eventId={id} />}
       {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
       <EventQrCard eventId={id} eventTitle={String(event.title)} />
+      {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
     </div>
   );
 }

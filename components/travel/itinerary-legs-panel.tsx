@@ -76,13 +76,13 @@ export function ItineraryLegsPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-muted-foreground">Leg {idx + 1}</span>
                 <div className="flex gap-1">
-                  <button type="button" disabled={idx === 0} onClick={() => moveLeg(leg.id, -1)} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                  <button aria-label="Move leg up" type="button" disabled={idx === 0} onClick={() => moveLeg(leg.id, -1)} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
                     <ChevronUp size={14} />
                   </button>
-                  <button type="button" disabled={idx === legs.length - 1} onClick={() => moveLeg(leg.id, 1)} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                  <button aria-label="Move leg down" type="button" disabled={idx === legs.length - 1} onClick={() => moveLeg(leg.id, 1)} className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30">
                     <ChevronDown size={14} />
                   </button>
-                  <button type="button" onClick={() => removeLeg(leg.id)} className="p-1 text-muted-foreground hover:text-red-500">
+                  <button aria-label="Remove leg" type="button" onClick={() => removeLeg(leg.id)} className="p-1 text-muted-foreground hover:text-red-500">
                     <Trash2 size={14} />
                   </button>
                 </div>

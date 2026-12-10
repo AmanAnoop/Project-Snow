@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeHealthScore } from "@/lib/health-score";
+import { loadFinanceSnapshot } from "@/lib/metrics/finance";
 
 export async function loadHealthScoreForOrg(
   supabase: SupabaseClient,
@@ -10,15 +11,16 @@ export async function loadHealthScoreForOrg(
   if (!org) return { error: "Org not found" as const };
 
   const [
-    membersRes, paymentsRes, pnmRes, eventsRes, tasksRes, reimbsRes, budgetsRes,
+    membersRes, paymentsRes, pnmRes, eventsRes, tasksRes, reimbsRes, budgetsRes, finance,
   ] = await Promise.all([
-    supabase.from("member_profiles").select("membership_status, payment_status, attendance_rate, forms_completed, forms_required").eq("org_id", orgId),
+    supabase.from("member_profiles").select("membership_status, payment_status, attendance_rate, forms_completed, forms_required").eq("org_id", orgId).not("membership_status", "in", "(pending_invite,removed)"),
     supabase.from("payments").select("amount, paid_amount, status").eq("org_id", orgId),
     supabase.from("pnm_leads").select("status").eq("org_id", orgId),
     supabase.from("events").select("id").eq("org_id", orgId),
     supabase.from("tasks").select("status").eq("org_id", orgId),
     supabase.from("reimbursements").select("status, created_at").eq("org_id", orgId),
-    supabase.from("budgets").select("*, budget_lines(*)").eq("org_id", orgId),
+    supabase.from("budgets").select("*, budget_lines(*)").eq("org_id", orgId).is("archived_at", null).is("event_id", null),
+    loadFinanceSnapshot(supabase, orgId),
   ]);
 
   const members = membersRes.data ?? [];
@@ -54,6 +56,7 @@ export async function loadHealthScoreForOrg(
     waivers,
     orgType: String(org.type),
     activeMemberCount,
+    finance: finance.summary,
   });
 
   if (composite !== null && userId) {
@@ -72,6 +75,7 @@ export async function loadHealthScoreForOrg(
   }
 
   return {
+    finance: finance.summary,
     breakdown,
     meta,
     composite,

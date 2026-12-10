@@ -105,6 +105,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         role: activeMembership.role,
         orgType: activeMembership.orgType,
         orgName: activeMembership.orgName,
+        orgTimeZone: activeMembership.orgTimeZone,
       }
     : null;
 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trophy, UserCheck, UserX, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import {
   Badge, Button, Card, EmptyState, Modal,
@@ -109,7 +110,7 @@ export default function TryoutsPage() {
       body: JSON.stringify({ id, orgId, status }),
     });
     if (!res.ok) {
-      toast.error("Failed to update status");
+      void toastResponseError(res, "Failed to update status");
       return;
     }
     setTryouts((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));

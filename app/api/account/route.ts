@@ -130,7 +130,7 @@ export async function PATCH(request: Request) {
   }
 
   const updates: Record<string, unknown> = {};
-  if (fullName !== undefined) updates.full_name = fullName;
+  if (typeof fullName === "string" && fullName.trim()) updates.full_name = fullName.trim();
   if (preferredName !== undefined) updates.preferred_name = preferredName || null;
   if (phone !== undefined) updates.phone = phone || null;
   if (notificationEmail !== undefined) updates.notification_email = notificationEmail;
@@ -152,6 +152,16 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // One source for names: copy them to this user's roster rows in every
+  // chapter. Migration 075 adds a trigger that does the same in the database.
+  const rosterUpdates: Record<string, unknown> = {};
+  if (typeof fullName === "string" && fullName.trim()) rosterUpdates.full_name = fullName.trim();
+  if (preferredName !== undefined) rosterUpdates.preferred_name = preferredName || null;
+  if (Object.keys(rosterUpdates).length > 0) {
+    await supabase.from("member_profiles").update(rosterUpdates).eq("user_id", user.id);
+  }
+
   return NextResponse.json({
     profile: {
       fullName: data.full_name,

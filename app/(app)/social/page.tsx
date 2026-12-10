@@ -16,6 +16,7 @@ import { PrComplianceChecklist } from "@/components/social/pr-compliance-checkli
 import { ActivePhotoPrompts } from "@/components/social/active-photo-prompts";
 import { PrComplianceHistory } from "@/components/social/pr-compliance-history";
 import { useOrg } from "@/hooks/use-org";
+import { orgTerms } from "@/lib/terminology";
 import { PhotoPermissionsPanel } from "@/components/social/photo-permissions-panel";
 import { formatDate } from "@/lib/utils";
 
@@ -37,7 +38,7 @@ function SocialPageContent() {
   const [tab, setTab] = useState("albums");
   const [mainTab, setMainTab] = useState<"albums" | "requests" | "compliance" | "permissions">("albums");
   const [deepLinkReady, setDeepLinkReady] = useState(false);
-  const { orgId, role } = useOrg();
+  const { orgId, role, orgType } = useOrg();
   const [contentPackOpen, setContentPackOpen] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [generatedCaption, setGeneratedCaption] = useState("");
@@ -200,7 +201,7 @@ function SocialPageContent() {
     const albumTitle = selectedAlbum?.title ?? "event";
     const photoCount = selectedPhotos.length;
     const fallbackTemplates = [
-      `What a night ✨ ${albumTitle} was everything. So grateful for this chapter 💚 #GreekLife #Brotherhood`,
+      `What a night ✨ ${albumTitle} was everything. So grateful for this chapter 💚 #GreekLife #${orgTerms(orgType).bond.replace(/\s+/g, "")}`,
       `The best people 🤍 ${albumTitle} forever in our hearts. Tag someone who was there!`,
       `Memories that last a lifetime 📸 #ChapterLife #GreekLife`,
     ];

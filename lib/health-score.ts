@@ -17,6 +17,8 @@ export interface HealthScoreInput {
   waivers?: Array<{ status: string; waiver_type?: string; member_id?: string }>;
   orgType: string;
   activeMemberCount?: number;
+  /** Shared dues summary (org_finance_summary). When given it is the only source for dues. */
+  finance?: { charged: number; collected: number };
 }
 
 export type HealthMetricKey =
@@ -95,8 +97,14 @@ export function computeHealthScore(input: HealthScoreInput): {
   const meta = {} as HealthScoreMeta;
   const breakdown: HealthScoreBreakdown = {};
 
-  const totalExpected = input.payments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = input.payments.reduce((s, p) => s + Number(p.paid_amount), 0);
+  // Collected can never exceed charged (overpayments are credits), so the
+  // score is never above 100 for the wrong reason.
+  const totalExpected = input.finance
+    ? input.finance.charged
+    : input.payments.reduce((s, p) => s + Number(p.amount), 0);
+  const totalCollected = input.finance
+    ? input.finance.collected
+    : input.payments.reduce((s, p) => s + Math.min(Number(p.paid_amount), Number(p.amount)), 0);
   if (totalExpected > 0) {
     const score = clampScore((totalCollected / totalExpected) * 100);
     breakdown.duesCollection = score;
@@ -256,6 +264,12 @@ export const HEALTH_SCORE_DRIVERS = [
   "Open tasks, overdue reimbursements, and missing forms pull the score down.",
   "Areas without data are left out — they are not counted as perfect.",
 ] as const;
+
+/** Metrics with data that score under 60 (the "needs work" count). */
+export function metricsNeedingWork(meta: Partial<HealthScoreMeta> | null | undefined, threshold = 60): HealthMetricKey[] {
+  if (!meta) return [];
+  return (Object.keys(meta) as HealthMetricKey[]).filter((k) => meta[k]?.hasData && (meta[k]?.score ?? 0) < threshold);
+}
 
 export function healthScoreLabel(score: number | null): { label: string; color: "green" | "yellow" | "red" | "gray" } {
   if (score === null) return { label: "Insufficient data", color: "gray" };

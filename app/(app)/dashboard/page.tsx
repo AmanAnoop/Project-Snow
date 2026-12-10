@@ -16,15 +16,15 @@ import {
 } from "@/lib/utils";
 import { getProductId } from "@/lib/org-product";
 import { OfficerOverview, type OverviewOwer } from "@/components/dashboard/officer-overview";
-import { membersOwing } from "@/lib/dues-owing";
 import { AttendanceTrendChart } from "@/components/dashboard/attendance-trend-chart";
 import { EngagementTrendChart } from "@/components/dashboard/engagement-trend-chart";
 import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { OfficerDashboardShell } from "@/components/dashboard/officer-dashboard-shell";
 import { MemberHome } from "@/components/dashboard/member-home";
+import { MyTodos } from "@/components/dashboard/my-todos";
+import { getMemberTodos } from "@/lib/todos";
 import { ViewAsToggle } from "@/components/dashboard/view-as-toggle";
-import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { loadNextEvent, memberBalance, VIEW_AS_MEMBER_COOKIE } from "@/lib/member-home";
 import { NeedsAttention, type AttentionItem } from "@/components/dashboard/needs-attention";
 import type { DashboardWidgetId } from "@/lib/dashboard-layout";
@@ -71,10 +71,10 @@ export default async function DashboardPage() {
   });
 
   const {
-    members, events, payments, announcements, tasks, myTasks, myProfile,
+    members, events, announcements, tasks, myProfile,
     photos, pnmLeads, sportsTrips, waivers, sportsTryouts,
     clubApplications, attendanceTrend, engagementTrend, deadlineItems,
-    setupSteps, stats, health,
+    setupSteps, stats, health, finance,
   } = data;
 
   const { breakdown, composite } = health;
@@ -86,10 +86,7 @@ export default async function DashboardPage() {
   } = stats;
 
   // What needs an officer today, most urgent first.
-  const outstanding = payments.reduce(
-    (sum, p) => sum + Math.max(0, Number(p.amount) - Number(p.paid_amount)),
-    0,
-  );
+  const outstanding = finance.summary.outstanding;
   const overdueTasks = tasks.filter(
     (t) => t.status !== "done" && t.status !== "cancelled" && t.due_date && new Date(t.due_date) < new Date(),
   ).length;
@@ -126,16 +123,23 @@ export default async function DashboardPage() {
   const showGettingStarted = isOfficer && setupSteps.some((s) => !s.done);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
-  const owing = membersOwing(payments);
-  const owers: OverviewOwer[] = owing.flatMap((o) => {
-    const m = memberById.get(o.memberId);
-    return m ? [{ id: m.id, name: m.full_name, src: m.profile_photo_url, owed: o.owed, overdue: o.overdue }] : [];
-  });
-  const totalExpected = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+  const owers: OverviewOwer[] = finance.members
+    .filter((o) => o.outstanding > 0)
+    .sort((a, b) => Number(b.overdueAmount > 0) - Number(a.overdueAmount > 0) || b.outstanding - a.outstanding)
+    .flatMap((o) => {
+      const m = memberById.get(o.memberId);
+      return m ? [{ id: m.id, name: m.full_name, src: m.profile_photo_url, owed: o.outstanding, overdue: o.overdueAmount > 0 }] : [];
+    });
+  const totalExpected = stats.totalExpected;
 
   const nextEvent = isOfficer ? null : await loadNextEvent(supabase, events[0]?.id, myProfile?.id);
-  const balance = memberBalance(payments, myProfile?.id);
-  const timeZone = await viewerTimeZone();
+  const mine = finance.members.find((m) => m.memberId === myProfile?.id);
+  const balance = mine
+    ? { owed: mine.outstanding, overdue: mine.overdueAmount > 0, nextDue: mine.nextDueDate }
+    : memberBalance([], myProfile?.id);
+  const timeZone = activeMembership.orgTimeZone;
+  // One to-do list from every module, for members and officers alike.
+  const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, timeZone });
 
   return (
     <DashboardPageShell
@@ -166,7 +170,7 @@ export default async function DashboardPage() {
           balance={balance}
           nextEvent={nextEvent}
           laterEvents={nextEvent ? events.slice(1, 4) : events.slice(0, 3)}
-          myTasks={myTasks}
+          todos={todos}
           announcements={announcements}
           photos={photos.filter((p) => p.status === "approved").map((p) => ({ id: String(p.id), url: String(p.url), caption: p.caption ? String(p.caption) : null }))}
         />
@@ -178,7 +182,7 @@ export default async function DashboardPage() {
           expected={totalExpected}
           outstanding={outstanding}
           owers={owers}
-          overdueCount={owers.filter((o) => o.overdue).length}
+          overdueCount={overdueCount}
           events={events}
           announcements={announcements}
           health={composite}
@@ -187,6 +191,8 @@ export default async function DashboardPage() {
       )}
 
       {isOfficer && <NeedsAttention items={attention} />}
+
+      {isOfficer && <MyTodos todos={todos} limit={5} />}
 
       {showGettingStarted && <GettingStarted steps={setupSteps} />}
 
@@ -207,7 +213,7 @@ export default async function DashboardPage() {
                   <Alert
                     type="warning"
                     title="Compliance attention needed"
-                    description={`${formsIncomplete} members with incomplete forms · ${overdueCount} overdue payments · ${pendingReimbs} pending reimbursements`}
+                    description={`${formsIncomplete} members with incomplete forms · ${overdueCount} members overdue on dues · ${pendingReimbs} pending reimbursements`}
                   />
                 )}
               </>

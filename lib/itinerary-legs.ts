@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/utils";
 export interface ItineraryLeg {
   id: string;
   date?: string;
@@ -51,7 +52,7 @@ export function serializeLegsToText(legs: ItineraryLeg[]): string {
 
 function formatLegDate(d: string): string {
   try {
-    return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return formatDate(d, "MMM d");
   } catch {
     return d;
   }

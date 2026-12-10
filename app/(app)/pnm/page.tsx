@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import {
   Avatar, Badge, Button, Card, EmptyState, Modal,
@@ -157,7 +158,7 @@ export default function PnmPage() {
       setTextOpen(false);
       setTextBody("");
       setSelectedLeads([]);
-    } else toast.error("Failed to send texts");
+    } else void toastResponseError(res, "Failed to send texts");
   }
 
   return (

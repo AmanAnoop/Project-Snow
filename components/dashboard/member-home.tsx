@@ -5,14 +5,16 @@ import { NmeProgressBanner } from "@/components/nme/nme-progress-banner";
 import { AnnouncementRows, type OverviewAnnouncement, type OverviewEvent } from "@/components/dashboard/officer-overview";
 import { formatCurrency } from "@/lib/utils";
 import type { MemberBalance, NextEventDetail } from "@/lib/member-home";
-import type { MemberProfile, Task } from "@/types";
+import type { MemberProfile } from "@/types";
+import type { Todo } from "@/lib/todos";
+import { MyTodos } from "@/components/dashboard/my-todos";
 
 interface MemberHomeProps {
   profile: MemberProfile | null;
   balance: MemberBalance;
   nextEvent: NextEventDetail | null;
   laterEvents: OverviewEvent[];
-  myTasks: Task[];
+  todos: Todo[];
   announcements: OverviewAnnouncement[];
   photos: Array<{ id: string; url: string; caption?: string | null }>;
 }
@@ -85,10 +87,7 @@ function EventCard({ event }: { event: NextEventDetail }) {
 }
 
 /** A member's first screen: what they owe, what's next, and what the chapter is saying. */
-export function MemberHome({ profile, balance, nextEvent, laterEvents, myTasks, announcements, photos }: MemberHomeProps) {
-  const formsLeft = profile && profile.forms_required > 0 ? Math.max(0, profile.forms_required - profile.forms_completed) : 0;
-  const hasTodo = formsLeft > 0 || myTasks.length > 0;
-
+export function MemberHome({ profile, balance, nextEvent, laterEvents, todos, announcements, photos }: MemberHomeProps) {
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-col gap-6">
       {profile?.org_id && <NmeProgressBanner orgId={profile.org_id} />}
@@ -118,39 +117,7 @@ export function MemberHome({ profile, balance, nextEvent, laterEvents, myTasks, 
         </Link>
       </div>
 
-      {hasTodo ? (
-        <Section title="To do">
-          <ul className="m-0 list-none p-0">
-            {formsLeft > 0 ? (
-              <li>
-                <Link href="/forms" className={`${todoRow} transition-colors duration-fast hover:bg-bg-subtle`}>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-foreground">Finish your forms</span>
-                    <span className="block text-xs text-muted">{formsLeft} left</span>
-                  </span>
-                  <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
-                </Link>
-              </li>
-            ) : null}
-            {myTasks.map((t) => {
-              const overdue = Boolean(t.due_date && new Date(t.due_date) < new Date());
-              return (
-                <li key={t.id}>
-                  <Link href="/tasks" className={`${todoRow} transition-colors duration-fast hover:bg-bg-subtle`}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-foreground">{t.title}</span>
-                      {t.due_date ? (
-                        <span className={`block text-xs ${overdue ? "text-error" : "text-muted"}`}>{overdue ? "Overdue" : <>Due <LocalTime iso={t.due_date} style="day" /></>}</span>
-                      ) : null}
-                    </span>
-                    <ChevronRight size={14} aria-hidden className="shrink-0 text-tertiary" />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </Section>
-      ) : null}
+      <MyTodos todos={todos} />
 
       <Section title="Coming up" action={<Link href="/events" className={quietLink}>All events</Link>}>
         {!nextEvent && laterEvents.length === 0 ? (

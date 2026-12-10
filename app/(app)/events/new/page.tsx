@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { checklistFor, riskTier } from "@/lib/risk-model";
+import { orgTerms } from "@/lib/terminology";
 import { localInputToIso } from "@/lib/datetime-local";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Calendar, ChevronLeft, DollarSign, Image as ImageIcon, Users } from "lucide-react";
@@ -41,6 +43,8 @@ export default function NewEventPage() {
     waitlistEnabled: false,
     showGuestList: false,
     alcohol: false,
+    offCampus: false,
+    expectedAttendance: "",
     riskLevel: "low",
     budgetAmount: "",
     pricePerPerson: "",
@@ -159,6 +163,8 @@ export default function NewEventPage() {
         waitlistEnabled: form.waitlistEnabled,
         showGuestList: form.showGuestList,
         alcohol: form.alcohol,
+        offCampus: form.offCampus,
+        expectedAttendance: form.expectedAttendance ? parseInt(form.expectedAttendance, 10) : null,
         riskLevel: form.riskLevel,
         budgetAmount: form.budgetAmount ? parseFloat(form.budgetAmount) : null,
         dresscode: form.dresscode || null,
@@ -180,14 +186,19 @@ export default function NewEventPage() {
     }
 
     const data = await res.json();
-    toast.success("Event created!");
+    const made = data.blueprint?.created;
+    toast.success(
+      made && (made.tasks || made.items)
+        ? `Event created with ${made.tasks} tasks and a ${data.blueprint.tier}-risk checklist`
+        : "Event created!",
+    );
     router.push(`/events/${data.id}`);
   }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
-        <button onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
+        <button aria-label="Go back" onClick={() => router.back()} className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
           <ChevronLeft size={20} />
         </button>
         <PageHeader title="Create event" description="Fill in the details for your event" />
@@ -210,7 +221,7 @@ export default function NewEventPage() {
           />
         )}
 
-        <Input label="Event title" required placeholder="Spring Formal 2025" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <Input label="Event title" required placeholder={`Spring Formal ${new Date().getFullYear()}`} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
 
         <div className="grid sm:grid-cols-2 gap-3">
           <Select
@@ -359,7 +370,7 @@ export default function NewEventPage() {
             />
             <Input
               label="Category (optional)"
-              placeholder="Philanthropy, service, brotherhood..."
+              placeholder={`Philanthropy, service, ${orgTerms(orgType).bond.toLowerCase()}...`}
               value={form.pointCategory}
               onChange={(e) => setForm({ ...form, pointCategory: e.target.value })}
             />
@@ -399,9 +410,47 @@ export default function NewEventPage() {
           </div>
         </label>
 
-        {form.riskLevel === "high" && (
-          <Alert type="warning" title="High risk events require officer approval before they go live." description="Complete a risk checklist in Risk Management after creating this event." />
-        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input
+            label="Expected guests"
+            type="number"
+            min={0}
+            placeholder="e.g. 120"
+            value={form.expectedAttendance}
+            onChange={(e) => setForm({ ...form, expectedAttendance: e.target.value })}
+          />
+          <label className="flex items-center gap-3 cursor-pointer p-3 rounded-lg border border-border self-end">
+            <input
+              type="checkbox"
+              className="rounded"
+              checked={form.offCampus}
+              onChange={(e) => setForm({ ...form, offCampus: e.target.checked })}
+            />
+            <span className="text-sm font-medium text-foreground">Off campus</span>
+          </label>
+        </div>
+
+        {(() => {
+          const tier = riskTier({
+            eventType: form.type,
+            alcohol: form.alcohol,
+            offCampus: form.offCampus,
+            expectedAttendance: parseInt(form.expectedAttendance || "0", 10) || 0,
+          });
+          const sections = [...new Set(checklistFor({
+            eventType: form.type,
+            alcohol: form.alcohol,
+            offCampus: form.offCampus,
+            expectedAttendance: parseInt(form.expectedAttendance || "0", 10) || 0,
+          }).map((i) => i.sectionTitle))];
+          return (
+            <Alert
+              type={tier === "high" ? "warning" : "info"}
+              title={tier === "high" ? "High-risk event: needs President (and Advisor) approval" : "Low-risk event: the Risk Chair approves"}
+              description={`Creating it sets up a risk checklist (${sections.join(", ")}), tasks with deadlines, the forms attendees sign and a starting budget.`}
+            />
+          );
+        })()}
       </div>
 
       <div className="flex gap-3 pt-2">

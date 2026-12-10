@@ -1,4 +1,4 @@
-import { claudeComplete, isAnthropicConfigured } from "@/lib/anthropic";
+import { claudeComplete, isAnthropicReady } from "@/lib/anthropic";
 
 export interface ExtractedProfile {
   interests: string[];
@@ -28,11 +28,13 @@ export async function extractInterestsFromBio(
   const trimmed = bioText.trim();
   if (!trimmed) return FALLBACK;
 
-  if (!isAnthropicConfigured()) {
+  if (!(await isAnthropicReady())) {
     return extractInterestsHeuristic(trimmed, context);
   }
 
-  const raw = await claudeComplete({
+  let raw: string;
+  try {
+    raw = await claudeComplete({
     system: EXTRACT_SYSTEM,
     maxTokens: 500,
     messages: [{
@@ -43,10 +45,12 @@ Hometown: ${context?.hometown ?? "—"}
 
 Bio text:
 ${trimmed.slice(0, 4000)}`,
-    }],
-  });
-
-  if (!raw) return extractInterestsHeuristic(trimmed, context);
+      }],
+    });
+  } catch {
+    // Background enrichment: the keyword extractor is a fine answer.
+    return extractInterestsHeuristic(trimmed, context);
+  }
 
   try {
     const jsonStart = raw.indexOf("{");

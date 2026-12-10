@@ -224,7 +224,8 @@ export default function DocumentsPage() {
         <button
           type="button"
           onClick={() => setFolderId(null)}
-          className={`text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-100 border-greek-300 text-greek-800 dark:bg-greek-950/40 dark:border-greek-700 dark:text-greek-200" : "border-border text-muted-foreground"}`}
+          aria-pressed={!folderId}
+          className={`text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
         >
           All folders
         </button>
@@ -233,10 +234,11 @@ export default function DocumentsPage() {
             key={f.id}
             type="button"
             onClick={() => setFolderId(f.id)}
-            className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-100 border-greek-300 text-greek-800 dark:bg-greek-950/40 dark:border-greek-700 dark:text-greek-200" : "border-border text-muted-foreground"}`}
+            aria-pressed={folderId === f.id}
+            className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
           >
             <Folder size={12} /> {f.name}
-            <span className="opacity-60">({docs.filter((d) => d.folder_id === f.id).length})</span>
+            <span className="opacity-80">({docs.filter((d) => d.folder_id === f.id).length})</span>
           </button>
         ))}
         {canManageDocs && (

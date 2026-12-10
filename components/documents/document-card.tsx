@@ -123,7 +123,7 @@ export function DocumentCard({ doc, orgId, onDelete, onViewVersions }: DocumentC
             <Download size={14} />
           </button>
           {showDelete && (
-            <button
+            <button aria-label="Delete document"
               type="button"
               onClick={() => onDelete!(doc.id, doc.storage_path)}
               className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-500"

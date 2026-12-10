@@ -6,6 +6,7 @@ import {
   Mail, Plus, Send,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   Alert, Button, Card,
   Modal, PageHeader, SearchInput, Tabs, Textarea,
@@ -127,7 +128,7 @@ export default function CommsPage() {
       setScheduleOpen(false);
       setScheduleDraft({ channel: "announcement", title: "", body: "", audience: "all", scheduledFor: "" });
       loadScheduled(orgId);
-    } else toast.error("Failed to schedule");
+    } else void toastResponseError(res, "Failed to schedule");
   }
 
   async function cancelScheduled(id: string) {

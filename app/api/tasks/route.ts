@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
@@ -322,6 +323,17 @@ export async function PATCH(request: Request) {
 
   const { data, error } = await updateTaskRow(supabase, id, updates);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (status && status !== existing.status && orgId) {
+    await logActivity(supabase, {
+      orgId: String(orgId),
+      actorId: user.id,
+      entityType: "task",
+      entityId: id,
+      action: `status_${String(status)}`.replace(/[^a-z_]/g, "_"),
+      summary: status === "done" ? "completed the task" : `moved it to ${String(status).replace(/_/g, " ")}`,
+    });
+  }
 
   const reward = Number(updates.point_reward ?? existing.point_reward ?? 0);
   const recipientMode = String(

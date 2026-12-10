@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/utils";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
   <p>New Member Education Program</p>
   <p class="name">${esc(member.full_name)}</p>
   <p>has successfully completed all required education modules.</p>
-  <p class="date">Issued ${new Date().toLocaleDateString()}</p>
+  <p class="date">Issued ${formatDate(new Date(), "MMMM d, yyyy")}</p>
 </body></html>`;
 
   return new NextResponse(html, {

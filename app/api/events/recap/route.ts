@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { formatDate } from "@/lib/utils";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
@@ -45,11 +47,7 @@ export async function POST(request: Request) {
 
   const topPhotos = (albumPhotos.length > 0 ? albumPhotos : photos).slice(0, 6);
   const eventType = String(event.type).replace(/_/g, " ");
-  const dateStr = new Date(String(event.starts_at)).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
+  const dateStr = formatDate(String(event.starts_at), "EEEE, MMMM d", await loadOrgTimeZone(supabase, orgId));
 
   const storySlides = [
     `✨ ${event.title}`,

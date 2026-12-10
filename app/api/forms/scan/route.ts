@@ -5,7 +5,7 @@ import {
   parseFormScanJson,
   type ScannedFormDraft,
 } from "@/lib/form-ai";
-import { claudeVisionComplete, isAnthropicConfigured } from "@/lib/anthropic";
+import { AiCallError, aiErrorResponse, claudeVisionComplete, isAnthropicReady } from "@/lib/anthropic";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -22,15 +22,7 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  if (!isAnthropicConfigured()) {
-    return NextResponse.json(
-      {
-        error: "AI form scan requires ANTHROPIC_API_KEY in your environment.",
-        configured: false,
-      },
-      { status: 503 },
-    );
-  }
+  if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
 
   const formData = await request.formData();
   const file = formData.get("file");
@@ -76,10 +68,6 @@ export async function POST(request: Request) {
       maxTokens: 4000,
     });
 
-    if (!content) {
-      return NextResponse.json({ error: "No structured output from AI." }, { status: 500 });
-    }
-
     const draft: ScannedFormDraft | null = parseFormScanJson(content);
     if (!draft) {
       return NextResponse.json(
@@ -94,7 +82,6 @@ export async function POST(request: Request) {
         "Review all AI-extracted fields before publishing. AI may miss or mislabel items on complex forms.",
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return aiErrorResponse(err instanceof AiCallError ? err.code : "ai_failed");
   }
 }

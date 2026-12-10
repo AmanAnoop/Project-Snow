@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/utils";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
@@ -87,7 +88,7 @@ export async function GET(
     const parts = r.name.split(/\s+/);
     const ln = parts.length > 1 ? parts[parts.length - 1] : parts[0];
     const checked = r.checkedInAt
-      ? new Date(r.checkedInAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+      ? formatDate(r.checkedInAt, "M/d/yy h:mm a")
       : "";
     const escaped = (s: string) => `"${s.replace(/"/g, '""')}"`;
     return [escaped(ln ?? ""), escaped(r.name), escaped(checked), escaped(r.method)].join(",");

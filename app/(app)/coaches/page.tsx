@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { BarChart2, Plus, Target, Trophy, Users } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import {
   AVAILABILITY_STATUSES,
@@ -93,7 +94,7 @@ export default function CoachesPage() {
       body: JSON.stringify({ orgId, noteType: "lineup", content: JSON.stringify(lineup), title: "Starting lineup" }),
     });
     setSaving(false);
-    if (!res.ok) toast.error("Failed to save lineup");
+    if (!res.ok) void toastResponseError(res, "Failed to save lineup");
     else toast.success("Lineup saved");
   }
 
@@ -107,7 +108,7 @@ export default function CoachesPage() {
     });
     setSaving(false);
     if (!res.ok) {
-      toast.error("Failed to save");
+      void toastResponseError(res, "Failed to save");
       return;
     }
     toast.success("Saved");
@@ -122,7 +123,7 @@ export default function CoachesPage() {
       body: JSON.stringify({ orgId, noteType: "availability", memberId, status }),
     });
     if (!res.ok) {
-      toast.error("Failed to update availability");
+      void toastResponseError(res, "Failed to update availability");
       return;
     }
     setAvailability((prev) => ({ ...prev, [memberId]: status }));

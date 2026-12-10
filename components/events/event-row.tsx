@@ -1,8 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { ChevronRight, ScanLine } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import { isCheckInOpen, isEventHappeningNow } from "@/lib/event-time";
 import type { Event } from "@/types";
+import { useOrg } from "@/hooks/use-org";
+import { formatDate } from "@/lib/utils";
 
 interface EventRowProps {
   event: Event;
@@ -12,12 +16,13 @@ interface EventRowProps {
 
 /** One line per event: date, what, when and where. */
 export function EventRow({ event, canCheckIn = false }: EventRowProps) {
-  const start = new Date(event.starts_at);
+  const { orgTimeZone } = useOrg();
   const live = isEventHappeningNow(event);
   const showCheckIn = canCheckIn && event.status !== "draft" && isCheckInOpen(event);
-  const time = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const weekday = start.toLocaleDateString(undefined, { weekday: "short" });
-  const month = start.toLocaleDateString(undefined, { month: "short" });
+  const time = formatDate(event.starts_at, "h:mm a", orgTimeZone);
+  const weekday = formatDate(event.starts_at, "EEE", orgTimeZone);
+  const month = formatDate(event.starts_at, "MMM", orgTimeZone);
+  const dayOfMonth = formatDate(event.starts_at, "d", orgTimeZone);
 
   return (
     <li className="flex items-center border-b border-border">
@@ -27,7 +32,7 @@ export function EventRow({ event, canCheckIn = false }: EventRowProps) {
       >
         <span aria-hidden className="w-10 shrink-0 text-center text-[11px] leading-tight text-muted">
           {month}
-          <b className="block text-[17px] font-semibold leading-6 text-foreground">{start.getDate()}</b>
+          <b className="block text-[17px] font-semibold leading-6 text-foreground">{dayOfMonth}</b>
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">

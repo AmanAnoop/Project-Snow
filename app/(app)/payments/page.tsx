@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Plus, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import {
   ActionMenu, Badge, Button, EmptyState, ErrorState,
   Input, Modal, PageHeader, ProgressBar, Section, Select,
@@ -20,12 +21,13 @@ import { StripeDestinationBanner } from "@/components/payments/stripe-destinatio
 import { StripeReconciliationPanel } from "@/components/payments/stripe-reconciliation-panel";
 import { ReminderComposerModal } from "@/components/payments/reminder-composer-modal";
 import { can } from "@/lib/permissions";
-import { membersOwing } from "@/lib/dues-owing";
+import { computeLedger } from "@/lib/finance-ledger";
+import type { FinanceSnapshot } from "@/lib/metrics/finance";
 import { useOrg } from "@/hooks/use-org";
 
 export default function PaymentsPage() {
   const router = useRouter();
-  const { orgId, userId, role: myRole } = useOrg();
+  const { orgId, userId, role: myRole, orgTimeZone } = useOrg();
   const [payments, setPayments] = useState<PaymentWithMember[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [planCount, setPlanCount] = useState(0);
@@ -45,15 +47,18 @@ export default function PaymentsPage() {
   const [manualForm, setManualForm] = useState({ paymentId: "", amount: "", method: "cash", notes: "" });
   const [reminderOpen, setReminderOpen] = useState(false);
   const [stripeCheckoutEnabled, setStripeCheckoutEnabled] = useState(false);
+  const [finance, setFinance] = useState<FinanceSnapshot | null>(null);
 
   const loadPayments = useCallback(async (oid: string) => {
     setLoading(true);
     setLoadFailed(false);
-    const [paymentsRes, memberRes, plansRes] = await Promise.all([
+    const [paymentsRes, memberRes, plansRes, financeRes] = await Promise.all([
       fetch(`/api/payments?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
       fetch(`/api/payments/plans?org_id=${encodeURIComponent(oid)}`),
+      fetch(`/api/finance/summary?org_id=${encodeURIComponent(oid)}`),
     ]);
+    setFinance(financeRes.ok ? ((await financeRes.json()) as FinanceSnapshot) : null);
     if (paymentsRes.ok) {
       setPayments((await paymentsRes.json()) as PaymentWithMember[]);
     } else {
@@ -98,11 +103,17 @@ export default function PaymentsPage() {
     ? payments
     : payments.filter((p) => p.member_id === myMemberId);
 
-  const totalExpected = visiblePayments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = visiblePayments.reduce((s, p) => s + Number(p.paid_amount), 0);
-  const overdue = visiblePayments.filter((p) => p.status === "overdue");
-  const outstanding = visiblePayments.reduce((s, p) => s + Math.max(0, Number(p.amount) - Number(p.paid_amount)), 0);
-  const owingCount = membersOwing(visiblePayments).length;
+  // The shared ledger (org_finance_summary): same numbers as Home, Admin and
+  // Health. For a member it covers only their own charges (RLS). Until it
+  // loads, the same rules computed from the charges on screen.
+  const localLedger = computeLedger(visiblePayments, { timeZone: orgTimeZone });
+  const summary = finance?.summary ?? localLedger.summary;
+  const totalExpected = summary.charged;
+  const totalCollected = summary.collected;
+  const outstanding = summary.outstanding;
+  const owingCount = summary.membersOwing;
+  const overdueIds = new Set(localLedger.charges.filter((c) => c.overdue).map((c) => c.id));
+  const overdue = visiblePayments.filter((p) => overdueIds.has(p.id));
   const nextUnpaid = visiblePayments.find((p) => p.status === "overdue") ?? visiblePayments.find((p) => p.status === "pending" || p.status === "partial");
 
   async function payWithCard(p: PaymentWithMember) {
@@ -137,7 +148,7 @@ export default function PaymentsPage() {
       setCreateOpen(false);
       setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
       loadPayments(orgId);
-    } else toast.error("Failed to create charge");
+    } else void toastResponseError(res, "Failed to create charge");
   }
 
 
@@ -233,15 +244,18 @@ export default function PaymentsPage() {
                 <dd className="m-0">
                   <ProgressBar value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
                   <span className="mt-1.5 block text-xs text-muted">
-                    {Math.round((totalCollected / totalExpected) * 100)}% of {formatCurrency(totalExpected)}
+                    {summary.collectionRate ?? 0}% of {formatCurrency(totalExpected)}
                   </span>
                 </dd>
               )}
             </div>
             <div className="min-w-0 pr-5 sm:pl-5">
-              <dt className="text-xs font-medium text-muted">Overdue</dt>
-              <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : overdue.length}</dd>
-              <dd className="m-0 mt-1 text-xs text-muted">{overdue.length === 1 ? "charge past its due date" : "charges past their due date"}</dd>
+              <dt className="text-xs font-medium text-muted">Members overdue</dt>
+              <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : summary.membersOverdue}</dd>
+              <dd className="m-0 mt-1 text-xs text-muted">
+                {formatCurrency(summary.overdueAmount)} across {summary.overdueCharges} {summary.overdueCharges === 1 ? "charge" : "charges"}
+                {summary.unappliedCredit > 0 && ` · ${formatCurrency(summary.unappliedCredit)} unused credit`}
+              </dd>
             </div>
           </dl>
 
@@ -262,7 +276,7 @@ export default function PaymentsPage() {
               <PaymentList payments={[]} loading />
             ) : (
               <MemberDuesTable
-                rows={buildMemberDuesRows(members, visiblePayments, paymentPlans)}
+                rows={buildMemberDuesRows(members, visiblePayments, paymentPlans, orgTimeZone)}
                 onSelectMember={(memberId) => {
                   const payment = visiblePayments.find((p) => p.member_id === memberId);
                   if (payment) setSelectedPayment(payment);

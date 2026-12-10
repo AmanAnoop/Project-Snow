@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Sparkles, Wand2 } from "lucide-react";
 import toast from "react-hot-toast";
+import { aiFetch } from "@/lib/client/ai-fetch";
 import { Button, Card, CardHeader, Textarea, Input } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import type { TravelProduct } from "@/lib/travel-config";
@@ -29,6 +30,12 @@ interface TravelAiPlannerProps {
   onApply: (plan: TravelAiPlan) => void;
 }
 
+/** "…for 80 members…" / "22 players" → 80 / 22. */
+export function attendeeCountFromText(text: string): number | null {
+  const m = text.match(/(\d{1,4})\s*(?:members|people|attendees|players|guests|brothers|sisters|athletes)\b/i);
+  return m ? Number(m[1]) : null;
+}
+
 export function TravelAiPlanner({ orgId, product, onApply }: TravelAiPlannerProps) {
   const [prompt, setPrompt] = useState("");
   const [attendees, setAttendees] = useState("20");
@@ -39,7 +46,7 @@ export function TravelAiPlanner({ orgId, product, onApply }: TravelAiPlannerProp
     if (!orgId || !prompt.trim()) return;
     setLoading(true);
     setPlan(null);
-    const res = await fetch("/api/travel/ai-plan", {
+    const data = await aiFetch<{ plan: TravelAiPlan }>("/api/travel/ai-plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -49,13 +56,9 @@ export function TravelAiPlanner({ orgId, product, onApply }: TravelAiPlannerProp
         attendeeCount: parseInt(attendees, 10) || 20,
       }),
     });
-    const data = await res.json().catch(() => ({}));
     setLoading(false);
-    if (!res.ok) {
-      toast.error(data.error ?? data.hint ?? "Could not generate plan");
-      return;
-    }
-    setPlan(data.plan as TravelAiPlan);
+    if (!data?.plan) return;
+    setPlan(data.plan);
     toast.success("Travel plan ready — review and apply");
   }
 
@@ -109,7 +112,12 @@ export function TravelAiPlanner({ orgId, product, onApply }: TravelAiPlannerProp
               key={ex}
               type="button"
               className="text-xs px-2.5 py-1 rounded-full border border-border bg-surface-1 hover:bg-surface-2 text-muted-foreground text-left"
-              onClick={() => setPrompt(ex)}
+              onClick={() => {
+                setPrompt(ex);
+                // Keep the count field in step with the example's headcount.
+                const count = attendeeCountFromText(ex);
+                if (count) setAttendees(String(count));
+              }}
             >
               {ex.slice(0, 52)}…
             </button>
