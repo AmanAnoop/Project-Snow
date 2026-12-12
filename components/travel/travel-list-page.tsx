@@ -13,6 +13,7 @@ import {
 import { PageShell } from "@/components/layout/page-shell";
 import { TravelAiPlanner, type TravelAiPlan } from "@/components/travel/travel-ai-planner";
 import { TravelTripCard } from "@/components/travel/travel-trip-card";
+import { TripFromEventButton } from "@/components/travel/trip-from-event-button";
 import { LocationFields, type LocationFieldValues } from "@/components/location/location-fields";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -230,6 +231,7 @@ export function TravelListPage() {
           <Button variant="secondary" size="sm" icon={<Calculator size={14} />} onClick={() => setCalcOpen(true)}>
             Cost calculator
           </Button>
+          {isGreek && <TripFromEventButton />}
           <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New trip</Button>
         </div>
       }
