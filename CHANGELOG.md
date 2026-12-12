@@ -263,3 +263,26 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 ### Home → My to-dos
 - Members going on a trip see "Sign: Trip waiver — …" until they sign; study-hours reminders use
   the member's personal goal when they have one.
+
+## Recruitment (migration 086)
+- One stage per PNM: Lead → Met → Invited → Bid voted → Bid extended → Accepted / Declined /
+  Dropped, on a Pipeline board with counts; moves are recorded on the PNM's timeline.
+- Numbers row: leads, met, bids out, accepted, acceptance rate. Cards show events attended;
+  inviting a PNM moves a lead to Invited, checking them in moves a lead to Met.
+- **Bid votes:** the recruitment chair, president or owner opens a vote (all active members or
+  officers only, default two-thirds threshold). Each member votes once and privately; only the
+  chair, president and owner see counts. "Close & count" moves a passing PNM to Bid voted.
+- Privacy: evaluation notes, relationships, rush matches and event invites are no longer readable
+  by general members.
+
+## Reimbursements & Housing (migration 087)
+### Reimbursements
+- Up to the chapter threshold (default $250, set by the owner or president) treasurer approval is
+  enough; above it the president or owner must also approve — a different person. Only then can
+  it be paid. A receipt is required to approve. Nobody can approve or pay their own request. All
+  enforced in the database.
+- Each row shows who approved and what's still needed; the budget line can be changed until paid.
+### Housing
+- "Generate rent" creates a semester's rent charges into Payments (preview first; never
+  duplicates). Occupancy view with vacancies and move-in/out dates. Members file maintenance
+  requests for their room; officers move them Open → In progress → Done with a note.

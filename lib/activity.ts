@@ -17,7 +17,8 @@ export type ActivityEntity =
   | "payment"
   | "form"
   | "trip"
-  | "campaign";
+  | "campaign"
+  | "pnm";
 
 export interface ActivityInput {
   orgId: string;

@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { logActivity, type ActivityEntity } from "@/lib/activity";
+import { logActivity } from "@/lib/activity";
 import { isRecruitmentLead, stageOf, stageRank, RECRUITMENT_LEAD_ROLES } from "@/lib/recruitment";
 import { parseThreshold, tallyBidVote, type BallotCounts, type VoteTally } from "@/lib/recruitment-vote";
 import type { RoleName } from "@/lib/permissions";
 
-const PNM_ENTITY = "pnm" as ActivityEntity; // lead adds "pnm" to ActivityEntity
+const PNM_ENTITY = "pnm" as const;
 
 export interface BidVoteRow {
   id: string;

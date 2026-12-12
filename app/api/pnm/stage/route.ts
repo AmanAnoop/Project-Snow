@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { logActivity, type ActivityEntity } from "@/lib/activity";
+import { logActivity } from "@/lib/activity";
 import { PNM_STAGES, STAGE_LABEL, stageOf } from "@/lib/recruitment";
 
 /**
@@ -40,8 +40,7 @@ export const PATCH = orgRoute(
     await logActivity(supabase, {
       orgId,
       actorId: user.id,
-      // "pnm" is added to ActivityEntity in lib/activity.ts by the lead.
-      entityType: "pnm" as ActivityEntity,
+      entityType: "pnm",
       entityId: body.pnmId,
       action: "stage_changed",
       summary: `moved from ${STAGE_LABEL[from]} to ${STAGE_LABEL[body.stage]}`,
