@@ -3,7 +3,7 @@
 import { Avatar, Badge, Card } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
-import { needsPresidentApproval } from "@/lib/reimbursement-approval";
+import { approvalState, nextStepLabel, STEP_LABEL } from "@/lib/reimbursement-routing";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow",
@@ -20,6 +20,29 @@ interface ReimbursementListProps {
   showApprovalHints?: boolean;
 }
 
+/** "Treasurer: Jane Doe" chips for approvals on record. */
+export function ApprovalChips({ r }: { r: Reimbursement }) {
+  const state = approvalState(r);
+  const names: Record<string, string | null | undefined> = {
+    treasurer: r.treasurer_approved_by_name,
+    president: r.president_approved_by_name,
+  };
+  return (
+    <>
+      {state.required.map((step) => {
+        const given = state.given[step].at;
+        return (
+          <Badge
+            key={step}
+            label={given ? `${STEP_LABEL[step]} ✓ ${names[step] ?? ""}`.trim() : `${STEP_LABEL[step]} needed`}
+            color={given ? "green" : "gray"}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 export function ReimbursementList({
   items, loading, onSelect, showApprovalHints,
 }: ReimbursementListProps) {
@@ -34,7 +57,8 @@ export function ReimbursementList({
   return (
     <div className="space-y-2">
       {items.map((r) => {
-        const needsDualApproval = needsPresidentApproval(r);
+        const next = nextStepLabel(r);
+        const showSteps = r.status === "submitted" || r.status === "approved" || r.status === "paid";
         return (
           <Card
             key={r.id}
@@ -48,13 +72,17 @@ export function ReimbursementList({
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="font-semibold text-sm">{r.description}</p>
                   <Badge label={r.status.replace("_", " ")} color={(STATUS_COLOR[r.status] ?? "gray") as "green"} />
-                  {showApprovalHints && needsDualApproval && r.status === "submitted" && (
-                    <Badge label="Needs treasurer + president/VP" color="orange" />
-                  )}
+                  {showApprovalHints && next && <Badge label={next} color="orange" />}
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {r.submitted_by_name ?? "Member"} · {r.category} · {formatDate(r.created_at)}
+                  {r.budget_line ? ` · Budget: ${r.budget_line.category}${r.budget_line.budget_label ? ` (${r.budget_line.budget_label})` : ""}` : ""}
                 </p>
+                {showSteps && (r.treasurer_approved_at || r.president_approved_at || r.status === "submitted") && (
+                  <div className="flex gap-1.5 flex-wrap mt-1">
+                    <ApprovalChips r={r} />
+                  </div>
+                )}
               </div>
               <p className="text-sm font-bold text-foreground flex-shrink-0">{formatCurrency(Number(r.amount))}</p>
             </div>

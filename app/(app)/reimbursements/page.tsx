@@ -14,14 +14,22 @@ import {
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
-import { ReimbursementList } from "@/components/reimbursements/reimbursement-list";
+import { ApprovalChips, ReimbursementList } from "@/components/reimbursements/reimbursement-list";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
 import { useOrg } from "@/hooks/use-org";
 import {
-  DEFAULT_REIMBURSEMENT_THRESHOLD,
-  needsPresidentApproval,
-} from "@/lib/reimbursement-approval";
+  DEFAULT_EXEC_THRESHOLD,
+  hasReceipt,
+  markPaid,
+  nextStepLabel,
+  stepsAvailableTo,
+  STEP_LABEL,
+  thresholdFromSettings,
+  thresholdOf,
+  type ApprovalStep,
+} from "@/lib/reimbursement-routing";
 import { can } from "@/lib/permissions";
+import { mutate } from "@/lib/client/mutate";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -35,10 +43,17 @@ const CATEGORIES = [
   "Philanthropy", "Recruitment", "Technology", "Other",
 ];
 
+type LineOption = { id: string; category: string; budget_label: string | null; is_event_budget: boolean };
+
+function lineLabel(l: LineOption): string {
+  return `${l.category} — ${l.is_event_budget ? "event budget" : l.budget_label ?? "chapter budget"}`;
+}
+
 export default function ReimbursementsPage() {
   const supabase = createClient();
-  const { orgId, role: myRole } = useOrg();
+  const { orgId, userId, role: myRole } = useOrg();
   const fileRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("pending");
@@ -48,6 +63,10 @@ export default function ReimbursementsPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [rejectNotes, setRejectNotes] = useState("");
   const [openingReceipt, setOpeningReceipt] = useState(false);
+  const [threshold, setThreshold] = useState<number>(DEFAULT_EXEC_THRESHOLD);
+  const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_EXEC_THRESHOLD));
+  const [savingThreshold, setSavingThreshold] = useState(false);
+  const [selectedLines, setSelectedLines] = useState<LineOption[]>([]);
 
   async function openReceipt(reimbursementId: string) {
     if (!orgId) return;
@@ -68,12 +87,13 @@ export default function ReimbursementsPage() {
     amount: "", category: "Food & catering", description: "",
     eventId: "", receiptUrl: "", budgetLineId: "",
   });
-  const [eventLines, setEventLines] = useState<Array<{ id: string; category: string }>>([]);
+  const [formLines, setFormLines] = useState<LineOption[]>([]);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
   const canReview = can(myRole, "manage_payments") || can(myRole, "manage_budget");
+  const canSetThreshold = ["owner", "president"].includes(myRole);
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
@@ -84,10 +104,21 @@ export default function ReimbursementsPage() {
       setLoading(false);
       return;
     }
-    const data = await res.json();
-    setReimbs((data ?? []) as Reimbursement[]);
+    const data = (await res.json()) as Reimbursement[];
+    setReimbs(data ?? []);
+    setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
     setLoading(false);
   }, []);
+
+  const loadLines = useCallback(async (eventId: string | null): Promise<LineOption[]> => {
+    if (!orgId) return [];
+    const qs = new URLSearchParams({ org_id: orgId });
+    if (eventId) qs.set("event_id", eventId);
+    const res = await fetch(`/api/reimbursements/budget-lines?${qs}`);
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as { lines?: LineOption[] };
+    return data.lines ?? [];
+  }, [orgId]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -99,6 +130,16 @@ export default function ReimbursementsPage() {
       .limit(30)
       .then(({ data: eRes }) => setEvents((eRes ?? []) as Array<{ id: string; title: string }>));
     load(orgId);
+    supabase
+      .from("organizations")
+      .select("settings")
+      .eq("id", orgId)
+      .maybeSingle()
+      .then(({ data }) => {
+        const t = thresholdFromSettings(data?.settings);
+        setThreshold(t);
+        setThresholdDraft(String(t));
+      });
     fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -116,23 +157,43 @@ export default function ReimbursementsPage() {
       });
   }, [supabase, orgId, load]);
 
+  // Budget lines for the open request (officers can change the line until it's paid).
+  const selectedId = selected?.id ?? null;
+  const selectedEventId = selected?.event_id ?? null;
+  useEffect(() => {
+    if (!selectedId || !canReview) { setSelectedLines([]); return; }
+    let cancelled = false;
+    loadLines(selectedEventId).then((lines) => { if (!cancelled) setSelectedLines(lines); });
+    return () => { cancelled = true; };
+  }, [selectedId, selectedEventId, canReview, loadLines]);
+
+  useEffect(() => {
+    if (!submitOpen) return;
+    loadLines(form.eventId || null).then(setFormLines);
+  }, [submitOpen, form.eventId, loadLines]);
+
+  async function uploadReceipt(file: File): Promise<string | null> {
+    if (!orgId) return null;
+    const path = `${orgId}/receipts/${Date.now()}-${file.name}`;
+    const { data: stored, error } = await supabase.storage.from("receipts").upload(path, file, { upsert: false });
+    if (error) { toast.error(error.message); return null; }
+    const { data: urlData } = supabase.storage.from("receipts").getPublicUrl(stored.path);
+    return urlData.publicUrl;
+  }
+
   async function submitReimbursement() {
     if (!orgId || !form.amount || !form.description) return;
     setUploading(true);
 
     let receiptUrl = form.receiptUrl;
     if (receiptFile) {
-      const path = `${orgId}/receipts/${Date.now()}-${receiptFile.name}`;
-      const { data: stored, error } = await supabase.storage.from("receipts").upload(path, receiptFile, { upsert: false });
-      if (error) { toast.error(error.message); setUploading(false); return; }
-      const { data: urlData } = supabase.storage.from("receipts").getPublicUrl(stored.path);
-      receiptUrl = urlData.publicUrl;
+      const uploaded = await uploadReceipt(receiptFile);
+      if (!uploaded) { setUploading(false); return; }
+      receiptUrl = uploaded;
     }
 
-    const res = await fetch("/api/reimbursements", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const r = await mutate("/api/reimbursements", {
+      body: {
         orgId,
         amount: form.amount,
         category: form.category,
@@ -140,19 +201,12 @@ export default function ReimbursementsPage() {
         eventId: form.eventId || null,
         budgetLineId: form.budgetLineId || null,
         receiptUrl: receiptUrl || null,
-      }),
-    });
-
+      },
+    }, { success: "Reimbursement submitted", failure: "Failed to submit" });
     setUploading(false);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error(data.error ?? "Failed to submit");
-      return;
-    }
-    toast.success("Reimbursement submitted");
+    if (!r.ok) return;
     setSubmitOpen(false);
     setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "", budgetLineId: "" });
-    setEventLines([]);
     setReceiptFile(null);
     load(orgId);
   }
@@ -160,50 +214,36 @@ export default function ReimbursementsPage() {
   async function deleteReimbursement(id: string) {
     if (!orgId || !confirm("Delete this reimbursement? This cannot be undone.")) return;
     setActionLoading(true);
-    const res = await fetch(`/api/reimbursements?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`, {
-      method: "DELETE",
-    });
+    const r = await mutate(
+      `/api/reimbursements?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`,
+      { method: "DELETE" },
+      { success: "Reimbursement deleted", failure: "Delete failed" },
+    );
     setActionLoading(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      toast.error((data as { error?: string }).error ?? "Delete failed");
-      return;
-    }
-    toast.success("Reimbursement deleted");
+    if (!r.ok) return;
     setSelected(null);
     load(orgId);
   }
 
-  async function updateStatus(
+  async function act(
     id: string,
-    status: string,
-    options?: { approvalType?: "treasurer" | "president"; rejectionReason?: string },
+    body: { action: string; step?: ApprovalStep; reason?: string; budgetLineId?: string | null; receiptUrl?: string },
+    keepOpen = false,
   ) {
     if (!orgId) return;
     setActionLoading(true);
-
-    const res = await fetch("/api/reimbursements", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id,
-        status: options?.approvalType ? undefined : status,
-        approvalType: options?.approvalType,
-        rejectionReason: options?.rejectionReason,
-      }),
-    });
-
+    const r = await mutate<Reimbursement & { message?: string }>(
+      "/api/reimbursements",
+      { method: "PATCH", body: { id, ...body } },
+      { silent: false, failure: "Update failed" },
+    );
     setActionLoading(false);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error(data.error ?? "Update failed");
-      return;
+    if (!r.ok) return;
+    toast.success(r.data.message ?? "Request updated");
+    if (!keepOpen) {
+      setSelected(null);
+      setRejectNotes("");
     }
-
-    setReimbs((prev) => prev.map((r) => (r.id === id ? { ...r, ...data } as Reimbursement : r)));
-    toast.success(data.message ?? "Request updated");
-    setSelected(null);
-    setRejectNotes("");
     load(orgId);
   }
 
@@ -214,7 +254,32 @@ export default function ReimbursementsPage() {
       toast.error("Add a short reason for the member");
       return;
     }
-    updateStatus(selected.id, "rejected", { rejectionReason: reason });
+    act(selected.id, { action: "reject", reason });
+  }
+
+  async function attachReceipt(file: File) {
+    if (!selected) return;
+    setActionLoading(true);
+    const url = await uploadReceipt(file);
+    setActionLoading(false);
+    if (!url) return;
+    act(selected.id, { action: "attach_receipt", receiptUrl: url }, true);
+  }
+
+  async function saveThreshold() {
+    if (!orgId) return;
+    const n = Number(thresholdDraft);
+    if (!Number.isFinite(n) || n < 0) {
+      toast.error("Enter an amount of $0 or more");
+      return;
+    }
+    setSavingThreshold(true);
+    const r = await mutate("/api/org/settings", {
+      method: "PATCH",
+      body: { orgId, settingsPatch: { reimbursement_exec_threshold: n } },
+    }, { success: "Approval threshold saved", failure: "Couldn't save the threshold" });
+    setSavingThreshold(false);
+    if (r.ok) setThreshold(n);
   }
 
   const filtered = reimbs.filter((r) => {
@@ -231,9 +296,11 @@ export default function ReimbursementsPage() {
     .reduce((s, r) => s + Number(r.amount), 0);
   const totalPaid = reimbs.filter((r) => r.status === "paid").reduce((s, r) => s + Number(r.amount), 0);
 
-  const threshold = selected
-    ? (selected.approval_threshold ?? DEFAULT_REIMBURSEMENT_THRESHOLD)
-    : DEFAULT_REIMBURSEMENT_THRESHOLD;
+  const actor = { userId: userId ?? "", role: myRole };
+  const selectedSteps = selected && canReview && userId ? stepsAvailableTo(selected, actor) : [];
+  const selectedPayable = selected && canReview && userId ? markPaid(selected, actor).ok : false;
+  const isMine = Boolean(selected && userId && selected.submitted_by === userId);
+  const selectedNext = selected ? nextStepLabel(selected) : null;
 
   return (
     <div className="ds-page-stack">
@@ -245,7 +312,7 @@ export default function ReimbursementsPage() {
             <Link href="/finance"><Button variant="secondary" size="sm">Budget & Finance</Button></Link>
             <Link href="/payments"><Button variant="secondary" size="sm">Payments</Button></Link>
             {canReview && (
-              <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, Date: formatDate(r.created_at) })))}>Export</Button>
+              <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, "Treasurer approval": r.treasurer_approved_by_name ?? (r.treasurer_approved_at ? "yes" : ""), "President approval": r.president_approved_by_name ?? (r.president_approved_at ? "yes" : ""), "Budget line": r.budget_line?.category ?? "", Date: formatDate(r.created_at) })))}>Export</Button>
             )}
             <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Request reimbursement</Button>
           </div>
@@ -266,6 +333,30 @@ export default function ReimbursementsPage() {
           />
         )}
       </div>
+
+      {canReview && (
+        <Card padding="sm">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <p className="text-sm text-muted-foreground flex-1">
+              Up to {formatCurrency(threshold)}, treasurer approval is enough. Above that, the president (or owner)
+              must also approve before it can be paid. Every approval needs a receipt, and nobody can approve their own request.
+            </p>
+            {canSetThreshold && (
+              <>
+                <Input
+                  label="President approval above ($)"
+                  type="number"
+                  min={0}
+                  className="w-full sm:w-40"
+                  value={thresholdDraft}
+                  onChange={(e) => setThresholdDraft(e.target.value)}
+                />
+                <Button size="sm" variant="secondary" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
+              </>
+            )}
+          </div>
+        </Card>
+      )}
 
       <Tabs
         tabs={[
@@ -295,7 +386,7 @@ export default function ReimbursementsPage() {
         <ReimbursementList
           items={filtered}
           onSelect={setSelected}
-          showApprovalHints={tab === "pending" && canReview}
+          showApprovalHints={tab === "pending" || tab === "approved" || tab === "all"}
         />
       )}
 
@@ -318,41 +409,31 @@ export default function ReimbursementsPage() {
           </div>
           <Textarea label="Description *" placeholder="What was purchased and why?" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           {events.length > 0 && (
-            <>
             <Select
               label="Assign to event (optional)"
               value={form.eventId}
-              onChange={async (e) => {
-                const eventId = e.target.value;
-                setForm({ ...form, eventId, budgetLineId: "" });
-                setEventLines([]);
-                if (!eventId) return;
-                // The event's own budget lines, when you can see them.
-                const { data } = await supabase
-                  .from("budgets")
-                  .select("budget_lines(id, category, type)")
-                  .eq("event_id", eventId)
-                  .maybeSingle();
-                const lines = ((data?.budget_lines ?? []) as Array<{ id: string; category: string; type: string }>).filter((l) => l.type === "expense");
-                setEventLines(lines.map((l) => ({ id: l.id, category: l.category })));
-              }}
+              onChange={(e) => setForm({ ...form, eventId: e.target.value, budgetLineId: "" })}
               placeholder="No specific event"
               options={events.map((e) => ({ value: e.id, label: e.title }))}
             />
-            {eventLines.length > 0 && (
-              <Select
-                label="Budget line (optional)"
-                value={form.budgetLineId}
-                onChange={(e) => setForm({ ...form, budgetLineId: e.target.value })}
-                placeholder="Not sure"
-                options={eventLines.map((l) => ({ value: l.id, label: l.category }))}
-              />
-            )}
-            </>
+          )}
+          {formLines.length > 0 && (
+            <Select
+              label="Budget line (optional)"
+              value={form.budgetLineId}
+              onChange={(e) => setForm({ ...form, budgetLineId: e.target.value })}
+              placeholder="Not sure"
+              options={formLines.map((l) => ({ value: l.id, label: lineLabel(l) }))}
+            />
+          )}
+          {Number(form.amount) > threshold && (
+            <p className="text-xs text-muted-foreground">
+              Over {formatCurrency(threshold)}: this needs treasurer and president approval.
+            </p>
           )}
 
           <div>
-            <label className="text-sm font-medium block mb-1.5">Receipt</label>
+            <label className="text-sm font-medium block mb-1.5" htmlFor="reimb-receipt">Receipt</label>
             <div
               onClick={() => fileRef.current?.click()}
               className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors ${receiptFile ? "border-primary/50 bg-primary/5" : "border-border hover:border-primary/40"}`}
@@ -369,9 +450,10 @@ export default function ReimbursementsPage() {
                 <div>
                   <Upload size={18} className="mx-auto text-muted-foreground mb-1" />
                   <p className="text-sm text-muted-foreground">Upload receipt (photo or PDF)</p>
+                  <p className="text-xs text-muted-foreground mt-1">A receipt is required before anyone can approve it.</p>
                 </div>
               )}
-              <input ref={fileRef} type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)} />
+              <input id="reimb-receipt" ref={fileRef} type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)} />
             </div>
           </div>
         </div>
@@ -384,21 +466,30 @@ export default function ReimbursementsPage() {
         size="md"
         footer={
           <div className="flex gap-2 flex-wrap w-full">
-            {canReview && selected?.status === "submitted" && (
+            {selected && selected.status === "submitted" && selectedSteps.map((step) => (
+              <Button
+                key={step}
+                loading={actionLoading}
+                onClick={() => act(selected.id, { action: "approve", step })}
+                icon={<CheckCircle size={14} />}
+              >
+                {STEP_LABEL[step]} approve
+              </Button>
+            ))}
+            {canReview && !isMine && selected && selected.status === "submitted" && (
               <>
-                <Button loading={actionLoading} onClick={() => updateStatus(selected.id, "approved", { approvalType: "treasurer" })} icon={<CheckCircle size={14} />}>Treasurer approve</Button>
-                {selected && needsPresidentApproval(selected) && (
-                  <Button loading={actionLoading} onClick={() => updateStatus(selected.id, "approved", { approvalType: "president" })}>President/VP approve</Button>
-                )}
-                <Button variant="secondary" loading={actionLoading} onClick={() => updateStatus(selected.id, "needs_info", { rejectionReason: rejectNotes || "More information needed" })}>Need info</Button>
+                <Button variant="secondary" loading={actionLoading} onClick={() => act(selected.id, { action: "needs_info", reason: rejectNotes || "More information needed" })}>Need info</Button>
                 <Button variant="danger" loading={actionLoading} onClick={handleReject} icon={<XCircle size={14} />}>Reject</Button>
               </>
             )}
-            {canReview && selected?.status === "approved" && (
-              <Button loading={actionLoading} onClick={() => updateStatus(selected.id, "paid")} icon={<DollarSign size={14} />}>Mark as paid</Button>
+            {selected && selected.status === "approved" && selectedPayable && (
+              <Button loading={actionLoading} onClick={() => act(selected.id, { action: "pay" })} icon={<DollarSign size={14} />}>Mark as paid</Button>
             )}
-            {canReview && (
-              <Button variant="danger" loading={actionLoading} onClick={() => deleteReimbursement(selected!.id)} icon={<XCircle size={14} />}>Delete</Button>
+            {isMine && selected?.status === "needs_info" && (
+              <Button loading={actionLoading} onClick={() => act(selected.id, { action: "resubmit" })}>Resubmit</Button>
+            )}
+            {canReview && selected && (
+              <Button variant="danger" loading={actionLoading} onClick={() => deleteReimbursement(selected.id)} icon={<XCircle size={14} />}>Delete</Button>
             )}
             <Button variant="secondary" onClick={() => { setSelected(null); setRejectNotes(""); }} className="ml-auto">Close</Button>
           </div>
@@ -411,18 +502,47 @@ export default function ReimbursementsPage() {
                 <p className="text-2xl font-bold text-foreground">{formatCurrency(Number(selected.amount))}</p>
                 <p className="text-sm text-muted-foreground">{selected.category}</p>
               </div>
-              <Badge label={selected.status} color={STATUS_COLOR[selected.status] as "green"} />
+              <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
-            {canReview && needsPresidentApproval(selected) && selected.status === "submitted" && (
+
+            <div className="p-3 rounded-lg border border-border space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Approvals</p>
+              <div className="flex gap-1.5 flex-wrap"><ApprovalChips r={selected} /></div>
               <p className="text-xs text-muted-foreground">
-                Amounts over {formatCurrency(threshold)} require treasurer and president/VP approval.
+                {Number(selected.amount) > thresholdOf(selected)
+                  ? `Over ${formatCurrency(thresholdOf(selected))}: treasurer and president approval, from two different people.`
+                  : `Up to ${formatCurrency(thresholdOf(selected))}: treasurer approval is enough.`}
+                {selectedNext ? ` ${selectedNext}.` : ""}
               </p>
-            )}
+              {isMine && selected.status === "submitted" && (
+                <p className="text-xs text-muted-foreground">You can&apos;t approve your own request.</p>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Submitted by</p><p className="text-sm font-medium">{selected.submitted_by_name ?? "—"}</p></div>
               <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Date</p><p className="text-sm font-medium">{formatDate(selected.created_at)}</p></div>
             </div>
-            {selected.receipt_url && (
+
+            {canReview && selected.status !== "paid" && selected.status !== "rejected" ? (
+              <Select
+                label="Budget line"
+                value={selected.budget_line_id ?? ""}
+                disabled={actionLoading}
+                onChange={(e) => act(selected.id, { action: "set_budget_line", budgetLineId: e.target.value || null }, true)}
+                placeholder="Not linked (counts under Reimbursements)"
+                options={[
+                  ...selectedLines.map((l) => ({ value: l.id, label: lineLabel(l) })),
+                  ...(selected.budget_line && !selectedLines.some((l) => l.id === selected.budget_line_id)
+                    ? [{ value: selected.budget_line.id, label: lineLabel(selected.budget_line) }]
+                    : []),
+                ]}
+              />
+            ) : selected.budget_line ? (
+              <p className="text-sm"><span className="text-muted-foreground">Budget line:</span> {lineLabel(selected.budget_line)}</p>
+            ) : null}
+
+            {selected.receipt_url ? (
               <button
                 type="button"
                 disabled={openingReceipt}
@@ -432,8 +552,27 @@ export default function ReimbursementsPage() {
                 <Receipt size={16} />
                 {openingReceipt ? "Opening receipt…" : "View receipt"}
               </button>
+            ) : (
+              <div className="p-3 rounded-lg border border-dashed border-border text-sm text-muted-foreground space-y-2">
+                <p>No receipt yet. It can&apos;t be approved until one is attached.</p>
+                {isMine && ["submitted", "needs_info"].includes(selected.status) && (
+                  <>
+                    <Button size="sm" variant="secondary" icon={<Upload size={14} />} loading={actionLoading} onClick={() => attachRef.current?.click()}>
+                      Attach receipt
+                    </Button>
+                    <input
+                      ref={attachRef}
+                      type="file"
+                      className="hidden"
+                      aria-label="Receipt file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) attachReceipt(f); e.target.value = ""; }}
+                    />
+                  </>
+                )}
+              </div>
             )}
-            {canReview && ["submitted", "needs_info"].includes(selected.status) && (
+            {canReview && !isMine && ["submitted", "needs_info"].includes(selected.status) && (
               <Textarea
                 label="Notes for member (reject / need info)"
                 placeholder="What receipt or detail is missing?"
@@ -445,6 +584,9 @@ export default function ReimbursementsPage() {
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 text-sm text-red-700">
                 {selected.rejection_reason}
               </div>
+            )}
+            {!hasReceipt(selected) && canReview && !isMine && selected.status === "submitted" && (
+              <p className="text-xs text-muted-foreground">Use “Need info” to ask the requester for the receipt.</p>
             )}
           </div>
         )}
