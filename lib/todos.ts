@@ -320,9 +320,12 @@ export async function getMemberTodos(
           .eq("member_id", memberId)
           .in("form_id", forms.map((f) => f.id));
         const signed = new Set((done ?? []).map((d) => String(d.form_id)));
-        input.eventForms = forms
-          .filter((f) => !signed.has(String(f.id)))
-          .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! }));
+        input.eventForms = [
+          ...(input.eventForms ?? []),
+          ...forms
+            .filter((f) => !signed.has(String(f.id)))
+            .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! })),
+        ];
       }),
 
     // Standards obligations (not fines: those are charges, counted under dues).
@@ -337,12 +340,49 @@ export async function getMemberTodos(
         input.obligations = (data ?? []).map((o) => ({ id: String(o.id), description: String(o.description), due_date: (o.due_date as string | null) ?? null }));
       }),
 
+    // Trip waivers for trips the member is going on (shown like event forms).
+    memberId &&
+      safe(async () => {
+        const { data: going } = await supabase
+          .from("greek_trip_rsvps")
+          .select("trip_id, greek_travel_trips!inner(id, name, start_date, waiver_form_id, org_id)")
+          .eq("member_id", memberId)
+          .eq("status", "attending")
+          .eq("greek_travel_trips.org_id", orgId)
+          .gte("greek_travel_trips.start_date", today)
+          .not("greek_travel_trips.waiver_form_id", "is", null);
+        const trips = (going ?? [])
+          .map((r) => (Array.isArray(r.greek_travel_trips) ? r.greek_travel_trips[0] : r.greek_travel_trips))
+          .filter(Boolean) as Array<{ id: string; name: string; start_date: string; waiver_form_id: string }>;
+        if (!trips.length) return;
+        const { data: signed } = await supabase
+          .from("form_responses")
+          .select("form_id")
+          .eq("member_id", memberId)
+          .in("form_id", trips.map((t) => t.waiver_form_id));
+        const done = new Set((signed ?? []).map((s) => String(s.form_id)));
+        input.eventForms = [
+          ...(input.eventForms ?? []),
+          ...trips
+            .filter((t) => !done.has(t.waiver_form_id))
+            .map((t) => ({ id: t.waiver_form_id, title: `Trip waiver — ${t.name}`, eventStartsAt: `${t.start_date}T12:00:00Z` })),
+        ];
+      }),
+
     // Study hours: only when the chapter set a weekly goal
     // (organizations.settings.study_hours_weekly_goal).
     memberId &&
       safe(async () => {
         const { data: org } = await supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle();
-        const goal = Number((org?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? 0);
+        const chapterGoal = Number((org?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? 0);
+        // A personal goal (e.g. academic probation) takes precedence.
+        const { data: ov } = await supabase
+          .from("study_hours_goal_overrides")
+          .select("weekly_goal")
+          .eq("org_id", orgId)
+          .eq("member_id", memberId)
+          .maybeSingle();
+        const goal = Number(ov?.weekly_goal ?? 0) > 0 ? Number(ov!.weekly_goal) : chapterGoal;
         if (!(goal > 0)) return;
         const start = weekStartKey(today);
         const { data: rows } = await supabase

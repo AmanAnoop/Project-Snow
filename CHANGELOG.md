@@ -243,3 +243,23 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
   position, or "(vacant)".
 - **Overdue nudges (daily):** the assignee on days 1, 3 and 7 then weekly; from day 3 the
   president (or owner) too. In-app and push only, no SMS. "Overdue" uses the chapter's time zone.
+
+## Travel, Forms, Study hours (migration 088, applied)
+### Travel
+- "Trip from event" (Travel list, and "Create trip" on an event's plan): copies the event's name,
+  dates and place, and adds members going to the event as attending.
+- Trip page: linked **Event** card; **Waiver** card — pick the form members must sign, see who
+  hasn't. Members going but not signed can't be confirmed (enforced in the database).
+- New **Cars** tab: drivers with seats, riders per car, "Fill open seats", a "Without a seat" list,
+  and warnings for full cars or people driving/riding who aren't going.
+### Forms
+- Officers see "x signed, y still to sign" on required and event forms; **Who signed** lists both
+  groups with a **Remind** button (in-app notifications). Due dates in the chapter's time zone;
+  overdue forms are flagged. Officer-only CSV export, safe against spreadsheet formulas.
+### Study hours
+- Officers set the chapter's **weekly goal** and **personal goals** (e.g. academic probation,
+  visible only to officers and that member). Weekly progress per member (logged vs goal, verified
+  vs not). Officers verify others' sessions, never their own (enforced in the database).
+### Home → My to-dos
+- Members going on a trip see "Sign: Trip waiver — …" until they sign; study-hours reminders use
+  the member's personal goal when they have one.
