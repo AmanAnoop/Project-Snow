@@ -8,6 +8,8 @@ import toast from "react-hot-toast";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { groupFieldsByPage, isFieldVisible } from "@/lib/form-conditions";
+import { formatInZone, isPastDateKey } from "@/lib/datetime";
+import { useOrg } from "@/hooks/use-org";
 
 interface FormField {
   id: string;
@@ -27,12 +29,14 @@ interface FormTemplate {
   description: string | null;
   fields: FormField[];
   is_required: boolean;
+  due_date?: string | null;
 }
 
 export default function FillFormPage() {
   const params = useParams();
   const router = useRouter();
   const formId = params.id as string;
+  const { orgTimeZone } = useOrg();
   const [form, setForm] = useState<FormTemplate | null>(null);
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -181,6 +185,12 @@ export default function FillFormPage() {
         title={form.title}
         description={form.description ?? "Complete all required fields and submit."}
       />
+      {form.due_date && (
+        <p className={`text-sm ${isPastDateKey(form.due_date.slice(0, 10), orgTimeZone) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
+          {isPastDateKey(form.due_date.slice(0, 10), orgTimeZone) ? "Overdue — was due " : "Due "}
+          {formatInZone(form.due_date.slice(0, 10), "date", orgTimeZone)}
+        </p>
+      )}
 
       {totalPages > 1 && (
         <p className="text-sm text-muted-foreground">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
+import { canVerifySession } from "@/lib/study-hours";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabase
     .from("study_hours")
-    .select("*, member_profiles(id, full_name)")
+    .select("*, member_profiles(id, full_name, user_id)")
     .eq("org_id", orgId)
     .order("session_date", { ascending: false })
     .limit(200);
@@ -53,6 +54,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // Officers' entries for others count as verified; nobody verifies their own.
+  const ownSession = String(selfMember?.id) === String(memberId);
+  const autoVerify = isOfficer && !ownSession;
+
   const { data, error } = await supabase.from("study_hours").insert({
     org_id: orgId,
     member_id: memberId,
@@ -60,8 +65,8 @@ export async function POST(request: Request) {
     location: location || null,
     hours: Number(hours),
     notes: notes || null,
-    verified_by: isOfficer ? user.id : null,
-    verified_at: isOfficer ? new Date().toISOString() : null,
+    verified_by: autoVerify ? user.id : null,
+    verified_at: autoVerify ? new Date().toISOString() : null,
   }).select().single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -89,9 +94,22 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const { data: session } = await supabase
+    .from("study_hours")
+    .select("id, member_profiles(user_id)")
+    .eq("id", id)
+    .eq("org_id", orgId)
+    .maybeSingle();
+  if (!session) return NextResponse.json({ error: "Session not found" }, { status: 404 });
+  const mp = session.member_profiles as { user_id?: string | null } | { user_id?: string | null }[] | null;
+  const ownerUserId = (Array.isArray(mp) ? mp[0]?.user_id : mp?.user_id) ?? null;
+  if (!canVerifySession({ isOfficer: true, viewerUserId: user.id, sessionMemberUserId: ownerUserId })) {
+    return NextResponse.json({ error: "You can't verify your own study hours. Ask another officer." }, { status: 403 });
+  }
+
   const updates = verify
     ? { verified_by: user.id, verified_at: new Date().toISOString() }
-    : {};
+    : { verified_by: null, verified_at: null };
 
   const { data, error } = await supabase
     .from("study_hours")
