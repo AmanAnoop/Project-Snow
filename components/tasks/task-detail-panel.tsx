@@ -125,7 +125,9 @@ export function TaskDetailPanel({ task, orgId, userName, twilioLive, onClose, on
       <div className="flex items-center justify-between p-4 border-b border-border">
         <div className="min-w-0">
           <h2 className="font-semibold text-foreground truncate">{task.title}</h2>
-          <p className="text-xs text-muted-foreground">{task.assignee_name ?? "Unassigned"} · {task.status.replace("_", " ")}</p>
+          <p className="text-xs text-muted-foreground">{(task as Task & { position_title?: string | null }).position_title
+            ? `${task.assignee_name ?? "Vacant"} · ${(task as Task & { position_title?: string | null }).position_title}`
+            : task.assignee_name ?? "Unassigned"} · {task.status.replace("_", " ")}</p>
         </div>
         <div className="flex items-center gap-1">
           {onDelete && (

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import {
-  AlertCircle, CheckCircle2, Circle, Clock,
+  AlertCircle, BadgeCheck, CheckCircle2, Circle, Clock,
   MessageSquare, MoreHorizontal, Plus, User,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -11,14 +11,23 @@ import { Badge, Button, Card, EmptyState, Input, Modal,
   PageHeader, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
+import { isPastDateKey } from "@/lib/datetime";
 import type { Task, TaskStatus, TaskPriority } from "@/types";
 import { STATUS_ICON, PRIORITY_DOT } from "@/components/tasks/task-card";
 import { TASK_TYPES, taskTypeFromTags, taskTypeLabel, tagsWithType, type TaskTypeValue } from "@/lib/task-config";
 import { TaskDetailPanel } from "@/components/tasks/task-detail-panel";
 import { TaskKanbanBoard } from "@/components/tasks/task-kanban-board";
 
+type TaskRow = Task & { assigned_position?: string | null; position_title?: string | null };
+
+interface PositionOption {
+  key: string;
+  title: string;
+  holders: Array<{ name: string }>;
+}
+
 export default function TasksPage() {
-  const { orgId, userId, loading: orgLoading } = useOrg();
+  const { orgId, userId, orgTimeZone, loading: orgLoading } = useOrg();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("board");
@@ -33,8 +42,9 @@ export default function TasksPage() {
     taskType: "administrative" as TaskTypeValue,
     title: "", description: "", priority: "medium" as TaskPriority, isRecurring: false,
     dueDate: "", assigneeName: "", tags: "", pointReward: "0", pointRewardRecipient: "completer" as "completer" | "assignees",
-    pointRewardOpen: false, customRewardText: "",
+    pointRewardOpen: false, customRewardText: "", position: "",
   });
+  const [positions, setPositions] = useState<PositionOption[]>([]);
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [notifyViaSms, setNotifyViaSms] = useState(false);
   const [twilioLive, setTwilioLive] = useState<boolean | null>(null);
@@ -79,6 +89,10 @@ export default function TasksPage() {
   useEffect(() => {
     if (!orgId) return;
     load(orgId);
+    fetch(`/api/positions?org_id=${encodeURIComponent(orgId)}`)
+      .then((r) => (r.ok ? r.json() : { positions: [] }))
+      .then((data: { positions?: PositionOption[] }) => setPositions(data.positions ?? []))
+      .catch(() => setPositions([]));
     fetch(`/api/members?org_id=${encodeURIComponent(orgId)}&scope=roster`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
@@ -106,7 +120,24 @@ export default function TasksPage() {
     done: filtered.filter((t) => t.status === "done"),
   };
 
-  const overdue = tasks.filter((t) => t.status !== "done" && t.due_date && new Date(t.due_date) < new Date());
+  const isTaskOverdue = (t: Task) =>
+    t.status !== "done" && t.status !== "cancelled" && isPastDateKey(t.due_date, orgTimeZone);
+  const overdue = tasks.filter(isTaskOverdue);
+
+  // A link from an overdue nudge (/tasks?task=<id>) opens that task.
+  useEffect(() => {
+    if (typeof window === "undefined" || tasks.length === 0) return;
+    const wanted = new URLSearchParams(window.location.search).get("task");
+    if (!wanted) return;
+    const hit = tasks.find((t) => t.id === wanted);
+    if (hit) setDetailTask(hit);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [tasks]);
+
+  const positionHolder = (key: string) => {
+    const p = positions.find((x) => x.key === key);
+    return p?.holders[0]?.name ?? null;
+  };
 
   async function saveTask() {
     if (!orgId || !form.title) return;
@@ -123,7 +154,9 @@ export default function TasksPage() {
           description: form.description || null,
           priority: form.priority,
           due_date: form.dueDate || null,
-          assigneeMemberIds: selectedMemberIds,
+          ...(form.position
+            ? { assignedPosition: form.position }
+            : { assignedPosition: null, assigneeMemberIds: selectedMemberIds }),
           status: editTask.status,
           tags,
           is_recurring: form.isRecurring,
@@ -131,7 +164,7 @@ export default function TasksPage() {
           pointRewardRecipient: form.pointRewardRecipient,
           pointRewardOpen: form.pointRewardOpen,
           customRewardText: form.customRewardText || null,
-          notifyViaSms: notifyViaSms && selectedMemberIds.length > 0,
+          notifyViaSms: notifyViaSms && (selectedMemberIds.length > 0 || Boolean(form.position)),
         }),
       });
       const data = await res.json().catch(() => ({})) as { error?: string; sms?: { message?: string; sent?: number } };
@@ -149,14 +182,14 @@ export default function TasksPage() {
           description: form.description,
           priority: form.priority,
           dueDate: form.dueDate,
-          assigneeMemberIds: selectedMemberIds,
+          ...(form.position ? { assignedPosition: form.position } : { assigneeMemberIds: selectedMemberIds }),
           tags,
           isRecurring: form.isRecurring,
           pointReward: parseInt(form.pointReward, 10) || 0,
           pointRewardRecipient: form.pointRewardRecipient,
           pointRewardOpen: form.pointRewardOpen,
           customRewardText: form.customRewardText || null,
-          notifyViaSms: notifyViaSms && selectedMemberIds.length > 0,
+          notifyViaSms: notifyViaSms && (selectedMemberIds.length > 0 || Boolean(form.position)),
         }),
       });
       const data = await res.json().catch(() => ({})) as { error?: string; sms?: { message?: string; sent?: number } };
@@ -168,7 +201,7 @@ export default function TasksPage() {
 
     setCreateOpen(false);
     setEditTask(null);
-    setForm({ taskType: "administrative", title: "", description: "", priority: "medium", isRecurring: false, dueDate: "", assigneeName: "", tags: "", pointReward: "0", pointRewardRecipient: "completer", pointRewardOpen: false, customRewardText: "" });
+    setForm({ taskType: "administrative", title: "", description: "", priority: "medium", isRecurring: false, dueDate: "", assigneeName: "", tags: "", pointReward: "0", pointRewardRecipient: "completer", pointRewardOpen: false, customRewardText: "", position: "" });
     setSelectedMemberIds([]);
     setNotifyViaSms(false);
     load(orgId);
@@ -214,6 +247,7 @@ export default function TasksPage() {
       pointRewardRecipient: ((task as Task & { point_reward_recipient?: string }).point_reward_recipient === "assignees" ? "assignees" : "completer"),
       pointRewardOpen: Boolean((task as Task & { point_reward_open?: boolean }).point_reward_open),
       customRewardText: String((task as Task & { custom_reward_text?: string }).custom_reward_text ?? ""),
+      position: String((task as TaskRow).assigned_position ?? ""),
     });
     setSelectedMemberIds(
       assignees.map((a) => a.member_id).filter((id): id is string => Boolean(id)),
@@ -318,6 +352,12 @@ export default function TasksPage() {
                           <User size={10} />{task.assignee_name}
                         </span>
                       )}
+                      {(task as TaskRow).position_title && (
+                        <span className="text-xs text-muted-foreground flex items-center gap-1" title="Assigned to this position: it moves to whoever holds it">
+                          <BadgeCheck size={10} aria-hidden />{(task as TaskRow).position_title}
+                          {!task.assignee_name && " (vacant)"}
+                        </span>
+                      )}
                       {task.tags?.map((tag) => (
                         <span key={tag} className="text-xs bg-surface-2 rounded-full px-2 text-muted-foreground">{tag}</span>
                       ))}
@@ -325,7 +365,7 @@ export default function TasksPage() {
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     {task.due_date && (
-                      <span className={`text-xs ${new Date(task.due_date) < new Date() && task.status !== "done" ? "text-red-500" : "text-muted-foreground"}`}>
+                      <span className={`text-xs ${isTaskOverdue(task) ? "text-red-500" : "text-muted-foreground"}`}>
                         {formatDate(task.due_date)}
                       </span>
                     )}
@@ -361,6 +401,30 @@ export default function TasksPage() {
             options={TASK_TYPES.map((t) => ({ value: t.value, label: t.label }))}
           />
           <Input label="Title" required placeholder="What needs to be done?" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          {positions.length > 0 && (
+            <div>
+              <Select
+                label="Assign to position"
+                value={form.position}
+                onChange={(e) => setForm({ ...form, position: e.target.value })}
+                options={[
+                  { value: "", label: "No position (pick members)" },
+                  ...positions.map((p) => ({
+                    value: p.key,
+                    label: p.holders[0] ? `${p.title} · ${p.holders[0].name}` : `${p.title} (vacant)`,
+                  })),
+                ]}
+              />
+              {form.position && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  {positionHolder(form.position)
+                    ? `Goes to ${positionHolder(form.position)}. If someone else takes this position, the task moves to them.`
+                    : "Nobody holds this position yet. The task goes to whoever takes it."}
+                </p>
+              )}
+            </div>
+          )}
+          {!form.position && (
           <Select
             label="Assigned to"
             value={selectedMemberIds[0] ?? ""}
@@ -370,6 +434,7 @@ export default function TasksPage() {
               ...memberOptions.map((m) => ({ value: m.id, label: m.name })),
             ]}
           />
+          )}
           <Input label="Due date" type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
           <Textarea label="Description" placeholder="Add details..." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
@@ -389,7 +454,7 @@ export default function TasksPage() {
             <input type="checkbox" checked={form.isRecurring} onChange={(e) => setForm({ ...form, isRecurring: e.target.checked })} />
             Recurring task
           </label>
-          {twilioLive && selectedMemberIds.length > 0 && (
+          {twilioLive && (selectedMemberIds.length > 0 || Boolean(form.position)) && (
             <label className="flex items-start gap-2 text-sm p-3 rounded-lg bg-surface-1 border border-border">
               <input
                 type="checkbox"
@@ -413,6 +478,7 @@ export default function TasksPage() {
               Add Twilio keys in Settings → Integrations to text assignees when creating tasks.
             </p>
           )}
+          {!form.position && (
           <div>
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-medium text-foreground">Assign to members</p>
@@ -439,6 +505,7 @@ export default function TasksPage() {
               <p className="text-xs text-muted-foreground mt-1">{selectedMemberIds.length} selected</p>
             )}
           </div>
+          )}
           <Input
             label="Point reward"
             type="number"

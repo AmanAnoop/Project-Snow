@@ -1,9 +1,11 @@
 "use client";
 
 import {
-  CheckCircle2, Circle, Clock, MoreHorizontal, User,
+  BadgeCheck, CheckCircle2, Circle, Clock, MoreHorizontal, User,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { isPastDateKey } from "@/lib/datetime";
+import { useOrg } from "@/hooks/use-org";
 import { taskTypeFromTags, taskTypeLabel } from "@/lib/task-config";
 import type { Task, TaskPriority, TaskStatus } from "@/types";
 
@@ -22,7 +24,7 @@ export const STATUS_ICON: Record<TaskStatus, React.ReactNode> = {
 };
 
 interface TaskCardProps {
-  task: Task & { assignees?: Array<{ assignee_name?: string | null }> };
+  task: Task & { assignees?: Array<{ assignee_name?: string | null }>; position_title?: string | null };
   onStatusChange: (id: string, status: TaskStatus) => void;
   onEdit: (task: Task) => void;
   onSelect?: (task: Task) => void;
@@ -30,7 +32,8 @@ interface TaskCardProps {
 
 export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardProps) {
   const assigneeCount = task.assignees?.length ?? 0;
-  const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== "done";
+  const { orgTimeZone } = useOrg();
+  const isOverdue = task.status !== "done" && task.status !== "cancelled" && isPastDateKey(task.due_date, orgTimeZone);
   const taskType = taskTypeFromTags(task.tags);
 
   return (
@@ -77,6 +80,13 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
               <User size={10} />
               {task.assignee_name.split(" ")[0]}
               {assigneeCount > 1 && <span>+{assigneeCount - 1}</span>}
+            </span>
+          )}
+          {task.position_title && (
+            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5" title="Assigned to this position: it moves to whoever holds it">
+              <BadgeCheck size={10} aria-hidden />
+              {task.position_title}
+              {!task.assignee_name && <span className="sr-only"> (vacant)</span>}
             </span>
           )}
           {task.tags?.slice(0, 2).map((tag) => (

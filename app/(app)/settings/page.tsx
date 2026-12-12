@@ -14,6 +14,7 @@ import { OrgProfileForm, type OrgProfileFormData } from "@/components/settings/o
 import { useOrg } from "@/hooks/use-org";
 import { InviteCodeCard } from "@/components/settings/invite-code-card";
 import { MemberRolesPanel, type OrgMemberWithProfile } from "@/components/settings/member-roles-panel";
+import { PositionsPanel } from "@/components/settings/positions-panel";
 import { IntegrationsHub } from "@/components/integrations/integrations-hub";
 import { IntegrationKeysStatusPanel } from "@/components/integrations/integration-keys-status-panel";
 import { PlatformKeysPanel } from "@/components/platform-admin/platform-keys-panel";
@@ -203,6 +204,7 @@ export default function SettingsPage() {
         tabs={[
           { id: "profile", label: "Organization" },
           { id: "members", label: "Members", count: activeMembers.length },
+          { id: "positions", label: "Positions" },
           { id: "navigation", label: "Navigation" },
           { id: "integrations", label: "Integrations" },
           ...(isAdmin || platformAdmin ? [{ id: "keys", label: "API keys" }] : []),
@@ -250,6 +252,8 @@ export default function SettingsPage() {
           onInvite={sendInvite}
         />
       )}
+
+      {tab === "positions" && <PositionsPanel isAdmin={isAdmin} />}
 
       {tab === "navigation" && (
         <div className="ds-page-stack max-w-3xl">
