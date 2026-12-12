@@ -287,6 +287,9 @@ export interface PnmLead {
   referral_source: string | null;
   active_member_connection: string | null;
   status: PnmStatus;
+  /** Pipeline stage (migration 086); see lib/recruitment.ts. */
+  stage?: string | null;
+  stage_changed_at?: string | null;
   tags: string[];
   notes: string | null;
   communication_consent: boolean;
