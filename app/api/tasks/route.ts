@@ -14,6 +14,15 @@ async function maySendTaskSms(supabase: Parameters<typeof getMemberRole>[0], use
   return Boolean(role && can(role, "send_mass_texts"));
 }
 import { insertTaskRow, updateTaskRow } from "@/lib/tasks-db";
+import { loadPositionTitles, resolvePositionAssignee } from "@/lib/positions-db";
+import { positionTitleForKey } from "@/lib/positions";
+
+function parsePositionKey(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const key = String(value);
+  return /^[a-z0-9_]{1,48}$/.test(key) ? key : undefined;
+}
 
 async function awardTaskPointReward(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -101,9 +110,15 @@ export async function GET(request: Request) {
     }
   }
 
+  const positionTitles = await loadPositionTitles(
+    supabase,
+    orgId,
+    (data ?? []).map((t) => String(t.assigned_position ?? "")),
+  );
   const enriched = (data ?? []).map((t) => ({
     ...t,
     assignees: assigneeMap[t.id] ?? [],
+    position_title: t.assigned_position ? positionTitleForKey(String(t.assigned_position), positionTitles) : null,
   }));
 
   return NextResponse.json(enriched);
@@ -148,7 +163,16 @@ export async function POST(request: Request) {
     assigneeNames = (mems ?? []).map((m) => String(m.full_name));
   }
 
-  const resolved = await resolveAssignees(supabase, orgId, assigneeNames);
+  let resolved = await resolveAssignees(supabase, orgId, assigneeNames);
+
+  // Assigned to a position: its current holder does it (and the task moves
+  // when the position changes hands).
+  const positionKey = parsePositionKey(body.assignedPosition);
+  if (positionKey) {
+    const { position, assignee } = await resolvePositionAssignee(supabase, orgId, positionKey);
+    if (!position) return NextResponse.json({ error: "That position doesn't exist" }, { status: 400 });
+    resolved = assignee ? [assignee] : [];
+  }
   const primary = resolved[0];
 
   const insertPayload: Record<string, unknown> = {
@@ -165,6 +189,7 @@ export async function POST(request: Request) {
     status: "todo",
     tags: tags ?? [],
   };
+  if (positionKey) insertPayload.assigned_position = positionKey;
 
   if (isRecurring !== undefined) {
     insertPayload.is_recurring = Boolean(isRecurring);
@@ -240,6 +265,7 @@ export async function PATCH(request: Request) {
     notifyViaSms,
     is_recurring: isRecurringSnake,
     isRecurring: isRecurringCamel,
+    assignedPosition,
     ...rest
   } = body;
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
@@ -292,8 +318,26 @@ export async function PATCH(request: Request) {
         : null;
 
   let resolvedMemberIds: string[] = [];
+  const positionKey = parsePositionKey(assignedPosition);
+  if (assignedPosition !== undefined && positionKey === undefined) {
+    return NextResponse.json({ error: "Invalid position" }, { status: 400 });
+  }
 
-  if (Array.isArray(assigneeMemberIds)) {
+  if (positionKey) {
+    const { position, assignee } = await resolvePositionAssignee(supabase, orgId, positionKey);
+    if (!position) return NextResponse.json({ error: "That position doesn't exist" }, { status: 400 });
+    updates.assigned_position = positionKey;
+    if (assignee) {
+      await syncTaskAssignees(supabase, id, [assignee]);
+      updates.assigned_to = assignee.userId;
+      updates.assignee_name = assignee.assigneeName;
+      if (assignee.memberId) resolvedMemberIds = [assignee.memberId];
+    } else {
+      await syncTaskAssignees(supabase, id, []);
+      updates.assigned_to = null;
+      updates.assignee_name = null;
+    }
+  } else if (Array.isArray(assigneeMemberIds)) {
     const { data: mems } = await supabase
       .from("member_profiles")
       .select("id, full_name, user_id")
@@ -306,6 +350,10 @@ export async function PATCH(request: Request) {
       (mems ?? []).map((m) => String(m.full_name)),
     );
     await syncTaskAssignees(supabase, id, resolved);
+    if (resolved.length === 0) {
+      updates.assigned_to = null;
+      updates.assignee_name = null;
+    }
   } else if (namesToSync !== null) {
     const resolved = await resolveAssignees(supabase, orgId, namesToSync);
     await syncTaskAssignees(supabase, id, resolved);
@@ -320,6 +368,8 @@ export async function PATCH(request: Request) {
       updates.assigned_to = null;
     }
   }
+
+  if (positionKey === null) updates.assigned_position = null;
 
   const { data, error } = await updateTaskRow(supabase, id, updates);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
