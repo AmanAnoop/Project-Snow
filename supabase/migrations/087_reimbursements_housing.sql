@@ -30,9 +30,6 @@ ALTER TABLE public.reimbursements
 
 CREATE INDEX IF NOT EXISTS idx_reimbursements_treasurer_approved_by ON public.reimbursements(treasurer_approved_by);
 CREATE INDEX IF NOT EXISTS idx_reimbursements_president_approved_by ON public.reimbursements(president_approved_by);
-CREATE INDEX IF NOT EXISTS idx_reimbursements_submitted_by ON public.reimbursements(submitted_by);
-CREATE INDEX IF NOT EXISTS idx_reimbursements_reviewed_by ON public.reimbursements(reviewed_by);
-CREATE INDEX IF NOT EXISTS idx_reimbursements_event ON public.reimbursements(event_id);
 
 -- Backfill: requests approved by a single treasurer step before this
 -- migration recorded only the time; reviewed_by is who did it.
@@ -271,9 +268,6 @@ UPDATE public.housing_assignments ha
  WHERE r.id = ha.room_id AND ha.org_id IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_housing_assignments_org ON public.housing_assignments(org_id);
-CREATE INDEX IF NOT EXISTS idx_housing_assignments_room ON public.housing_assignments(room_id);
-CREATE INDEX IF NOT EXISTS idx_housing_assignments_member ON public.housing_assignments(member_id);
-CREATE INDEX IF NOT EXISTS idx_housing_rooms_org ON public.housing_rooms(org_id);
 
 DO $$
 BEGIN
@@ -328,7 +322,7 @@ ALTER TABLE public.payments
   ADD COLUMN IF NOT EXISTS housing_assignment_id uuid REFERENCES public.housing_assignments(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS rent_period text;
 
-CREATE INDEX IF NOT EXISTS idx_payments_housing_assignment ON public.payments(housing_assignment_id);
+-- housing_assignment_id is indexed by the unique index below (leading column).
 -- One charge per assignment per period ("2027-02" or "term:2027-01-01").
 -- Rows without an assignment (every other charge) have NULLs and never collide.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_housing_rent_period
@@ -404,9 +398,6 @@ BEGIN
   END IF;
 END $$;
 
-CREATE INDEX IF NOT EXISTS idx_maintenance_requests_org ON public.maintenance_requests(org_id);
-CREATE INDEX IF NOT EXISTS idx_maintenance_requests_room ON public.maintenance_requests(room_id);
-CREATE INDEX IF NOT EXISTS idx_maintenance_requests_submitted_by ON public.maintenance_requests(submitted_by);
 CREATE INDEX IF NOT EXISTS idx_maintenance_requests_resolved_by ON public.maintenance_requests(resolved_by);
 
 CREATE OR REPLACE FUNCTION public.maintenance_requests_guard()
@@ -477,3 +468,35 @@ CREATE POLICY maintenance_requests_update ON public.maintenance_requests FOR UPD
   WITH CHECK (public.is_org_officer(org_id));
 CREATE POLICY maintenance_requests_delete ON public.maintenance_requests FOR DELETE TO authenticated
   USING (public.is_org_admin(org_id));
+
+-- ── 7. Older foreign keys touched here ───────────────────────────────────
+-- 077 indexed every unindexed foreign key in production, so these usually
+-- exist already; add one only where a column still has no index leading with it.
+DO $$
+DECLARE
+  t record;
+  v_has boolean;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES
+    ('reimbursements', 'submitted_by'),
+    ('reimbursements', 'reviewed_by'),
+    ('reimbursements', 'event_id'),
+    ('housing_rooms', 'org_id'),
+    ('housing_assignments', 'room_id'),
+    ('housing_assignments', 'member_id'),
+    ('maintenance_requests', 'org_id'),
+    ('maintenance_requests', 'room_id'),
+    ('maintenance_requests', 'submitted_by')
+  ) AS v(tbl, col) LOOP
+    SELECT EXISTS (
+      SELECT 1
+        FROM pg_index i
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+       WHERE i.indrelid = format('public.%I', t.tbl)::regclass
+         AND a.attname = t.col
+    ) INTO v_has;
+    IF NOT v_has THEN
+      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON public.%I (%I)', 'idx_087_' || t.tbl || '_' || t.col, t.tbl, t.col);
+    END IF;
+  END LOOP;
+END $$;
