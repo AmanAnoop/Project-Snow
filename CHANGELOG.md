@@ -226,3 +226,20 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 - **Debrief** tab for officers once the event has started: actual attendance, what went well,
   what to change, and — if something happened — file an incident report linked to the event in
   the same step.
+
+## Policy clean-up (migration 084, applied)
+- Database access rules that overlapped (a "do everything" rule plus specific ones on the same
+  table) were split per action and combined: 63 overlaps → 0. Who can see or change what is
+  unchanged; each query checks one rule instead of several.
+
+## Tasks & officer positions (migration 085, applied)
+- **Settings → Positions:** every position and who holds it. Positions named after a role follow
+  the Members tab automatically. Admins can add positions (e.g. "House Manager"), rename them, and
+  assign or end the holder of custom positions.
+- **Positions follow roles:** changing a member's role or removing them updates who holds each
+  position, so event tasks and position tasks reach the right person.
+- **Tasks:** new "Assign to position" option. The task goes to whoever holds the position and
+  moves to the next person when it changes hands (they're notified). Cards and the list show the
+  position, or "(vacant)".
+- **Overdue nudges (daily):** the assignee on days 1, 3 and 7 then weekly; from day 3 the
+  president (or owner) too. In-app and push only, no SMS. "Overdue" uses the chapter's time zone.
