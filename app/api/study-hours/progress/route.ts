@@ -1,0 +1,58 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
+import { canManageStudyHours } from "@/lib/travel-access";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { currentWeekStart, summarizeWeek, weekEndKey, weekStartKey, weeklyProgress } from "@/lib/study-hours";
+
+/**
+ * Weekly progress (logged vs goal, verified vs unverified). Officers get every
+ * member; anyone else gets only their own row (overrides are private).
+ */
+export const GET = orgRoute(
+  { query: z.object({ org_id: uuid, week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }) },
+  async ({ supabase, user, orgId, role, query }) => {
+    const officer = canManageStudyHours(role);
+    const timeZone = await loadOrgTimeZone(supabase, orgId);
+    const weekStart = query.week ? weekStartKey(query.week) : currentWeekStart(timeZone);
+    const weekEnd = weekEndKey(weekStart);
+
+    let membersQuery = supabase
+      .from("member_profiles")
+      .select("id, full_name, user_id")
+      .eq("org_id", orgId)
+      .in("membership_status", ["active", "new_member"]);
+    if (!officer) membersQuery = membersQuery.eq("user_id", user.id);
+
+    const [org, members, sessions, overrides] = await Promise.all([
+      supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle(),
+      membersQuery,
+      supabase.from("study_hours").select("member_id, session_date, hours, verified_at")
+        .eq("org_id", orgId).gte("session_date", weekStart).lte("session_date", weekEnd),
+      // RLS: officers see all overrides, members only their own. Missing table (before 088) → none.
+      supabase.from("study_hours_goal_overrides").select("member_id, weekly_goal, reason").eq("org_id", orgId),
+    ]);
+
+    const chapterGoal = (org.data?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? null;
+    const rows = weeklyProgress({
+      weekStart,
+      members: (members.data ?? []).map((m) => ({ id: String(m.id), full_name: String(m.full_name ?? "Member") })),
+      sessions: (sessions.data ?? []).map((s) => ({
+        member_id: String(s.member_id), session_date: String(s.session_date), hours: Number(s.hours), verified_at: s.verified_at as string | null,
+      })),
+      chapterGoal: chapterGoal as number | string | null,
+      overrides: (overrides.data ?? []).map((o) => ({ member_id: String(o.member_id), weekly_goal: Number(o.weekly_goal) })),
+    });
+
+    return NextResponse.json({
+      weekStart,
+      weekEnd,
+      timeZone,
+      chapterGoal: Number(chapterGoal ?? 0) || 0,
+      isOfficer: officer,
+      rows,
+      summary: summarizeWeek(rows),
+      overrides: officer ? overrides.data ?? [] : [],
+    });
+  },
+);
