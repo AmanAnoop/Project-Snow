@@ -395,6 +395,8 @@ CREATE INDEX IF NOT EXISTS idx_pnm_evaluations_evaluator ON public.pnm_evaluatio
 
 -- Relationships (with notes), rush matches and enrichment logs: officers.
 DROP POLICY IF EXISTS "pnm_relationships_org_select" ON public.pnm_relationships;
+-- 084 combined the read rules into one; remove it too, or members could still read.
+DROP POLICY IF EXISTS pnm_relationships_select_merged ON public.pnm_relationships;
 CREATE POLICY "pnm_relationships_org_select" ON public.pnm_relationships
   FOR SELECT TO authenticated
   USING (
@@ -407,6 +409,7 @@ CREATE POLICY "pnm_relationships_org_select" ON public.pnm_relationships
 CREATE INDEX IF NOT EXISTS idx_pnm_relationships_member ON public.pnm_relationships(member_id);
 
 DROP POLICY IF EXISTS "pnm_rush_matches_org_select" ON public.pnm_rush_matches;
+DROP POLICY IF EXISTS pnm_rush_matches_select_merged ON public.pnm_rush_matches;
 CREATE POLICY "pnm_rush_matches_org_select" ON public.pnm_rush_matches
   FOR SELECT TO authenticated
   USING (public.is_org_officer(org_id));
