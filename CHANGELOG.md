@@ -226,3 +226,101 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 - **Debrief** tab for officers once the event has started: actual attendance, what went well,
   what to change, and — if something happened — file an incident report linked to the event in
   the same step.
+
+## Policy clean-up (migration 084, applied)
+- Database access rules that overlapped (a "do everything" rule plus specific ones on the same
+  table) were split per action and combined: 63 overlaps → 0. Who can see or change what is
+  unchanged; each query checks one rule instead of several.
+
+## Tasks & officer positions (migration 085, applied)
+- **Settings → Positions:** every position and who holds it. Positions named after a role follow
+  the Members tab automatically. Admins can add positions (e.g. "House Manager"), rename them, and
+  assign or end the holder of custom positions.
+- **Positions follow roles:** changing a member's role or removing them updates who holds each
+  position, so event tasks and position tasks reach the right person.
+- **Tasks:** new "Assign to position" option. The task goes to whoever holds the position and
+  moves to the next person when it changes hands (they're notified). Cards and the list show the
+  position, or "(vacant)".
+- **Overdue nudges (daily):** the assignee on days 1, 3 and 7 then weekly; from day 3 the
+  president (or owner) too. In-app and push only, no SMS. "Overdue" uses the chapter's time zone.
+
+## Travel, Forms, Study hours (migration 088, applied)
+### Travel
+- "Trip from event" (Travel list, and "Create trip" on an event's plan): copies the event's name,
+  dates and place, and adds members going to the event as attending.
+- Trip page: linked **Event** card; **Waiver** card — pick the form members must sign, see who
+  hasn't. Members going but not signed can't be confirmed (enforced in the database).
+- New **Cars** tab: drivers with seats, riders per car, "Fill open seats", a "Without a seat" list,
+  and warnings for full cars or people driving/riding who aren't going.
+### Forms
+- Officers see "x signed, y still to sign" on required and event forms; **Who signed** lists both
+  groups with a **Remind** button (in-app notifications). Due dates in the chapter's time zone;
+  overdue forms are flagged. Officer-only CSV export, safe against spreadsheet formulas.
+### Study hours
+- Officers set the chapter's **weekly goal** and **personal goals** (e.g. academic probation,
+  visible only to officers and that member). Weekly progress per member (logged vs goal, verified
+  vs not). Officers verify others' sessions, never their own (enforced in the database).
+### Home → My to-dos
+- Members going on a trip see "Sign: Trip waiver — …" until they sign; study-hours reminders use
+  the member's personal goal when they have one.
+
+## Recruitment (migration 086)
+- One stage per PNM: Lead → Met → Invited → Bid voted → Bid extended → Accepted / Declined /
+  Dropped, on a Pipeline board with counts; moves are recorded on the PNM's timeline.
+- Numbers row: leads, met, bids out, accepted, acceptance rate. Cards show events attended;
+  inviting a PNM moves a lead to Invited, checking them in moves a lead to Met.
+- **Bid votes:** the recruitment chair, president or owner opens a vote (all active members or
+  officers only, default two-thirds threshold). Each member votes once and privately; only the
+  chair, president and owner see counts. "Close & count" moves a passing PNM to Bid voted.
+- Privacy: evaluation notes, relationships, rush matches and event invites are no longer readable
+  by general members.
+
+## Reimbursements & Housing (migration 087)
+### Reimbursements
+- Up to the chapter threshold (default $250, set by the owner or president) treasurer approval is
+  enough; above it the president or owner must also approve — a different person. Only then can
+  it be paid. A receipt is required to approve. Nobody can approve or pay their own request. All
+  enforced in the database.
+- Each row shows who approved and what's still needed; the budget line can be changed until paid.
+### Housing
+- "Generate rent" creates a semester's rent charges into Payments (preview first; never
+  duplicates). Occupancy view with vacancies and move-in/out dates. Members file maintenance
+  requests for their room; officers move them Open → In progress → Done with a note.
+
+## Follow-ups after Phase 4
+
+### Event page
+- **Tabs:** Overview (details, polls, announcements, comments, tickets, history), Plan (the
+  event hub: risk, tasks, forms, budget, trip, day of, debrief), RSVPs (who is coming, with the
+  count on the tab) and Photos. The open tab is kept in `?tab=` so links can open RSVPs or
+  Photos directly (`components/events/event-page-tabs.tsx`).
+
+### Home — My to-dos
+- **Reimbursements to approve:** officers who can give an approval right now (same rule as the
+  approval buttons, `stepsAvailableTo`) see one item with the count, total and how long the
+  oldest has waited. It turns "soon" after 3 days and "overdue" after 7.
+- **Reimbursements sent back:** a member whose request needs more information sees it.
+- **Maintenance:** officers who handle maintenance see the number of open requests, marked
+  "soon" when any is urgent.
+
+### Notifications
+- **Maintenance requests** is a setting of its own (on by default) and has its own icon.
+
+### Standards
+- Members who open Standards are taken to their own obligations (`/standards/mine`); the case
+  list is for officers.
+
+### Accessibility
+- Address, hometown and searchable pickers mark the chosen option for screen readers. Lint is
+  now clean (no warnings).
+
+### Tests
+- `supabase/tests/database/11_sanction_and_phase4.test.sql`: the mixer (alcohol, off campus, 120
+  guests) is held as a hidden draft, can't be published or marked approved without an approved
+  checklist, and takes no member RSVPs; a low-risk event publishes; bid ballots are private and
+  only the chair sees the count; maintenance requests are visible to the requester and officers.
+
+### Database (migration 089, applied)
+- Removed 12 duplicate indexes (each foreign key keeps one index) and merged the two
+  reimbursement update rules into one with the same meaning. Supabase's performance advisor now
+  shows no warnings. Migration 086 (recruitment) is applied to production.

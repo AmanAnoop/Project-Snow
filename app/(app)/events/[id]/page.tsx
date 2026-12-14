@@ -2,6 +2,7 @@ import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
 import { EventHub } from "@/components/events/event-hub";
+import { EventPageTabs } from "@/components/events/event-page-tabs";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -131,85 +132,91 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
         )}
       </div>
 
-      <section aria-label="Who is coming">
-        <div className="flex items-center justify-between gap-3 border-b border-border pb-2">
-          <h2 className={label}>
-            {isPast ? "Attendance" : "Going"} <span className="ml-1 font-mono text-[11px] text-tertiary">{isPast ? checkedInCount : goingCount}</span>
-          </h2>
-          <p className="m-0 text-xs text-muted">
-            {isPast
-              ? `${goingCount} said going`
-              : `${maybeCount} maybe · ${notGoingCount} can't go`}
-          </p>
-        </div>
-        {Boolean(event.show_guest_list) && goingPeople.length > 0 ? (
-          <div className="flex items-center gap-3 border-b border-border py-3">
-            <AvatarStack people={goingPeople} max={8} size="sm" />
-            <span className="min-w-0 truncate text-[13px] text-muted">
-              {goingPeople.slice(0, 2).map((g) => g.name.split(" ")[0]).join(", ")}
-              {goingCount > 2 ? ` and ${goingCount - 2} more` : ""}
-            </span>
-          </div>
-        ) : goingCount === 0 && !isPast ? (
-          <p className="m-0 border-b border-border py-3 text-sm text-muted">Nobody has answered yet.</p>
-        ) : null}
-        {fillPct !== null && (
-          <div className="pt-3">
-            <ProgressBar value={fillPct} />
-            <p className="m-0 mt-1.5 text-xs text-muted">
-              {goingCount} of {capacity} spots taken
+      <EventPageTabs
+        rsvpCount={isPast ? checkedInCount : goingCount}
+        overview={
+          <>
+          <section aria-label="Details">
+            <h2 className={`${label} border-b border-border pb-2`}>Details</h2>
+            <div className={kv}>
+              <span className="text-muted">When</span>
+              <span className="text-right text-foreground">
+                {dayLine}
+                <span className="block text-xs text-muted">{timeLine}</span>
+              </span>
+            </div>
+            {Boolean(event.dress_code) && (
+              <div className={kv}>
+                <span className="text-muted">Dress</span>
+                <span className="text-right text-foreground">{String(event.dress_code)}</span>
+              </div>
+            )}
+            {Boolean(event.playlist_url) && (
+              <div className={kv}>
+                <span className="text-muted">Playlist</span>
+                <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">
+                  Open playlist
+                  <ExternalLink size={12} aria-hidden />
+                </a>
+              </div>
+            )}
+            <div className="pt-4">
+              <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
+            </div>
+          </section>
+          <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
+          <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
+          <EventCommentsPanel eventId={id} />
+          {isUpcoming && <EventRotatingTicket eventId={id} />}
+          {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
+          <EventQrCard eventId={id} eventTitle={String(event.title)} />
+          {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
+          </>
+        }
+        plan={<EventHub eventId={id} />}
+        rsvps={
+        <section aria-label="Who is coming">
+          <div className="flex items-center justify-between gap-3 border-b border-border pb-2">
+            <h2 className={label}>
+              {isPast ? "Attendance" : "Going"} <span className="ml-1 font-mono text-[11px] text-tertiary">{isPast ? checkedInCount : goingCount}</span>
+            </h2>
+            <p className="m-0 text-xs text-muted">
+              {isPast
+                ? `${goingCount} said going`
+                : `${maybeCount} maybe · ${notGoingCount} can't go`}
             </p>
           </div>
-        )}
-        {isPast && goingCount > 0 && (
-          <div className="pt-3">
-            <ProgressBar value={Math.round((checkedInCount / goingCount) * 100)} />
-            <p className="m-0 mt-1.5 text-xs text-muted">
-              {checkedInCount} of {goingCount} who said going checked in
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section aria-label="Details">
-        <h2 className={`${label} border-b border-border pb-2`}>Details</h2>
-        <div className={kv}>
-          <span className="text-muted">When</span>
-          <span className="text-right text-foreground">
-            {dayLine}
-            <span className="block text-xs text-muted">{timeLine}</span>
-          </span>
-        </div>
-        {Boolean(event.dress_code) && (
-          <div className={kv}>
-            <span className="text-muted">Dress</span>
-            <span className="text-right text-foreground">{String(event.dress_code)}</span>
-          </div>
-        )}
-        {Boolean(event.playlist_url) && (
-          <div className={kv}>
-            <span className="text-muted">Playlist</span>
-            <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">
-              Open playlist
-              <ExternalLink size={12} aria-hidden />
-            </a>
-          </div>
-        )}
-        <div className="pt-4">
-          <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
-        </div>
-      </section>
-
-      <EventHub eventId={id} />
-
-      <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
-      <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
-      <EventCommentsPanel eventId={id} />
-      <EventMediaGallery eventId={id} orgId={membership.orgId} eventTitle={String(event.title)} />
-      {isUpcoming && <EventRotatingTicket eventId={id} />}
-      {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
-      <EventQrCard eventId={id} eventTitle={String(event.title)} />
-      {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
+          {Boolean(event.show_guest_list) && goingPeople.length > 0 ? (
+            <div className="flex items-center gap-3 border-b border-border py-3">
+              <AvatarStack people={goingPeople} max={8} size="sm" />
+              <span className="min-w-0 truncate text-[13px] text-muted">
+                {goingPeople.slice(0, 2).map((g) => g.name.split(" ")[0]).join(", ")}
+                {goingCount > 2 ? ` and ${goingCount - 2} more` : ""}
+              </span>
+            </div>
+          ) : goingCount === 0 && !isPast ? (
+            <p className="m-0 border-b border-border py-3 text-sm text-muted">Nobody has answered yet.</p>
+          ) : null}
+          {fillPct !== null && (
+            <div className="pt-3">
+              <ProgressBar value={fillPct} />
+              <p className="m-0 mt-1.5 text-xs text-muted">
+                {goingCount} of {capacity} spots taken
+              </p>
+            </div>
+          )}
+          {isPast && goingCount > 0 && (
+            <div className="pt-3">
+              <ProgressBar value={Math.round((checkedInCount / goingCount) * 100)} />
+              <p className="m-0 mt-1.5 text-xs text-muted">
+                {checkedInCount} of {goingCount} who said going checked in
+              </p>
+            </div>
+          )}
+        </section>
+        }
+        photos={<EventMediaGallery eventId={id} orgId={membership.orgId} eventTitle={String(event.title)} />}
+      />
     </div>
   );
 }

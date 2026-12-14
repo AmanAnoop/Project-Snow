@@ -10,8 +10,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeLedger, type LedgerCharge } from "@/lib/finance-ledger";
 import { DEFAULT_TIME_ZONE, addDaysToKey, dateKeyInZone, isPastDateKey, todayInZone } from "@/lib/datetime";
+import { TREASURER_APPROVAL_ROLES, stepsAvailableTo, type RoutableReimbursement } from "@/lib/reimbursement-routing";
+import { canUpdateMaintenance } from "@/lib/housing-access";
 
-export type TodoKind = "dues" | "task" | "form" | "rsvp" | "nme" | "study_hours" | "obligation";
+export type TodoKind = "dues" | "task" | "form" | "rsvp" | "nme" | "study_hours" | "obligation" | "approval" | "maintenance";
 export type TodoUrgency = "overdue" | "soon" | "normal";
 
 export interface Todo {
@@ -36,6 +38,12 @@ export interface TodoInputs {
   eventForms?: Array<{ id: string; title: string; eventStartsAt: string }>;
   nme?: { done: number; total: number } | null;
   studyHours?: { logged: number; goal: number; periodLabel: string } | null;
+  /** Reimbursements this officer can approve now; `submittedAt` is ISO. */
+  reimbursementApprovals?: Array<{ id: string; amount: number; submittedAt: string }>;
+  /** The member's own reimbursements sent back for more information. */
+  reimbursementsNeedingInfo?: number;
+  /** Open maintenance requests, for officers who handle them. */
+  maintenance?: { open: number; urgent: number } | null;
 }
 
 const URGENCY_ORDER: Record<TodoUrgency, number> = { overdue: 0, soon: 1, normal: 2 };
@@ -157,6 +165,46 @@ export function buildMemberTodos(
     });
   }
 
+  const approvals = input.reimbursementApprovals ?? [];
+  if (approvals.length > 0) {
+    const n = approvals.length;
+    const total = approvals.reduce((sum, r) => sum + r.amount, 0);
+    const oldest = approvals.reduce((min, r) => (r.submittedAt < min ? r.submittedAt : min), approvals[0].submittedAt);
+    const waitingDays = Math.floor((now.getTime() - new Date(oldest).getTime()) / 86_400_000);
+    todos.push({
+      id: "reimbursement_approvals",
+      kind: "approval",
+      title: n === 1 ? "Approve 1 reimbursement" : `Approve ${n} reimbursements`,
+      detail: `${money(total)} in total${waitingDays >= 1 ? ` · oldest waiting ${waitingDays} ${waitingDays === 1 ? "day" : "days"}` : ""}`,
+      href: "/reimbursements",
+      urgency: waitingDays >= 7 ? "overdue" : waitingDays >= 3 ? "soon" : "normal",
+    });
+  }
+
+  if ((input.reimbursementsNeedingInfo ?? 0) > 0) {
+    const n = input.reimbursementsNeedingInfo!;
+    todos.push({
+      id: "reimbursement_needs_info",
+      kind: "approval",
+      title: n === 1 ? "Add info to your reimbursement request" : `Add info to ${n} reimbursement requests`,
+      detail: "An officer sent it back",
+      href: "/reimbursements",
+      urgency: "soon",
+    });
+  }
+
+  if (input.maintenance && input.maintenance.open > 0) {
+    const { open, urgent } = input.maintenance;
+    todos.push({
+      id: "maintenance",
+      kind: "maintenance",
+      title: open === 1 ? "1 open maintenance request" : `${open} open maintenance requests`,
+      detail: urgent > 0 ? `${urgent} urgent` : undefined,
+      href: "/housing",
+      urgency: urgent > 0 ? "soon" : "normal",
+    });
+  }
+
   return todos.sort((a, b) => {
     const u = URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency];
     if (u !== 0) return u;
@@ -175,9 +223,10 @@ function weekStartKey(dayKey: string): string {
 
 export async function getMemberTodos(
   supabase: SupabaseClient,
-  params: { orgId: string; memberId: string | null; userId: string; timeZone?: string; now?: Date },
+  params: { orgId: string; memberId: string | null; userId: string; role?: string | null; timeZone?: string; now?: Date },
 ): Promise<Todo[]> {
   const { orgId, memberId, userId } = params;
+  const role = params.role ?? "";
   const timeZone = params.timeZone ?? DEFAULT_TIME_ZONE;
   const now = params.now ?? new Date();
   const today = todayInZone(timeZone, now);
@@ -320,9 +369,12 @@ export async function getMemberTodos(
           .eq("member_id", memberId)
           .in("form_id", forms.map((f) => f.id));
         const signed = new Set((done ?? []).map((d) => String(d.form_id)));
-        input.eventForms = forms
-          .filter((f) => !signed.has(String(f.id)))
-          .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! }));
+        input.eventForms = [
+          ...(input.eventForms ?? []),
+          ...forms
+            .filter((f) => !signed.has(String(f.id)))
+            .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! })),
+        ];
       }),
 
     // Standards obligations (not fines: those are charges, counted under dues).
@@ -337,12 +389,49 @@ export async function getMemberTodos(
         input.obligations = (data ?? []).map((o) => ({ id: String(o.id), description: String(o.description), due_date: (o.due_date as string | null) ?? null }));
       }),
 
+    // Trip waivers for trips the member is going on (shown like event forms).
+    memberId &&
+      safe(async () => {
+        const { data: going } = await supabase
+          .from("greek_trip_rsvps")
+          .select("trip_id, greek_travel_trips!inner(id, name, start_date, waiver_form_id, org_id)")
+          .eq("member_id", memberId)
+          .eq("status", "attending")
+          .eq("greek_travel_trips.org_id", orgId)
+          .gte("greek_travel_trips.start_date", today)
+          .not("greek_travel_trips.waiver_form_id", "is", null);
+        const trips = (going ?? [])
+          .map((r) => (Array.isArray(r.greek_travel_trips) ? r.greek_travel_trips[0] : r.greek_travel_trips))
+          .filter(Boolean) as Array<{ id: string; name: string; start_date: string; waiver_form_id: string }>;
+        if (!trips.length) return;
+        const { data: signed } = await supabase
+          .from("form_responses")
+          .select("form_id")
+          .eq("member_id", memberId)
+          .in("form_id", trips.map((t) => t.waiver_form_id));
+        const done = new Set((signed ?? []).map((s) => String(s.form_id)));
+        input.eventForms = [
+          ...(input.eventForms ?? []),
+          ...trips
+            .filter((t) => !done.has(t.waiver_form_id))
+            .map((t) => ({ id: t.waiver_form_id, title: `Trip waiver — ${t.name}`, eventStartsAt: `${t.start_date}T12:00:00Z` })),
+        ];
+      }),
+
     // Study hours: only when the chapter set a weekly goal
     // (organizations.settings.study_hours_weekly_goal).
     memberId &&
       safe(async () => {
         const { data: org } = await supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle();
-        const goal = Number((org?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? 0);
+        const chapterGoal = Number((org?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? 0);
+        // A personal goal (e.g. academic probation) takes precedence.
+        const { data: ov } = await supabase
+          .from("study_hours_goal_overrides")
+          .select("weekly_goal")
+          .eq("org_id", orgId)
+          .eq("member_id", memberId)
+          .maybeSingle();
+        const goal = Number(ov?.weekly_goal ?? 0) > 0 ? Number(ov!.weekly_goal) : chapterGoal;
         if (!(goal > 0)) return;
         const start = weekStartKey(today);
         const { data: rows } = await supabase
@@ -353,6 +442,43 @@ export async function getMemberTodos(
           .lte("session_date", today);
         const logged = Math.round((rows ?? []).reduce((s, r) => s + Number(r.hours ?? 0), 0) * 10) / 10;
         input.studyHours = { logged, goal, periodLabel: "hours this week" };
+      }),
+
+    // Reimbursements: ones this officer can approve now, and the member's own
+    // requests sent back for more information.
+    safe(async () => {
+      const canApprove = (TREASURER_APPROVAL_ROLES as readonly string[]).includes(role);
+      const [pending, mine] = await Promise.all([
+        canApprove
+          ? supabase
+              .from("reimbursements")
+              .select("id, amount, status, submitted_by, receipt_url, approval_threshold, treasurer_approved_at, treasurer_approved_by, president_approved_at, president_approved_by, created_at")
+              .eq("org_id", orgId)
+              .eq("status", "submitted")
+          : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+        supabase
+          .from("reimbursements")
+          .select("id", { count: "exact", head: true })
+          .eq("org_id", orgId)
+          .eq("submitted_by", userId)
+          .eq("status", "needs_info"),
+      ]);
+      input.reimbursementApprovals = ((pending.data ?? []) as Array<RoutableReimbursement & { id: string; created_at: string }>)
+        .filter((r) => stepsAvailableTo(r, { userId, role }).length > 0)
+        .map((r) => ({ id: String(r.id), amount: Number(r.amount ?? 0), submittedAt: String(r.created_at) }));
+      input.reimbursementsNeedingInfo = (mine as { count?: number | null }).count ?? 0;
+    }),
+
+    // Maintenance: open requests, for the officers who handle them.
+    canUpdateMaintenance(role) &&
+      safe(async () => {
+        const { data } = await supabase
+          .from("maintenance_requests")
+          .select("priority")
+          .eq("org_id", orgId)
+          .in("status", ["open", "in_progress"]);
+        const rows = data ?? [];
+        input.maintenance = { open: rows.length, urgent: rows.filter((r) => r.priority === "urgent").length };
       }),
   ]);
 

@@ -71,7 +71,7 @@ export function HometownField({
       {open && suggestions.length > 0 && (
         <ul className="ds-autocomplete-list" style={{ top: "100%", marginTop: 0 }}>
           {suggestions.map((s) => (
-            <li key={s.value} role="option">
+            <li key={s.value} role="option" aria-selected={s.value === value}>
               <button
                 type="button"
                 className="ds-autocomplete-item"

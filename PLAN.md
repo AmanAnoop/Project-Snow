@@ -145,8 +145,8 @@ lookups skip event budgets. Hardship → payment plan done (approved plan reques
 Standards done (migration 080, dry-run then applied): `standards_cases.incident_report_id /
 governance_meeting_id`, `sanction_obligations` (fines are charges, completed when paid; last
 obligation closes a resolved case), member view `/standards/mine`, incident → case referral.
-Overview / RSVPs / Photos / Debrief remain the existing sections above the new tabs rather than
-tabs of their own.
+The event page now has top-level tabs: Overview, Plan (the hub above, with Day of and Debrief),
+RSVPs and Photos.
 
 Migration `079_module_links.sql`: every column/table in the brief (`greek_travel_trips.event_id`,
 `reimbursements.budget_line_id`, `standards_cases.incident_report_id/governance_meeting_id`,
@@ -167,8 +167,11 @@ and approvals; triggers refuse approvals without proof, finalize on the last app
 un-check or withdrawal. Dry-run on live data: approval refused without proof (listing exactly what
 is missing), refused for the wrong role, approved after proof + President, reopened after
 un-checking. 3 existing checklists backfilled into items (2 approved stay approved).
-Still open in Phase 4: day-of mode, debrief, incident → standards case; then tasks, recruitment,
-reimbursements, travel, forms, standards, housing, study hours.
+**Phase 4 done:** day-of mode and debrief (081); events needing sanction are held as drafts until
+risk approval (083); tasks & positions (085); recruitment pipeline and bid votes (086 — **not yet
+applied to production**); reimbursement routing and housing/maintenance (087); travel, forms and
+study hours (088). Incident → standards case is in 080. Database tests:
+`supabase/tests/database/11_sanction_and_phase4.test.sql`.
 
 Migration `080_risk_templates.sql`: `risk_templates`, `risk_template_items`,
 `risk_checklist_items`, `risk_monitor_assignments`, `risk_guest_list`, approvals; seed templates
@@ -185,6 +188,20 @@ forms, standards, housing, study hours) in that priority order.
 percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a headless browser
 (no-auth pages directly; signed-in pages need a test account — see notes).
 
+## Advisors after 089 (2026-12-14)
+- Performance: no warnings. `duplicate_index` 12 → 0 and `multiple_permissive_policies` 1 → 0
+  (089). Only `unused_index` (INFO, 256) remains: most are foreign-key indexes on small tables that
+  haven't been queried yet; review after a semester of real traffic.
+- Security, justified and left as is:
+  - `*_security_definer_function_executable`: the RLS helpers (`is_org_member`, `is_org_officer`,
+    `is_org_admin`, `org_role_in`, …) must be callable by every role that queries a table whose
+    policy uses them, or those queries fail instead of returning nothing. They only answer about
+    the caller (`auth.uid()`), so for a signed-out caller they return false. `get_public_event` and
+    `get_public_org_by_join_slug` are public on purpose (RSVP and join pages). `pnm_bid_vote_counts`
+    and `cast_governance_ballot` check the caller's role inside.
+  - `auth_leaked_password_protection`: a dashboard setting (Authentication → Policies), for the
+    owner to turn on.
+
 ## Open questions
 - Stripe donation checkout for a campaign that has ended: the public page now hides the form and
   says the campaign has ended, but `/api/philanthropy/checkout` still accepts it. Blocking it on
@@ -196,6 +213,6 @@ percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a 
 - `member_profiles.preferred_name` (after all readers use `profiles`).
 
 ## Rollout
-1. Apply migrations `074…` in order (Supabase SQL editor or `supabase db push`).
-2. Deploy this branch.
-3. Optional: enable leaked password protection (Auth → Providers → Email).
+1. Migrations 074–089 are all applied to production (086 and 089 on 2026-12-14).
+2. Merge the open pull request (deploys from `main`).
+3. Enable leaked password protection (Authentication → Policies).

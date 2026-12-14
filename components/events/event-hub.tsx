@@ -11,6 +11,7 @@ import { APPROVAL_ROLES, itemBlocker, type ProofKind } from "@/lib/risk-model";
 import { formatCurrency } from "@/lib/utils";
 import { canDebrief, eventPhase } from "@/lib/event-phase";
 import { DayOfPanel, DebriefPanel } from "@/components/events/event-day-of";
+import { TripFromEventButton } from "@/components/travel/trip-from-event-button";
 
 interface Item {
   id: string;
@@ -392,6 +393,12 @@ export function EventHub({ eventId }: { eventId: string }) {
         active={tab}
         onChange={setTab}
       />
+
+      {!hub.trip && hub.canManage && (
+        <div className="flex justify-end">
+          <TripFromEventButton eventId={eventId} label="Create trip" />
+        </div>
+      )}
 
       {hub.event.awaiting_risk_approval && (
         <Alert type="warning" title="Held as a draft until the risk checklist is approved." description="Members can't see it or RSVP yet. High-risk events need the President's approval." />

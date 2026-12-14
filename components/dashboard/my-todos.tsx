@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  BookOpen, CalendarCheck, CheckSquare, ChevronRight, DollarSign, FileSignature, GraduationCap, Scale,
+  BookOpen, CalendarCheck, ClipboardCheck, CheckSquare, ChevronRight, DollarSign, FileSignature, GraduationCap, Scale, Wrench,
 } from "lucide-react";
 import { EmptyState, LocalTime, Section } from "@/components/ui";
 import type { Todo, TodoKind } from "@/lib/todos";
@@ -13,6 +13,8 @@ const ICON: Record<TodoKind, typeof DollarSign> = {
   nme: GraduationCap,
   study_hours: BookOpen,
   obligation: Scale,
+  approval: ClipboardCheck,
+  maintenance: Wrench,
 };
 
 const row = "flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle";

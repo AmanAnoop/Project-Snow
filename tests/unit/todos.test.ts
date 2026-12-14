@@ -58,4 +58,37 @@ describe("buildMemberTodos", () => {
     const [t] = buildMemberTodos({ tasks: [{ id: "a", title: "x", due_date: "2026-03-10" }] }, opts);
     expect(t.urgency).toBe("soon");
   });
+
+  it("adds officer approvals, needs-info requests and open maintenance", () => {
+    const todos = buildMemberTodos(
+      {
+        reimbursementApprovals: [
+          { id: "r1", amount: 40, submittedAt: "2026-03-02T15:00:00Z" },
+          { id: "r2", amount: 310.5, submittedAt: "2026-03-09T15:00:00Z" },
+        ],
+        reimbursementsNeedingInfo: 1,
+        maintenance: { open: 3, urgent: 1 },
+      },
+      opts,
+    );
+    const approval = todos.find((t) => t.id === "reimbursement_approvals");
+    expect(approval).toMatchObject({
+      kind: "approval",
+      title: "Approve 2 reimbursements",
+      detail: "$350.50 in total · oldest waiting 8 days",
+      urgency: "overdue",
+      href: "/reimbursements",
+    });
+    expect(todos.find((t) => t.id === "reimbursement_needs_info")?.title).toBe("Add info to your reimbursement request");
+    expect(todos.find((t) => t.kind === "maintenance")).toMatchObject({
+      title: "3 open maintenance requests",
+      detail: "1 urgent",
+      urgency: "soon",
+    });
+    expect(todos[0].id).toBe("reimbursement_approvals");
+  });
+
+  it("skips approvals and maintenance when there are none", () => {
+    expect(buildMemberTodos({ reimbursementApprovals: [], reimbursementsNeedingInfo: 0, maintenance: { open: 0, urgent: 0 } }, opts)).toEqual([]);
+  });
 });

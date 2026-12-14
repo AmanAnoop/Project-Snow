@@ -85,7 +85,7 @@ SELECT throws_ok($$INSERT INTO event_rsvps (event_id, member_id, status) VALUES 
 -- reimbursements
 SELECT throws_ok($$INSERT INTO reimbursements (org_id, submitted_by, amount, category, description, status) VALUES ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 900, 'other', 'x', 'approved')$$,
   '42501', NULL, 'member cannot file a reimbursement that is already approved');
-SELECT lives_ok($$INSERT INTO reimbursements (id, org_id, submitted_by, amount, category, description, status) VALUES ('a8000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 40, 'other', 'pizza', 'submitted')$$,
+SELECT lives_ok($$INSERT INTO reimbursements (id, org_id, submitted_by, amount, category, description, status, receipt_url) VALUES ('a8000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 40, 'other', 'pizza', 'submitted', 'aaaaaaaa-0000-0000-0000-000000000000/receipt.jpg')$$,
   'member can file a reimbursement');
 
 -- ── Timed-out member ─────────────────────────────────────────
@@ -127,9 +127,11 @@ SELECT throws_ok($$INSERT INTO member_point_entries (org_id, member_id, points, 
 SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT lives_ok($$UPDATE payments SET paid_amount = 600, status = 'paid' WHERE id = 'a4000000-0000-0000-0000-000000000003'$$,
   'finance officer can record a payment');
-UPDATE reimbursements SET status = 'approved' WHERE id = 'a8000000-0000-0000-0000-000000000001';
+-- Approval goes through the treasurer step (migration 087): receipt on file, approver recorded.
+UPDATE reimbursements SET treasurer_approved_at = now(), status = 'approved' WHERE id = 'a8000000-0000-0000-0000-000000000001';
 RESET ROLE;
 SELECT is((SELECT status::text FROM reimbursements WHERE id = 'a8000000-0000-0000-0000-000000000001'), 'approved', 'finance officer can approve a reimbursement');
+SELECT is((SELECT treasurer_approved_by FROM reimbursements WHERE id = 'a8000000-0000-0000-0000-000000000001'), 'a0000000-0000-0000-0000-000000000001'::uuid, 'the approval records who gave it');
 SELECT is((SELECT checked_in FROM event_rsvps WHERE member_id = 'a2000000-0000-0000-0000-000000000004'), true, 'officer check-in persisted');
 
 SELECT * FROM finish();

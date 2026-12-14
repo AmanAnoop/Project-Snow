@@ -91,7 +91,7 @@ export function AddressAutocomplete({
       {open && suggestions.length > 0 && (
         <ul className="ds-autocomplete-list" role="listbox">
           {suggestions.map((s) => (
-            <li key={s.address} role="option">
+            <li key={s.address} role="option" aria-selected={s.address === value}>
               <button
                 type="button"
                 className="ds-autocomplete-item"

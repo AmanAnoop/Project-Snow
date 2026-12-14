@@ -2,11 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Bell, ClipboardList, Copy, Download, Eye, Link2, MoreHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { Bell, ClipboardList, Copy, Download, Eye, Link2, MoreHorizontal, Pencil, Plus, ScanLine, Trash2, Users } from "lucide-react";
 import { SortableFormFields, type FormFieldItem } from "@/components/forms/sortable-form-fields";
 import { FormCompletionGrid } from "@/components/forms/form-completion-grid";
 import { FormResponsesPanel } from "@/components/forms/form-responses-panel";
 import { FormScanPanel } from "@/components/forms/form-scan-panel";
+import { FormSignersModal } from "@/components/forms/form-signers-modal";
+import { usePermissions } from "@/hooks/use-permissions";
+import { formatInZone, isPastDateKey } from "@/lib/datetime";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import type { ScannedFormDraft } from "@/lib/form-ai";
 import toast from "react-hot-toast";
@@ -28,6 +31,7 @@ interface FormTemplate {
   is_required: boolean;
   due_date: string | null;
   share_token?: string | null;
+  event_id?: string | null;
   created_at: string;
 }
 
@@ -93,7 +97,11 @@ const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }
 ];
 
 export default function FormsPage() {
-  const { orgId } = useOrg();
+  const { orgId, orgTimeZone } = useOrg();
+  const { can } = usePermissions();
+  const isOfficer = can("manage_org_settings") || can("manage_documents");
+  const [signersFormId, setSignersFormId] = useState<string | null>(null);
+  const [signerCounts, setSignerCounts] = useState<Record<string, { signed: number; notSigned: number; overdue: boolean }>>({});
   const [forms, setForms] = useState<FormTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("forms");
@@ -116,6 +124,8 @@ export default function FormsPage() {
     if (res.ok) {
       setForms((await res.json()) as FormTemplate[]);
     }
+    const sigRes = await fetch(`/api/forms/signers?org_id=${encodeURIComponent(oid)}`);
+    if (sigRes.ok) setSignerCounts(((await sigRes.json()) as { forms?: typeof signerCounts }).forms ?? {});
     const respRes = await fetch(`/api/forms/responses?org_id=${encodeURIComponent(oid)}`);
     if (respRes.ok) {
       const json = await respRes.json();
@@ -195,7 +205,8 @@ export default function FormsPage() {
       `/api/forms/responses?org_id=${encodeURIComponent(orgId)}&form_id=${encodeURIComponent(form.id)}&export=csv`,
     );
     if (!res.ok) {
-      toast.error("Export failed");
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      toast.error(body?.error ?? "Export failed");
       return;
     }
     const blob = await res.blob();
@@ -354,18 +365,37 @@ export default function FormsPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-medium text-sm">{form.title}</p>
                       {form.is_required && <Badge label="Required" color="green" />}
+                      {form.event_id && <Badge label="Event form" color="blue" />}
                       <Badge label={form.type.replace(/_/g, " ")} color="gray" />
+                      {(() => {
+                        const counts = signerCounts[form.id];
+                        const overdue = counts ? counts.overdue : (form.is_required && isPastDateKey(form.due_date?.slice(0, 10), orgTimeZone));
+                        return overdue ? <Badge label="Overdue" color="red" /> : null;
+                      })()}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {form.fields.length} field{form.fields.length !== 1 ? "s" : ""} · Created {formatDate(form.created_at)}
-                      {form.due_date ? ` · Due ${formatDate(form.due_date)}` : ""}
+                      {form.due_date ? (
+                        <span className={signerCounts[form.id]?.overdue ? "text-red-600 font-medium" : undefined}>
+                          {` · Due ${formatInZone(form.due_date.slice(0, 10), "date", orgTimeZone)}`}
+                        </span>
+                      ) : ""}
+                      {isOfficer && signerCounts[form.id] && (
+                        <button
+                          type="button"
+                          className="ml-1 underline hover:text-foreground"
+                          onClick={() => setSignersFormId(form.id)}
+                        >
+                          {` · ${signerCounts[form.id].signed} signed, ${signerCounts[form.id].notSigned} still to sign`}
+                        </button>
+                      )}
                     </p>
                   </div>
                   <div className="flex gap-1 flex-shrink-0 items-center relative">
                     <Link href={`/forms/${form.id}/fill`} className="p-1.5 rounded-md hover:bg-greek-50 text-greek-600 text-xs font-medium" title="Fill form">
                       Fill
                     </Link>
-                    <button onClick={() => openEditForm(form)} className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground" title="Edit form">
+                    <button onClick={() => openEditForm(form)} className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground" title="Edit form" aria-label={`Edit ${form.title}`}>
                       <Pencil size={14} />
                     </button>
                     <button
@@ -384,6 +414,11 @@ export default function FormsPage() {
                         <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-surface-1 flex items-center gap-2" onClick={() => { copyMemberLink(form); setMenuFormId(null); }}>
                           <Copy size={14} /> Member link
                         </button>
+                        {isOfficer && (
+                          <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-surface-1 flex items-center gap-2" onClick={() => { setSignersFormId(form.id); setMenuFormId(null); }}>
+                            <Users size={14} /> Who signed
+                          </button>
+                        )}
                         <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-surface-1 flex items-center gap-2" onClick={() => { exportResponses(form); setMenuFormId(null); }}>
                           <Download size={14} /> Export
                         </button>
@@ -487,6 +522,19 @@ export default function FormsPage() {
           </div>
         </div>
       </Modal>
+
+      {orgId && (
+        <FormSignersModal
+          orgId={orgId}
+          formId={signersFormId}
+          timeZone={orgTimeZone}
+          onClose={() => setSignersFormId(null)}
+          onExport={() => {
+            const f = forms.find((x) => x.id === signersFormId);
+            if (f) void exportResponses(f);
+          }}
+        />
+      )}
 
       {/* Preview modal */}
       <Modal

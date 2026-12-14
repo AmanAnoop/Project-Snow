@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
+import { getMemberRole } from "@/lib/api-org-role";
+import { canManageForms } from "@/lib/travel-access";
+import { csvRow } from "@/lib/csv";
+import { responsesCsvRows } from "@/lib/form-signers";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -38,35 +42,28 @@ export async function GET(request: Request) {
       return NextResponse.json({ responses: data ?? [] });
     }
 
-    const fields = (form.fields as Array<{ id: string; label: string }>) ?? [];
-    const header = ["member_name", "email", "submitted_at", ...fields.map((f) => f.label), "signature"];
-    const rows = (data ?? []).map((row) => {
-      const mp = row.member_profiles as { full_name?: string; email?: string } | null;
-      const responses = (row.responses ?? {}) as Record<string, unknown>;
-      return [
-        mp?.full_name ?? "",
-        mp?.email ?? "",
-        row.submitted_at ?? "",
-        ...fields.map((f) => {
-          const v = responses[f.id] ?? responses[f.label];
-          if (typeof v === "boolean") return v ? "yes" : "no";
-          return v == null ? "" : String(v);
-        }),
-        row.signature ?? "",
-      ];
-    });
+    // Exports are for officers (members only ever see their own response anyway).
+    if (!canManageForms(await getMemberRole(supabase, user.id, orgId))) {
+      return NextResponse.json({ error: "Officer access required" }, { status: 403 });
+    }
 
-    const csv = [
-      header.join(","),
-      ...rows.map((r) =>
-        r.map((cell) => {
-          const str = String(cell);
-          return str.includes(",") || str.includes('"') || str.includes("\n")
-            ? `"${str.replace(/"/g, '""')}"`
-            : str;
-        }).join(","),
-      ),
-    ].join("\n");
+    const fields = (form.fields as Array<{ id: string; label: string; type?: string }>) ?? [];
+    const table = responsesCsvRows({
+      fields,
+      responses: (data ?? []).map((row) => {
+        const raw = row.member_profiles as { full_name?: string; email?: string } | { full_name?: string; email?: string }[] | null;
+        const mp = Array.isArray(raw) ? raw[0] : raw;
+        return {
+          responses: (row.responses ?? {}) as Record<string, unknown>,
+          signature: row.signature as string | null,
+          submitted_at: row.submitted_at as string | null,
+          member_name: mp?.full_name ?? "",
+          member_email: mp?.email ?? "",
+        };
+      }),
+    });
+    // Formula-safe, quoted cells (lib/csv.ts); BOM so Excel reads UTF-8.
+    const csv = "\uFEFF" + table.map(csvRow).join("\r\n");
 
     return new NextResponse(csv, {
       headers: {

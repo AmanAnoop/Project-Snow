@@ -24,6 +24,7 @@ const TYPE_ICON: Record<string, string> = {
   form_missing: "📋",
   task_due: "✅",
   reimbursement_status: "💵",
+  maintenance_request: "🔧",
   photo_approval: "📸",
   interchapter_proposal: "🤝",
   social_calendar: "📅",

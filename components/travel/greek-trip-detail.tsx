@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Calendar, CheckSquare, CreditCard, DollarSign, FileText, MapPin, Send, Upload, Users,
+  ArrowLeft, Calendar, CheckSquare, CreditCard, DollarSign, FileSignature, FileText, MapPin, Send, Upload, Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { toastResponseError } from "@/lib/client/mutate";
+import { mutate, toastResponseError } from "@/lib/client/mutate";
+import { formatInZone } from "@/lib/datetime";
+import { confirmProblem, waiverSummary } from "@/lib/trip-waivers";
+import { TripSeatingPanel, type TripDriverRow, type TripRiderRow } from "@/components/travel/trip-seating-panel";
 import {
   Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader,
   ProgressBar, Select, StatCard, Tabs,
@@ -21,7 +24,7 @@ interface GreekTripDetailProps {
 }
 
 export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
-  const { orgId, role, userId } = useOrg();
+  const { orgId, role, userId, orgTimeZone } = useOrg();
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("overview");
@@ -60,15 +63,41 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
   const checklist = (data?.checklist ?? []) as Array<Record<string, unknown>>;
   const budget = (data?.budget ?? []) as Array<Record<string, unknown>>;
   const documents = (data?.documents ?? []) as Array<Record<string, unknown>>;
-  const legs = (data?.legs ?? []) as Array<Record<string, unknown>>;
-  const members = (data?.members ?? []) as Array<{ id: string; full_name: string; user_id?: string }>;
+  const legs = useMemo(() => (data?.legs ?? []) as Array<Record<string, unknown>>, [data]);
+  const members = useMemo(() => (data?.members ?? []) as Array<{ id: string; full_name: string; user_id?: string }>, [data]);
+  const linkedEvent = (data?.event ?? null) as { id: string; title: string; starts_at: string; location?: string | null } | null;
+  const waiver = (data?.waiver ?? null) as { id: string; title: string; due_date?: string | null } | null;
+  const waiverSigned = useMemo(() => new Set((data?.waiverSignedMemberIds ?? []) as string[]), [data]);
+  const drivers = useMemo(() => (data?.drivers ?? []) as TripDriverRow[], [data]);
+  const riders = useMemo(() => (data?.riders ?? []) as TripRiderRow[], [data]);
+  const formOptions = (data?.formOptions ?? []) as Array<{ id: string; title: string }>;
+  const eventOptions = (data?.eventOptions ?? []) as Array<{ id: string; title: string; starts_at: string }>;
+  const memberNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of members) map.set(m.id, m.full_name);
+    for (const r of (data?.rsvps ?? []) as Array<{ member?: { id?: string; full_name?: string } }>) {
+      if (r.member?.id && r.member.full_name) map.set(r.member.id, r.member.full_name);
+    }
+    return map;
+  }, [members, data]);
+  const attendingIds = useMemo(
+    () => ((data?.rsvps ?? []) as Array<{ status?: string; member_id?: string }>)
+      .filter((r) => r.status === "attending")
+      .map((r) => String(r.member_id)),
+    [data],
+  );
 
   const myMemberId = useMemo(() => {
     if (!userId) return null;
     return members.find((m) => m.user_id === userId)?.id ?? null;
   }, [members, userId]);
 
-  const attending = rsvps.filter((r) => r.status === "attending").length;
+  const attending = attendingIds.length;
+  const waiverInfo = waiverSummary({
+    waiverFormId: waiver?.id ?? null,
+    rsvps: rsvps.map((r) => ({ member_id: String(r.member_id), status: String(r.status), confirmed_at: (r.confirmed_at as string | null) ?? null })),
+    signedMemberIds: waiverSigned,
+  });
   const totalBudget = budget.reduce((s, b) => s + Number(b.est_cost ?? 0), 0);
   const daysUntil = useMemo(() => {
     if (!trip?.start_date) return null;
@@ -91,6 +120,22 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
   }, [legs]);
+
+  async function patchTrip(body: Record<string, unknown>, success: string) {
+    if (!orgId) return;
+    const r = await mutate(`/api/greek/travel/${tripId}`, { method: "PATCH", body: { orgId, ...body } }, { success });
+    if (r.ok) load(orgId);
+  }
+
+  async function setConfirmed(memberId: string, confirm: boolean) {
+    if (!orgId) return;
+    const r = await mutate(
+      `/api/greek/travel/${tripId}/roster`,
+      { method: "POST", body: { orgId, action: confirm ? "confirm" : "unconfirm", memberId } },
+      { success: confirm ? "Confirmed" : "Confirmation removed" },
+    );
+    if (r.ok) load(orgId);
+  }
 
   async function shareAnnouncement() {
     if (!orgId || !trip) return;
@@ -285,7 +330,13 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
   function exportRosterCsv() {
     downloadCsv("trip-roster.csv", rsvps.map((r) => {
       const m = r.member as { full_name?: string } | undefined;
-      return { Name: m?.full_name ?? "", RSVP: String(r.status), Notes: String(r.dietary_notes ?? "") };
+      return {
+        Name: m?.full_name ?? "",
+        RSVP: String(r.status),
+        ...(waiver ? { Waiver: waiverSigned.has(String(r.member_id)) ? "signed" : "not signed" } : {}),
+        Confirmed: r.confirmed_at ? "yes" : "no",
+        Notes: String(r.dietary_notes ?? ""),
+      };
     }));
   }
 
@@ -345,6 +396,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
         tabs={[
           { id: "overview", label: "Overview" },
           { id: "roster", label: "Roster" },
+          { id: "cars", label: "Cars" },
           { id: "itinerary", label: "Itinerary" },
           { id: "budget", label: "Budget" },
           { id: "documents", label: "Documents" },
@@ -376,6 +428,70 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
               {Boolean(trip.meeting_point) && <><strong>Meet-up:</strong> {String(trip.meeting_point)}<br /></>}
               <strong>Estimated attendees:</strong> {String(trip.estimated_attendees ?? 0)}
             </p>
+          </Card>
+          <Card>
+            <CardHeader title="Event" icon={<Calendar size={16} />} />
+            {linkedEvent ? (
+              <p className="type-body" style={{ margin: 0 }}>
+                <Link href={`/events/${linkedEvent.id}`} style={{ color: "var(--color-org-primary)" }}>{linkedEvent.title}</Link>
+                {" · "}{formatInZone(linkedEvent.starts_at, "weekdayDateTime", orgTimeZone)}
+                {linkedEvent.location ? ` · ${linkedEvent.location}` : ""}
+              </p>
+            ) : (
+              <p className="type-small" style={{ margin: 0 }}>This trip isn&apos;t linked to an event.</p>
+            )}
+            {canManage && (
+              <div style={{ marginTop: 12, maxWidth: 420 }}>
+                <Select
+                  label="Linked event"
+                  value={linkedEvent?.id ?? ""}
+                  onChange={(e) => patchTrip({ eventId: e.target.value || null }, e.target.value ? "Event linked" : "Event unlinked")}
+                  options={[
+                    { value: "", label: "No event" },
+                    ...(linkedEvent && !eventOptions.some((e) => e.id === linkedEvent.id)
+                      ? [{ value: linkedEvent.id, label: linkedEvent.title }]
+                      : []),
+                    ...eventOptions.map((e) => ({ value: e.id, label: `${e.title} · ${formatInZone(e.starts_at, "date", orgTimeZone)}` })),
+                  ]}
+                />
+              </div>
+            )}
+          </Card>
+          <Card>
+            <CardHeader
+              title="Waiver"
+              icon={<FileSignature size={16} />}
+              description={waiver
+                ? `${waiverInfo.signed} of ${waiverInfo.going} going have signed · ${waiverInfo.confirmed} confirmed`
+                : "No waiver required. Pick a form members must sign before they can be confirmed."}
+            />
+            {waiver && (
+              <p className="type-body" style={{ margin: 0 }}>
+                <Link href={`/forms/${waiver.id}/fill`} style={{ color: "var(--color-org-primary)" }}>{waiver.title}</Link>
+                {waiver.due_date ? ` · due ${formatInZone(waiver.due_date, "date", orgTimeZone)}` : ""}
+                {myMemberId && attendingIds.includes(myMemberId) && !waiverSigned.has(myMemberId) && (
+                  <> {" "}<Badge label="You haven't signed" color="red" /></>
+                )}
+              </p>
+            )}
+            {canManage && waiverInfo.missing.length > 0 && (
+              <p className="type-small" style={{ margin: "8px 0 0" }}>
+                Not signed yet: {waiverInfo.missing.map((id) => memberNames.get(id) ?? "Member").join(", ")}
+              </p>
+            )}
+            {canManage && (
+              <div style={{ marginTop: 12, maxWidth: 420 }}>
+                <Select
+                  label="Required form"
+                  value={waiver?.id ?? ""}
+                  onChange={(e) => patchTrip({ waiverFormId: e.target.value || null }, e.target.value ? "Waiver set" : "Waiver removed")}
+                  options={[
+                    { value: "", label: "No waiver" },
+                    ...formOptions.map((f) => ({ value: f.id, label: f.title })),
+                  ]}
+                />
+              </div>
+            )}
           </Card>
         </>
       )}
@@ -424,6 +540,8 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
                   <tr>
                     <th>Member</th>
                     <th>RSVP</th>
+                    {waiver && <th>Waiver</th>}
+                    <th>Confirmed</th>
                     <th>Notes</th>
                   </tr>
                 </thead>
@@ -449,6 +567,41 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
                             <Badge label={String(r.status).replace("_", " ")} color="blue" />
                           )}
                         </td>
+                        {waiver && (
+                          <td>
+                            {waiverSigned.has(String(member?.id)) ? (
+                              <Badge label="Signed" color="green" />
+                            ) : isSelf ? (
+                              <Link href={`/forms/${waiver.id}/fill`} className="type-small" style={{ color: "var(--color-org-primary)" }}>Sign now</Link>
+                            ) : (
+                              <Badge label="Not signed" color={r.status === "attending" ? "red" : "gray"} />
+                            )}
+                          </td>
+                        )}
+                        <td>
+                          {r.confirmed_at ? (
+                            canManage ? (
+                              <Button size="sm" variant="secondary" onClick={() => setConfirmed(String(member?.id), false)}
+                                aria-label={`Remove confirmation for ${member?.full_name ?? "member"}`}>
+                                Confirmed ✓
+                              </Button>
+                            ) : <Badge label="Confirmed" color="green" />
+                          ) : canManage ? (() => {
+                            const problem = confirmProblem({
+                              status: String(r.status),
+                              waiverFormId: waiver?.id ?? null,
+                              signed: waiverSigned.has(String(member?.id)),
+                            });
+                            return (
+                              <Button size="sm" variant="secondary" disabled={Boolean(problem)} title={problem ?? undefined}
+                                onClick={() => setConfirmed(String(member?.id), true)}>
+                                Confirm
+                              </Button>
+                            );
+                          })() : (
+                            <span className="type-small">—</span>
+                          )}
+                        </td>
                         <td>
                           {(canManage || isSelf) ? (
                             <Input
@@ -468,6 +621,19 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
             </div>
           )}
         </Card>
+      )}
+
+      {tab === "cars" && orgId && (
+        <TripSeatingPanel
+          tripId={tripId}
+          orgId={orgId}
+          canManage={canManage}
+          drivers={drivers}
+          riders={riders}
+          attending={attendingIds}
+          memberNames={memberNames}
+          onChanged={() => load(orgId)}
+        />
       )}
 
       {tab === "itinerary" && (

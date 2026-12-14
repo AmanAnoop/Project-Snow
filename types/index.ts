@@ -229,6 +229,12 @@ export interface Reimbursement {
   treasurer_approved_at?: string | null;
   president_approved_at?: string | null;
   approval_threshold?: number | null;
+  treasurer_approved_by?: string | null;
+  president_approved_by?: string | null;
+  treasurer_approved_by_name?: string | null;
+  president_approved_by_name?: string | null;
+  budget_line_id?: string | null;
+  budget_line?: { id: string; category: string; budget_label: string | null; is_event_budget: boolean } | null;
   created_at: string;
 }
 
@@ -287,6 +293,9 @@ export interface PnmLead {
   referral_source: string | null;
   active_member_connection: string | null;
   status: PnmStatus;
+  /** Pipeline stage (migration 086); see lib/recruitment.ts. */
+  stage?: string | null;
+  stage_changed_at?: string | null;
   tags: string[];
   notes: string | null;
   communication_consent: boolean;

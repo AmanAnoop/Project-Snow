@@ -88,7 +88,7 @@ export function SearchableCombobox({
           className="ds-autocomplete-list"
         >
           {filtered.map((opt) => (
-            <li key={opt.value} role="option">
+            <li key={opt.value} role="option" aria-selected={opt.value === value}>
               <button
                 type="button"
                 className="ds-autocomplete-item"
