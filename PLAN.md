@@ -145,8 +145,8 @@ lookups skip event budgets. Hardship → payment plan done (approved plan reques
 Standards done (migration 080, dry-run then applied): `standards_cases.incident_report_id /
 governance_meeting_id`, `sanction_obligations` (fines are charges, completed when paid; last
 obligation closes a resolved case), member view `/standards/mine`, incident → case referral.
-Overview / RSVPs / Photos / Debrief remain the existing sections above the new tabs rather than
-tabs of their own.
+The event page now has top-level tabs: Overview, Plan (the hub above, with Day of and Debrief),
+RSVPs and Photos.
 
 Migration `079_module_links.sql`: every column/table in the brief (`greek_travel_trips.event_id`,
 `reimbursements.budget_line_id`, `standards_cases.incident_report_id/governance_meeting_id`,
@@ -167,8 +167,11 @@ and approvals; triggers refuse approvals without proof, finalize on the last app
 un-check or withdrawal. Dry-run on live data: approval refused without proof (listing exactly what
 is missing), refused for the wrong role, approved after proof + President, reopened after
 un-checking. 3 existing checklists backfilled into items (2 approved stay approved).
-Still open in Phase 4: day-of mode, debrief, incident → standards case; then tasks, recruitment,
-reimbursements, travel, forms, standards, housing, study hours.
+**Phase 4 done:** day-of mode and debrief (081); events needing sanction are held as drafts until
+risk approval (083); tasks & positions (085); recruitment pipeline and bid votes (086 — **not yet
+applied to production**); reimbursement routing and housing/maintenance (087); travel, forms and
+study hours (088). Incident → standards case is in 080. Database tests:
+`supabase/tests/database/11_sanction_and_phase4.test.sql`.
 
 Migration `080_risk_templates.sql`: `risk_templates`, `risk_template_items`,
 `risk_checklist_items`, `risk_monitor_assignments`, `risk_guest_list`, approvals; seed templates
@@ -196,6 +199,7 @@ percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a 
 - `member_profiles.preferred_name` (after all readers use `profiles`).
 
 ## Rollout
-1. Apply migrations `074…` in order (Supabase SQL editor or `supabase db push`).
-2. Deploy this branch.
-3. Optional: enable leaked password protection (Auth → Providers → Email).
+1. Migrations 074–085 and 087–088 are applied to production. **Apply 086 next** (Supabase SQL
+   editor, paste `supabase/migrations/086_recruitment.sql`).
+2. Merge the open pull request (deploys from `main`).
+3. Enable leaked password protection (Authentication → Policies).
