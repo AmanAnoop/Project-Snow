@@ -286,3 +286,22 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 - "Generate rent" creates a semester's rent charges into Payments (preview first; never
   duplicates). Occupancy view with vacancies and move-in/out dates. Members file maintenance
   requests for their room; officers move them Open → In progress → Done with a note.
+
+## Follow-ups after Phase 4
+
+### Event page
+- **Tabs:** Overview (details, polls, announcements, comments, tickets, history), Plan (the
+  event hub: risk, tasks, forms, budget, trip, day of, debrief), RSVPs (who is coming, with the
+  count on the tab) and Photos. The open tab is kept in `?tab=` so links can open RSVPs or
+  Photos directly (`components/events/event-page-tabs.tsx`).
+
+### Home — My to-dos
+- **Reimbursements to approve:** officers who can give an approval right now (same rule as the
+  approval buttons, `stepsAvailableTo`) see one item with the count, total and how long the
+  oldest has waited. It turns "soon" after 3 days and "overdue" after 7.
+- **Reimbursements sent back:** a member whose request needs more information sees it.
+- **Maintenance:** officers who handle maintenance see the number of open requests, marked
+  "soon" when any is urgent.
+
+### Notifications
+- **Maintenance requests** is a setting of its own (on by default) and has its own icon.

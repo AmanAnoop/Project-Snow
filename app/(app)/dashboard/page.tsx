@@ -139,7 +139,7 @@ export default async function DashboardPage() {
     : memberBalance([], myProfile?.id);
   const timeZone = activeMembership.orgTimeZone;
   // One to-do list from every module, for members and officers alike.
-  const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, timeZone });
+  const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, role: myRole, timeZone });
 
   return (
     <DashboardPageShell
