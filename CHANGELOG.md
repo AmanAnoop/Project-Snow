@@ -305,3 +305,17 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
 
 ### Notifications
 - **Maintenance requests** is a setting of its own (on by default) and has its own icon.
+
+### Standards
+- Members who open Standards are taken to their own obligations (`/standards/mine`); the case
+  list is for officers.
+
+### Accessibility
+- Address, hometown and searchable pickers mark the chosen option for screen readers. Lint is
+  now clean (no warnings).
+
+### Tests
+- `supabase/tests/database/11_sanction_and_phase4.test.sql`: the mixer (alcohol, off campus, 120
+  guests) is held as a hidden draft, can't be published or marked approved without an approved
+  checklist, and takes no member RSVPs; a low-risk event publishes; bid ballots are private and
+  only the chair sees the count; maintenance requests are visible to the requester and officers.

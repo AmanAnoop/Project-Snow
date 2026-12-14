@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { isDashboardOfficer } from "@/lib/dashboard-roles";
 import { CaseObligations } from "@/components/standards/case-obligations";
 import { localInputToIso } from "@/lib/datetime-local";
 import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
@@ -71,7 +73,12 @@ export default function StandardsPage() {
   const [cases, setCases] = useState<StandardsCase[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
-  const { orgId } = useOrg();
+  const { orgId, role, loading: orgLoading } = useOrg();
+  const router = useRouter();
+  // Cases are for officers; members go to their own obligations.
+  useEffect(() => {
+    if (!orgLoading && orgId && !isDashboardOfficer(role)) router.replace("/standards/mine");
+  }, [orgLoading, orgId, role, router]);
   const [tab, setTab] = useState("open");
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<StandardsCase | null>(null);
