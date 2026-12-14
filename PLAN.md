@@ -188,6 +188,20 @@ forms, standards, housing, study hours) in that priority order.
 percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a headless browser
 (no-auth pages directly; signed-in pages need a test account — see notes).
 
+## Advisors after 089 (2026-12-14)
+- Performance: no warnings. `duplicate_index` 12 → 0 and `multiple_permissive_policies` 1 → 0
+  (089). Only `unused_index` (INFO, 256) remains: most are foreign-key indexes on small tables that
+  haven't been queried yet; review after a semester of real traffic.
+- Security, justified and left as is:
+  - `*_security_definer_function_executable`: the RLS helpers (`is_org_member`, `is_org_officer`,
+    `is_org_admin`, `org_role_in`, …) must be callable by every role that queries a table whose
+    policy uses them, or those queries fail instead of returning nothing. They only answer about
+    the caller (`auth.uid()`), so for a signed-out caller they return false. `get_public_event` and
+    `get_public_org_by_join_slug` are public on purpose (RSVP and join pages). `pnm_bid_vote_counts`
+    and `cast_governance_ballot` check the caller's role inside.
+  - `auth_leaked_password_protection`: a dashboard setting (Authentication → Policies), for the
+    owner to turn on.
+
 ## Open questions
 - Stripe donation checkout for a campaign that has ended: the public page now hides the form and
   says the campaign has ended, but `/api/philanthropy/checkout` still accepts it. Blocking it on
@@ -199,7 +213,6 @@ percentages, tie ranking, risk tiering, date helpers; changed pages loaded in a 
 - `member_profiles.preferred_name` (after all readers use `profiles`).
 
 ## Rollout
-1. Migrations 074–085 and 087–088 are applied to production. **Apply 086 next** (Supabase SQL
-   editor, paste `supabase/migrations/086_recruitment.sql`).
+1. Migrations 074–089 are all applied to production (086 and 089 on 2026-12-14).
 2. Merge the open pull request (deploys from `main`).
 3. Enable leaked password protection (Authentication → Policies).

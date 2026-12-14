@@ -319,3 +319,8 @@ Changes on branch `claude/fervent-ride-59zeq7`, grouped by page. Database change
   guests) is held as a hidden draft, can't be published or marked approved without an approved
   checklist, and takes no member RSVPs; a low-risk event publishes; bid ballots are private and
   only the chair sees the count; maintenance requests are visible to the requester and officers.
+
+### Database (migration 089, applied)
+- Removed 12 duplicate indexes (each foreign key keeps one index) and merged the two
+  reimbursement update rules into one with the same meaning. Supabase's performance advisor now
+  shows no warnings. Migration 086 (recruitment) is applied to production.
