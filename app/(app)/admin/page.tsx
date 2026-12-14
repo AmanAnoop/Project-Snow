@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import {
   Alert, Badge, Card, CardHeader, PageHeader, StatCard,
 } from "@/components/ui";
@@ -8,6 +9,11 @@ import {
   Shield, TrendingUp, Users, Zap,
 } from "lucide-react";
 import { formatCurrency, formatDate, timeAgo, orgTypeLabel } from "@/lib/utils";
+import { loadFinanceSnapshot } from "@/lib/metrics/finance";
+import { loadOrgMetrics } from "@/lib/metrics/org";
+import { EVENT_STATUS_COLOR, EVENT_STATUS_LABEL, eventStatus } from "@/lib/status";
+import { isAnthropicReady } from "@/lib/anthropic";
+import { isTwilioConfigured } from "@/lib/integrations";
 
 export const metadata = { title: "Admin Dashboard" };
 export const dynamic = "force-dynamic";
@@ -15,20 +21,13 @@ export const dynamic = "force-dynamic";
 export default async function AdminPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/onboarding");
 
   // Check if owner/admin
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("org_id, role, organizations(*)")
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .limit(1)
-    .single();
+  const activeMembership = await loadActiveMembershipServer(user.id);
+  if (!activeMembership) redirect("/onboarding");
 
-  if (!membership) redirect("/onboarding");
-
-  const role = String(membership.role);
+  const role = String(activeMembership.role);
   const isOrgAdmin = ["owner", "president", "vice_president", "advisor"].includes(role);
 
   if (!isOrgAdmin) {
@@ -40,29 +39,30 @@ export default async function AdminPage() {
     );
   }
 
-  const orgId = membership.org_id;
-  const org = membership.organizations as unknown as Record<string, unknown>;
+  const orgId = activeMembership.orgId;
+  const { data: orgRow } = await supabase.from("organizations").select("*").eq("id", orgId).single();
+  const org = (orgRow ?? {}) as Record<string, unknown>;
 
-  const [membersRes, paymentsRes, eventsRes, auditRes, reimbsRes, tasksRes] = await Promise.all([
-    supabase.from("member_profiles").select("id, full_name, membership_status, payment_status, role, created_at").eq("org_id", orgId).order("full_name"),
-    supabase.from("payments").select("amount, paid_amount, status, created_at").eq("org_id", orgId),
-    supabase.from("events").select("id, title, starts_at, status, type").eq("org_id", orgId).order("starts_at", { ascending: false }).limit(5),
+  // Every number here comes from the shared metrics layer, the same one
+  // Home, Dues and Health read.
+  const [membersRes, eventsRes, auditRes, finance, metrics, aiReady] = await Promise.all([
+    supabase.from("member_profiles").select("id, full_name, membership_status, payment_status, role, created_at").eq("org_id", orgId).not("membership_status", "in", "(pending_invite,removed)").order("full_name"),
+    supabase.from("events").select("id, title, starts_at, ends_at, status, type").eq("org_id", orgId).order("starts_at", { ascending: false }).limit(5),
     supabase.from("audit_logs").select("*").eq("org_id", orgId).order("created_at", { ascending: false }).limit(20),
-    supabase.from("reimbursements").select("amount, status").eq("org_id", orgId),
-    supabase.from("tasks").select("id, status").eq("org_id", orgId).neq("status", "done").neq("status", "cancelled"),
+    loadFinanceSnapshot(supabase, orgId),
+    loadOrgMetrics(supabase, orgId),
+    isAnthropicReady(),
   ]);
+  const twilioReady = isTwilioConfigured();
 
   const members = membersRes.data ?? [];
-  const payments = paymentsRes.data ?? [];
   const events = eventsRes.data ?? [];
   const auditLogs = auditRes.data ?? [];
-  const reimbs = reimbsRes.data ?? [];
 
-  const activeMembers = members.filter((m: Record<string, unknown>) => m.membership_status === "active");
-  const totalCollected = payments.reduce((s: number, p: Record<string, unknown>) => s + Number(p.paid_amount), 0);
-  const totalExpected = payments.reduce((s: number, p: Record<string, unknown>) => s + Number(p.amount), 0);
-  const pendingReimbs = reimbs.filter((r: Record<string, unknown>) => r.status === "submitted").length;
-  const pendingTasks = (tasksRes.data ?? []).length;
+  const totalCollected = finance.summary.collected;
+  const totalExpected = finance.summary.charged;
+  const pendingReimbs = metrics.reimbursementsPending;
+  const pendingTasks = metrics.tasksOpen;
 
 
   const STATUS_DISTRIBUTION = members.reduce<Record<string, number>>((acc, m: Record<string, unknown>) => {
@@ -89,7 +89,7 @@ export default async function AdminPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Shield size={16} className="text-greek-600" />
-            <span className="text-xs font-bold text-greek-600 uppercase tracking-wide">Admin</span>
+            <span className="text-xs font-medium text-greek-600">Admin</span>
           </div>
           <h1 className="text-2xl font-bold text-foreground">{String(org.name)}</h1>
           <p className="text-sm text-muted-foreground capitalize">{orgTypeLabel(String(org.type))} · {String(org.campus ?? "Campus")} · Role: {role.replace("_", " ")}</p>
@@ -99,8 +99,8 @@ export default async function AdminPage() {
 
       {/* Key stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Active members" value={activeMembers.length} delta={`${members.length} total`} icon={<Users size={18} />} />
-        <StatCard title="Dues collected" value={formatCurrency(totalCollected)} delta={totalExpected > 0 ? `${Math.round((totalCollected / totalExpected) * 100)}% of ${formatCurrency(totalExpected)}` : "—"} deltaType="up" icon={<DollarSign size={18} />} />
+        <StatCard title="Active members" value={metrics.membersActive} delta={`${metrics.rosterTotal} on roster`} icon={<Users size={18} />} />
+        <StatCard title="Dues collected" value={formatCurrency(totalCollected)} delta={finance.summary.collectionRate != null ? `${finance.summary.collectionRate}% of ${formatCurrency(totalExpected)}` : "No charges yet"} deltaType="up" icon={<DollarSign size={18} />} />
         <StatCard title="Pending reimbursements" value={pendingReimbs} deltaType={pendingReimbs > 0 ? "down" : "neutral"} icon={<TrendingUp size={18} />} />
         <StatCard title="Open tasks" value={pendingTasks} icon={<Activity size={18} />} />
       </div>
@@ -133,7 +133,7 @@ export default async function AdminPage() {
           <CardHeader title="Member breakdown" icon={<Users size={16} />} />
           <div className="space-y-3">
             <div>
-              <p className="text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wide">By status</p>
+              <p className="text-xs text-muted-foreground mb-2 font-medium">By status</p>
               {Object.entries(STATUS_DISTRIBUTION).map(([status, count]) => (
                 <div key={status} className="flex items-center justify-between py-1">
                   <span className="text-xs capitalize">{status.replace(/_/g, " ")}</span>
@@ -147,10 +147,11 @@ export default async function AdminPage() {
               ))}
             </div>
             <div>
-              <p className="text-xs text-muted-foreground mb-2 font-semibold uppercase tracking-wide">By payment</p>
+              <p className="text-xs text-muted-foreground mb-2 font-medium">By payment</p>
               {[
-                { label: "Current", count: members.filter((m: Record<string, unknown>) => m.payment_status === "current").length, color: "bg-green-500" },
-                { label: "Overdue", count: members.filter((m: Record<string, unknown>) => m.payment_status === "overdue").length, color: "bg-red-500" },
+                { label: "Paid up", count: Math.max(0, metrics.rosterTotal - finance.summary.membersOwing), color: "bg-green-500" },
+                { label: "Owe, not yet due", count: finance.summary.membersOwing - finance.summary.membersOverdue, color: "bg-yellow-500" },
+                { label: "Overdue", count: finance.summary.membersOverdue, color: "bg-red-500" },
               ].map((item) => (
                 <div key={item.label} className="flex items-center justify-between py-1">
                   <span className="text-xs">{item.label}</span>
@@ -171,8 +172,8 @@ export default async function AdminPage() {
             {[
               { name: "Supabase DB", status: "connected", desc: "Database, auth, storage, realtime" },
               { name: "Stripe", status: org.stripe_account_id ? "connected" : "not_connected", desc: "Payment processing" },
-              { name: "Twilio SMS", status: process.env.NEXT_PUBLIC_SUPABASE_URL ? "configured" : "not_configured", desc: "Consent-based PNM texting" },
-              { name: "OpenAI", status: "check_env", desc: "AI assistant features" },
+              { name: "Twilio SMS", status: twilioReady ? "configured" : "not_configured", desc: "Consent-based PNM texting" },
+              { name: "Anthropic (Claude)", status: aiReady ? "configured" : "not_configured", desc: "AI assistant, travel, forms, PNM" },
               { name: "Supabase Storage", status: "connected", desc: "Photo & document storage" },
             ].map((integration) => (
               <div key={integration.name} className="flex items-start gap-3 p-2 rounded-lg border border-border">
@@ -199,8 +200,11 @@ export default async function AdminPage() {
               <div key={String(e.id)} className="flex items-center gap-3 p-2 rounded-lg hover:bg-surface-1 transition-colors">
                 <Badge label={String(e.type).replace(/_/g, " ")} color="blue" className="flex-shrink-0" />
                 <p className="text-sm flex-1">{String(e.title)}</p>
-                <span className="text-xs text-muted-foreground flex-shrink-0">{formatDate(String(e.starts_at))}</span>
-                <Badge label={String(e.status)} color={e.status === "upcoming" ? "green" : "gray"} />
+                <span className="text-xs text-muted-foreground flex-shrink-0">{formatDate(String(e.starts_at), "MMM d, yyyy", activeMembership.orgTimeZone)}</span>
+                {(() => {
+                  const st = eventStatus({ starts_at: String(e.starts_at), ends_at: e.ends_at ? String(e.ends_at) : null, status: e.status ? String(e.status) : null });
+                  return <Badge label={EVENT_STATUS_LABEL[st]} color={EVENT_STATUS_COLOR[st]} />;
+                })()}
               </div>
             ))
           )}

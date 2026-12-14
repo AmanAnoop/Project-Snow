@@ -1,7 +1,10 @@
 .env
 .env.local
 .env.*.local
+config/keys/keys.env
+config/keys/*.local.env
 .next/
 node_modules/
 dist/
 *.tsbuildinfo
+.claude/worktrees/

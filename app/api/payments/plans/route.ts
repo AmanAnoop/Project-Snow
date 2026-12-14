@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -48,22 +49,13 @@ export async function POST(request: Request) {
   if (payment.status === "paid") return NextResponse.json({ error: "Payment already paid" }, { status: 400 });
 
   const remaining = Number(payment.amount) - Number(payment.paid_amount);
-  const count = Math.min(Math.max(parseInt(String(installments), 10), 2), 6);
-  const installmentAmount = Math.round((remaining / count) * 100) / 100;
-
-  const baseDate = payment.due_date ? new Date(payment.due_date) : new Date();
-  const schedule = Array.from({ length: count }, (_, i) => {
-    const due = new Date(baseDate);
-    due.setMonth(due.getMonth() + i);
-    return {
-      installment: i + 1,
-      due_date: due.toISOString().slice(0, 10),
-      amount: i === count - 1
-        ? Math.round((remaining - installmentAmount * (count - 1)) * 100) / 100
-        : installmentAmount,
-      status: "pending",
-    };
-  });
+  const schedule = buildInstallmentSchedule(
+    remaining,
+    clampInstallments(installments),
+    payment.due_date ? String(payment.due_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+  );
+  const count = schedule.length;
+  const installmentAmount = schedule[0]?.amount ?? 0;
 
   const { data, error } = await supabase.from("payment_plans").insert({
     payment_id: paymentId,

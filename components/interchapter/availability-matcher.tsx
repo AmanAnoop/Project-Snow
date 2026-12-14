@@ -74,7 +74,7 @@ export function AvailabilityMatcher({
             {dates.map((d) => (
               <span key={d} className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-greek-50 border border-greek-200 text-xs">
                 {formatDate(d)}
-                <button onClick={() => setDates((prev) => prev.filter((x) => x !== d))}>
+                <button aria-label="Remove date" onClick={() => setDates((prev) => prev.filter((x) => x !== d))}>
                   <X size={12} />
                 </button>
               </span>

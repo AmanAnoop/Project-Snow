@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { sendMassSms, isWithinQuietHours } from "@/lib/twilio";
+import { isTwilioConfigured } from "@/lib/integrations";
+import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
+import { can } from "@/lib/permissions";
+import { getOrgRole } from "@/lib/point-access";
+import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -13,8 +17,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, recipients, and body are required" }, { status: 400 });
   }
 
+  // Texting recruits is for the officers who run recruitment or mass
+  // messaging, in an organization they actively belong to.
+  const role = await getOrgRole(supabase, orgId, user.id);
+  if (!role || !(can(role, "send_mass_texts") || can(role, "manage_recruitment"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (recipients.length > 500) {
+    return NextResponse.json({ error: "Too many recipients for one send (limit 500)." }, { status: 400 });
+  }
+
+  if (!isTwilioConfigured()) {
+    return NextResponse.json(
+      { error: "Twilio SMS is not configured on this server." },
+      { status: 503 },
+    );
+  }
+
   // Enforce quiet hours
-  if (isWithinQuietHours(new Date())) {
+  if ((await isOrgInQuietHours(orgId))) {
     return NextResponse.json({
       error: "Quiet hours active (9pm–9am). Messages will not be sent during this time.",
     }, { status: 429 });
@@ -49,12 +70,15 @@ export async function POST(request: Request) {
     },
   });
 
+  const orgName = await getOrgSmsDisplayName(supabase, orgId);
   const results = await sendMassSms(
     eligible.map((l: Record<string, unknown>) => ({
       phone: String(l.phone),
       name: String(l.full_name),
     })),
     messageBody,
+    undefined,
+    { orgName, orgId },
   );
 
   // Record each message
@@ -74,8 +98,8 @@ export async function POST(request: Request) {
 
   await supabase.from("pnm_texts").insert(textRows);
 
-  const delivered = results.filter((r) => r.status !== "failed").length;
-  const failed = results.filter((r) => r.status === "failed").length;
+  const delivered = results.filter((r) => r.sid).length;
+  const failed = results.length - delivered;
 
   return NextResponse.json({
     success: true,

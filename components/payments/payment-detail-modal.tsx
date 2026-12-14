@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isPastDue, lateFeeDue } from "@/lib/payment-checkout";
 import Link from "next/link";
 import { Copy, CreditCard, DollarSign, ExternalLink, RotateCcw, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -21,8 +22,20 @@ interface PaymentDetailModalProps {
 
 export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false }: PaymentDetailModalProps) {
   const [loading, setLoading] = useState(false);
+  const [stripeReady, setStripeReady] = useState(false);
   const [manualForm, setManualForm] = useState({ amount: "", method: "cash", notes: "" });
   const [lateFeeInput, setLateFeeInput] = useState("");
+
+  useEffect(() => {
+    if (!open || !orgId) {
+      setStripeReady(false);
+      return;
+    }
+    fetch(`/api/stripe/connect?org_id=${orgId}`)
+      .then((r) => r.json())
+      .then((d) => setStripeReady(Boolean(d.chargesEnabled)))
+      .catch(() => setStripeReady(false));
+  }, [open, orgId]);
 
   if (!payment) return null;
   const p: PaymentWithMember = payment;
@@ -82,8 +95,14 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
 
   const remaining = Math.max(0, Number(p.amount) - Number(p.paid_amount));
   const lateFeeAmount = Number(p.late_fee ?? 0);
-  const duePast = p.due_date && new Date(p.due_date) < new Date();
-  const checkoutTotal = remaining + ((p.status === "overdue" || duePast) ? lateFeeAmount : 0);
+  const duePast = isPastDue(p.due_date ? String(p.due_date) : null);
+  const checkoutTotal = remaining + lateFeeDue({
+    amount: Number(p.amount),
+    paid_amount: Number(p.paid_amount),
+    status: String(p.status),
+    due_date: p.due_date ? String(p.due_date) : null,
+    late_fee: lateFeeAmount,
+  });
 
   return (
     <Modal
@@ -95,7 +114,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
       footer={
         <>
           <Button variant="secondary" onClick={onClose} icon={<X size={14} />}>Close</Button>
-          {(p.status === "pending" || p.status === "overdue" || p.status === "partial") && (
+          {(p.status === "pending" || p.status === "overdue" || p.status === "partial") && stripeReady && (
             <Button onClick={payWithStripe} loading={loading} icon={<CreditCard size={14} />}>
               Pay with card
             </Button>
@@ -144,7 +163,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
           </a>
         )}
 
-        {(lateFeeAmount > 0 || (canManage && (p.status === "overdue" || duePast))) && (
+        {duePast && (lateFeeAmount > 0 || canManage) && (
           <Card padding="sm">
             <p className="text-xs text-muted-foreground">Late fee</p>
             <p className="text-sm font-semibold">{formatCurrency(lateFeeAmount)}</p>
@@ -237,6 +256,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
           </Link>
         </div>
 
+        {canManage && (
         <Card>
           <div className="flex items-center justify-between mb-2">
             <p className="text-sm font-semibold">Log cash/check/Venmo</p>
@@ -269,6 +289,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
             </Button>
           </div>
         </Card>
+        )}
       </div>
     </Modal>
   );

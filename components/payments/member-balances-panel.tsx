@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Card, CardHeader, Badge } from "@/components/ui";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import type { MemberProfile, Payment } from "@/types";
 
 export interface MemberBalanceRow {
@@ -75,7 +75,7 @@ export function MemberBalancesPanel({ rows }: MemberBalancesPanelProps) {
               <p className="text-sm font-medium truncate">{row.member.full_name}</p>
               {row.nextDue && (
                 <p className="text-xs text-muted-foreground">
-                  Next due {new Date(row.nextDue).toLocaleDateString()}
+                  Next due {formatDate(row.nextDue)}
                 </p>
               )}
             </div>

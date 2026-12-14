@@ -1,20 +1,29 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
+import { useOrg } from "@/hooks/use-org";
 import { PageHeader, Tabs } from "@/components/ui";
 import type { MemberProfile } from "@/types";
+import { NmeProgressBanner } from "@/components/nme/nme-progress-banner";
 import { ProfileHeader } from "@/components/profile/profile-header";
 import { ProfileForm } from "@/components/profile/profile-form";
 import { PrivacySettings } from "@/components/profile/privacy-settings";
 import { GreekMatchSettings, type GreekMatchFormData } from "@/components/profile/greekmatch-settings";
+import { GreekMatchPhotos } from "@/components/profile/greekmatch-photos";
+import { AccountSettings } from "@/components/account/account-settings";
 
 interface OrgRole { org_id: string; role: string; org_name: string; org_type: string }
 
+const VALID_TABS = ["profile", "privacy", "security", "notifications", "orgs", "greekmatch"] as const;
+
 export default function ProfilePage() {
   const supabase = createClient();
+  const { orgId } = useOrg();
   const fileRef = useRef<HTMLInputElement>(null);
+  const searchParams = useSearchParams();
 
   const [tab, setTab] = useState("profile");
   const [saving, setSaving] = useState(false);
@@ -24,6 +33,7 @@ export default function ProfilePage() {
   const [userId, setUserId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
+    fullName: "",
     preferredName: "",
     phone: "",
     classYear: "",
@@ -55,6 +65,8 @@ export default function ProfilePage() {
     minAge: "18",
     maxAge: "30",
   });
+  const [gmPhotos, setGmPhotos] = useState<string[]>([]);
+  const [universityId, setUniversityId] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -62,17 +74,35 @@ export default function ProfilePage() {
       if (!user) return;
       setUserId(user.id);
 
-      const [mpRes, rolesRes, gmRes] = await Promise.all([
-        supabase.from("member_profiles").select("*").eq("user_id", user.id).limit(1).single(),
+      const profileQuery = orgId
+        ? supabase.from("member_profiles").select("*").eq("user_id", user.id).eq("org_id", orgId).maybeSingle()
+        : supabase.from("member_profiles").select("*").eq("user_id", user.id).limit(1).maybeSingle();
+
+      const orgSettingsQuery = orgId
+        ? supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle()
+        : Promise.resolve({ data: null });
+
+      const [mpRes, rolesRes, gmRes, orgRes, accountRes] = await Promise.all([
+        profileQuery,
         supabase.from("org_members").select("org_id, role, organizations(name, type)").eq("user_id", user.id).neq("status", "removed"),
         supabase.from("greekmatch_profiles").select("*").eq("user_id", user.id).maybeSingle(),
+        orgSettingsQuery,
+        // Name fields have one source: the account profile (profiles table).
+        supabase.from("profiles").select("full_name, preferred_name").eq("id", user.id).maybeSingle(),
       ]);
+      const account = accountRes.data as { full_name?: string | null; preferred_name?: string | null } | null;
+
+      if (orgRes.data?.settings) {
+        const settings = orgRes.data.settings as Record<string, unknown>;
+        setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
+      }
 
       if (mpRes.data) {
         const mp = mpRes.data as MemberProfile & { bio?: string; pronouns?: string; interests?: string[]; instagram_url?: string; linkedin_url?: string; twitter_url?: string; profile_visibility?: string };
         setMemberProfile(mp);
         setForm({
-          preferredName: mp.preferred_name ?? "",
+          fullName: account?.full_name || mp.full_name || "",
+          preferredName: account?.preferred_name ?? mp.preferred_name ?? "",
           phone: mp.phone ?? "",
           classYear: mp.class_year ?? "",
           graduationYear: String(mp.graduation_year ?? ""),
@@ -89,6 +119,10 @@ export default function ProfilePage() {
           interests: mp.interests ?? [],
           profilePhotoUrl: mp.profile_photo_url ?? "",
         });
+      }
+
+      else if (account) {
+        setForm((prev) => ({ ...prev, fullName: account.full_name ?? "", preferredName: account.preferred_name ?? "" }));
       }
 
       if (rolesRes.data) {
@@ -114,6 +148,11 @@ export default function ProfilePage() {
           minAge: String(gmRes.data.min_age ?? "18"),
           maxAge: String(gmRes.data.max_age ?? "30"),
         });
+        const photosRes = await fetch("/api/greekmatch/photos");
+        if (photosRes.ok) {
+          const photosData = await photosRes.json();
+          setGmPhotos((photosData.photos as string[]) ?? []);
+        }
       } else {
         setGmSection((prev) => ({
           ...prev,
@@ -122,15 +161,32 @@ export default function ProfilePage() {
       }
     }
     load();
-  }, [supabase]);
+  }, [supabase, orgId]);
 
   async function saveProfile() {
-    if (!userId || !memberProfile) return;
+    if (!userId) return;
     setSaving(true);
+    // Names and phone go to the account profile; a trigger copies the names
+    // to every chapter roster row for this user (migration 075).
+    const accountRes = await fetch("/api/account", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullName: form.fullName, preferredName: form.preferredName, phone: form.phone }),
+    });
+    if (!accountRes.ok) {
+      setSaving(false);
+      const err = await accountRes.json().catch(() => ({}));
+      toast.error((err as { error?: string }).error ?? "Failed to save");
+      return;
+    }
+    if (!memberProfile) {
+      setSaving(false);
+      toast.success("Profile saved");
+      return;
+    }
     const { error } = await supabase
       .from("member_profiles")
       .update({
-        preferred_name: form.preferredName || null,
         phone: form.phone || null,
         class_year: form.classYear || null,
         graduation_year: form.graduationYear ? parseInt(form.graduationYear) : null,
@@ -147,7 +203,8 @@ export default function ProfilePage() {
         interests: form.interests,
         profile_photo_url: form.profilePhotoUrl || null,
       })
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .eq("org_id", memberProfile.org_id);
 
     setSaving(false);
     if (error) { toast.error(error.message); return; }
@@ -228,12 +285,22 @@ export default function ProfilePage() {
 
   const isGreekMember = orgRoles.some((r) => r.org_type === "fraternity" || r.org_type === "sorority");
 
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t && VALID_TABS.includes(t as typeof VALID_TABS[number])) {
+      if (t === "greekmatch" && !isGreekMember) return;
+      setTab(t);
+    }
+  }, [searchParams, isGreekMember]);
+
   return (
     <div className="space-y-5 max-w-2xl mx-auto">
-      <PageHeader title="My Profile" description="Manage your personal information and privacy settings" />
+      <PageHeader title="My Profile" description="Your details, sign-in, notifications and chapters in one place" />
+
+      {orgId && <NmeProgressBanner orgId={orgId} />}
 
       <ProfileHeader
-        fullName={memberProfile?.full_name ?? "You"}
+        fullName={form.fullName || memberProfile?.full_name || "You"}
         photoUrl={form.profilePhotoUrl || null}
         orgRoles={orgRoles}
         uploading={uploading}
@@ -245,7 +312,10 @@ export default function ProfilePage() {
         tabs={[
           { id: "profile", label: "Profile" },
           { id: "privacy", label: "Privacy" },
-          ...(isGreekMember ? [{ id: "greekmatch", label: "💚 GreekMatch" }] : []),
+          { id: "security", label: "Sign-in" },
+          { id: "notifications", label: "Notifications" },
+          { id: "orgs", label: "Organizations" },
+          ...(isGreekMember ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -255,6 +325,7 @@ export default function ProfilePage() {
         <ProfileForm
           form={form}
           saving={saving}
+          universityId={universityId}
           onChange={(updates) => setForm({ ...form, ...updates })}
           onToggleInterest={toggleInterest}
           onSave={saveProfile}
@@ -270,16 +341,25 @@ export default function ProfilePage() {
         />
       )}
 
+      {(tab === "security" || tab === "notifications" || tab === "orgs") && (
+        <div className="space-y-4">
+          <AccountSettings section={tab} />
+        </div>
+      )}
+
       {tab === "greekmatch" && (
-        <GreekMatchSettings
-          form={gmSection}
-          saving={saving}
-          onChange={(updates) => setGmSection({ ...gmSection, ...updates })}
-          onToggleInterest={toggleGmInterest}
-          onSave={saveGreekMatch}
-          onPause={pauseGreekMatch}
-          onOptOut={optOutGreekMatch}
-        />
+        <div className="space-y-4">
+          <GreekMatchPhotos photos={gmPhotos} onChange={setGmPhotos} />
+          <GreekMatchSettings
+            form={gmSection}
+            saving={saving}
+            onChange={(updates) => setGmSection({ ...gmSection, ...updates })}
+            onToggleInterest={toggleGmInterest}
+            onSave={saveGreekMatch}
+            onPause={pauseGreekMatch}
+            onOptOut={optOutGreekMatch}
+          />
+        </div>
       )}
     </div>
   );

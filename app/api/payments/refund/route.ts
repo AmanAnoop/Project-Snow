@@ -46,10 +46,24 @@ export async function POST(request: Request) {
 
   if (stripeRefund && payment.stripe_payment_intent_id) {
     try {
-      await stripe.refunds.create({
-        payment_intent: payment.stripe_payment_intent_id,
-        amount: Math.round(refundAmount * 100),
-      });
+      // Dues are destination charges: the money sits in the chapter's Stripe
+      // account. Without reverse_transfer the refund would come out of the
+      // platform's balance while the chapter kept the transfer.
+      const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+      const hasTransfer = Boolean(intent.transfer_data?.destination);
+      const hasPlatformFee = Number(intent.application_fee_amount ?? 0) > 0;
+      const amountCents = Math.round(refundAmount * 100);
+      await stripe.refunds.create(
+        {
+          payment_intent: payment.stripe_payment_intent_id,
+          amount: amountCents,
+          ...(hasTransfer ? { reverse_transfer: true } : {}),
+          ...(hasTransfer && hasPlatformFee ? { refund_application_fee: true } : {}),
+          metadata: { paymentId: String(paymentId), orgId: String(orgId), refundedBy: user.id },
+        },
+        // Same charge, same remaining balance, same amount = same refund: a double click cannot refund twice.
+        { idempotencyKey: `refund:${paymentId}:${Math.round(Number(payment.paid_amount) * 100)}:${amountCents}` },
+      );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Stripe refund failed";
       return NextResponse.json({ error: message }, { status: 502 });

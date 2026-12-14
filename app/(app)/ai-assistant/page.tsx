@@ -1,13 +1,14 @@
 "use client";
+import { aiErrorMessage } from "@/lib/ai-errors";
+import toast from "react-hot-toast";
 
 import { useState } from "react";
 import {
   BookOpen, Calendar, DollarSign, FileText,
   Loader2, MessageSquare, Send, Sparkles, User, Zap,
 } from "lucide-react";
-import { Button
-
-, PageHeader } from "@/components/ui";
+import { Button, PageHeader } from "@/components/ui";
+import { useOrg } from "@/hooks/use-org";
 
 interface Message {
   role: "user" | "assistant";
@@ -26,6 +27,7 @@ const QUICK_PROMPTS = [
 ];
 
 export default function AiAssistantPage() {
+  const { orgId } = useOrg();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -43,21 +45,22 @@ export default function AiAssistantPage() {
       const res = await fetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: [...messages, userMsg] }),
+        body: JSON.stringify({ messages: [...messages, userMsg], orgId: orgId ?? undefined }),
       });
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error ?? "AI error");
+        const err = await res.json().catch(() => null);
+        throw new Error(aiErrorMessage(err));
       }
 
       const { response } = await res.json();
       setMessages((prev) => [...prev, { role: "assistant", content: response }]);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to get response";
+      toast.error(message);
       setMessages((prev) => [...prev, {
         role: "assistant",
-        content: `I'm sorry, I couldn't process that request right now. ${message}. Make sure your OpenAI API key is configured in your environment variables.`,
+        content: message,
       }]);
     } finally {
       setLoading(false);
@@ -162,7 +165,7 @@ export default function AiAssistantPage() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground mt-1 text-center">
-        Requires OPENAI_API_KEY in environment variables.
+        Answers can be wrong. Check anything important before you act on it.
       </p>
     </div>
   );

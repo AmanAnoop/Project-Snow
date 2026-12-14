@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const emailBlastBody = z.object({
+  orgId: uuid,
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(20_000),
+  audience: z.string().max(50).optional(),
+});
 
-  const { orgId, subject, body, audience } = await request.json();
-  if (!orgId || !subject || !body) {
-    return NextResponse.json({ error: "orgId, subject, and body are required" }, { status: 400 });
-  }
-
+export const POST = orgRoute(
+  { body: emailBlastBody, permission: "send_mass_texts" },
+  async ({ supabase, user, orgId, body: { subject, body, audience } }) => {
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
   const members = await getAudienceMembers(supabase, orgId, audience ?? "all");
   const emails = members.map((m) => m.email);
@@ -55,4 +56,5 @@ export async function POST(request: Request) {
     mode: result.mode,
     message,
   });
-}
+  },
+);

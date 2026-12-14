@@ -111,7 +111,7 @@ export function MemberRolesPanel({
                 )}
                 <Badge label={m.status} color={m.status === "active" ? "green" : "yellow"} dot />
                 {isAdmin && m.role !== "owner" && (
-                  <button onClick={() => onRemove(m.id)} className="p-1 rounded text-muted-foreground hover:text-red-500">
+                  <button aria-label="Remove role" onClick={() => onRemove(m.id)} className="p-1 rounded text-muted-foreground hover:text-red-500">
                     <Trash2 size={14} />
                   </button>
                 )}

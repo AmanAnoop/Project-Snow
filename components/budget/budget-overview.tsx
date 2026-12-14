@@ -27,14 +27,14 @@ export function BudgetOverview({
         <StatCard
           title="Total income"
           value={formatCurrency(totalActualIncome)}
-          delta={`of ${formatCurrency(totalBudgetedIncome)}`}
+          delta={totalBudgetedIncome > 0 ? `of ${formatCurrency(totalBudgetedIncome)}` : "No budget set"}
           deltaType={totalActualIncome >= totalBudgetedIncome ? "up" : "neutral"}
           icon={<TrendingUp size={18} />}
         />
         <StatCard
           title="Total expenses"
           value={formatCurrency(totalActualExpense)}
-          delta={`of ${formatCurrency(totalBudgetedExpense)}`}
+          delta={totalBudgetedExpense > 0 ? `of ${formatCurrency(totalBudgetedExpense)}` : "No budget set"}
           icon={<TrendingDown size={18} />}
         />
         <StatCard
@@ -45,7 +45,8 @@ export function BudgetOverview({
         />
         <StatCard
           title="Budget used"
-          value={`${budgetUsedPct}%`}
+          value={totalBudgetedExpense > 0 ? `${budgetUsedPct}%` : "—"}
+          delta={totalBudgetedExpense > 0 ? undefined : "No budget set"}
           deltaType={budgetUsedPct > 100 ? "down" : "neutral"}
           icon={<BookOpen size={18} />}
         />
@@ -57,7 +58,7 @@ export function BudgetOverview({
           value={budgetUsedPct}
           color={budgetUsedPct > 100 ? "red" : budgetUsedPct > 80 ? "yellow" : "green"}
           size="md"
-          label={`${formatCurrency(totalActualExpense)} spent of ${formatCurrency(totalBudgetedExpense)} budgeted`}
+          label={totalBudgetedExpense > 0 ? `${formatCurrency(totalActualExpense)} spent of ${formatCurrency(totalBudgetedExpense)} budgeted` : `${formatCurrency(totalActualExpense)} spent · No budget set`}
         />
       </Card>
     </>

@@ -3,35 +3,47 @@
 import { useState, useEffect, useCallback } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
-import { createClient } from "@/lib/supabase/client";
+import { mutate, toastResponseError } from "@/lib/client/mutate";
+import { useOrg } from "@/hooks/use-org";
 import {
   Avatar, Badge, Button, Card, EmptyState, Modal,
-  CardHeader, Input, PageHeader, SearchInput, Tabs,
+  CardHeader, Input, PageHeader, SearchInput, StatCard, Tabs,
 } from "@/components/ui";
-import { formatDate } from "@/lib/utils";
-import type { PnmLead, PnmStatus } from "@/types";
+import { formatInZone } from "@/lib/datetime";
+import type { PnmLead } from "@/types";
+import {
+  PNM_STAGES, STAGE_COLOR, STAGE_LABEL, recruitmentNumbers, stageOf, type PnmStage,
+} from "@/lib/recruitment";
+import { BidVotesPanel } from "@/components/pnm/bid-votes-panel";
+import type { PnmAttendance } from "@/app/api/pnm/attendance/route";
 import { PnmVotingPanel } from "@/components/pnm/voting-panel";
 import { ProfileEnrichmentPanel } from "@/components/pnm/profile-enrichment-panel";
 import { RushMatchPanel } from "@/components/pnm/rush-match-panel";
 import { RelationshipGraphPanel } from "@/components/pnm/relationship-graph-panel";
 import { RecruitmentLinksPanel } from "@/components/pnm/recruitment-links-panel";
 import { RecruitmentAnalyticsPanel } from "@/components/pnm/recruitment-analytics-panel";
+import { PnmLeadAutofillFields } from "@/components/pnm/pnm-lead-autofill-fields";
+import { PnmEventsTab } from "@/components/pnm/pnm-events-tab";
+import { PnmConnectionsTab } from "@/components/pnm/pnm-connections-tab";
 
-const PIPELINE_STAGES: PnmStatus[] = [
-  "lead","contacted","invited","attended","interested",
-  "high_priority","bid_discussion","bid_extended","accepted","declined",
-];
-
-const STATUS_COLOR: Record<PnmStatus, string> = {
-  lead: "gray", contacted: "blue", invited: "blue", attended: "green",
-  interested: "green", high_priority: "purple", bid_discussion: "purple",
-  bid_extended: "orange", accepted: "green", declined: "red", removed: "red",
-};
+/** Roles that see the recruitment CRM; everyone else only sees bid votes. */
+const NON_OFFICER_ROLES = new Set(["general_member", "alumni", "parent", "player", "university_admin", "campus_rec_admin"]);
 
 export default function PnmPage() {
-  const supabase = createClient();
+  const { orgId, orgName, role, orgTimeZone, loading: orgLoading } = useOrg();
+  if (!orgLoading && NON_OFFICER_ROLES.has(role)) {
+    return (
+      <div className="ds-page-stack">
+        <PageHeader title="Bid votes" description="Vote on potential new members. Your vote is private to you." />
+        {orgId && <BidVotesPanel orgId={orgId} timeZone={orgTimeZone} leads={[]} />}
+      </div>
+    );
+  }
+  return <RecruitmentCrm orgId={orgId} orgName={orgName} orgTimeZone={orgTimeZone} />;
+}
+
+function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null; orgName: string; orgTimeZone: string }) {
   const [leads, setLeads] = useState<PnmLead[]>([]);
-  const [orgId, setOrgId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [tab, setTab] = useState("pipeline");
@@ -41,80 +53,103 @@ export default function PnmPage() {
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
   const [matcherPnmId, setMatcherPnmId] = useState<string | null>(null);
   const [enrichKey, setEnrichKey] = useState(0);
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [orgName, setOrgName] = useState("");
-  const [chapterMembers, setChapterMembers] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [joinSlug, setJoinSlug] = useState<string | null>(null);
+  const [chapterMembers, setChapterMembers] = useState<Array<{ id: string; full_name: string; profile_photo_url?: string | null }>>([]);
+  const [universityId, setUniversityId] = useState<string | null>(null);
+  const [attendance, setAttendance] = useState<PnmAttendance | null>(null);
 
   const [newLead, setNewLead] = useState({
     fullName: "", email: "", phone: "", instagramHandle: "",
     classYear: "", major: "", hometown: "", referralSource: "",
-    activeMemberConnection: "", communicationConsent: false,
+    activeMemberConnections: [] as string[],
+    communicationConsent: false,
   });
 
   const loadLeads = useCallback(async (oid: string) => {
-    const { data } = await supabase.from("pnm_leads").select("*").eq("org_id", oid).order("created_at", { ascending: false });
-    setLeads((data ?? []) as PnmLead[]);
-  }, [supabase]);
+    const res = await fetch(`/api/pnm?org_id=${encodeURIComponent(oid)}`);
+    if (res.ok) setLeads((await res.json()) as PnmLead[]);
+    const att = await fetch(`/api/pnm/attendance?org_id=${encodeURIComponent(oid)}`);
+    if (att.ok) setAttendance((await att.json()) as PnmAttendance);
+  }, []);
 
   useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data: m } = await supabase.from("org_members").select("org_id").eq("user_id", user.id).limit(1).single();
-      if (m) {
-        setOrgId(m.org_id);
-        loadLeads(m.org_id);
-        const { data: org } = await supabase.from("organizations").select("name, invite_code").eq("id", m.org_id).single();
-        if (org) {
-          setOrgName(String(org.name ?? ""));
-          setInviteCode(org.invite_code ? String(org.invite_code) : null);
-        }
-        const { data: mems } = await supabase.from("member_profiles").select("id, full_name").eq("org_id", m.org_id).eq("membership_status", "active").order("full_name");
-        setChapterMembers((mems ?? []) as Array<{ id: string; full_name: string }>);
+    if (!orgId) return;
+    loadLeads(orgId);
+    (async () => {
+      const orgRes = await fetch(`/api/org/settings?org_id=${encodeURIComponent(orgId)}`);
+      if (orgRes.ok) {
+        const { org } = await orgRes.json();
+        setJoinSlug(String(org?.join_slug ?? org?.invite_code ?? "") || null);
+        const settings = (org?.settings ?? {}) as Record<string, unknown>;
+        setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
       }
-    }
-    init();
-  }, [supabase, loadLeads]);
+      const memRes = await fetch(`/api/members?org_id=${encodeURIComponent(orgId)}&scope=roster`);
+      if (memRes.ok) {
+        const mems = (await memRes.json()) as Array<{ id: string; full_name: string; membership_status: string }>;
+        setChapterMembers(
+          mems.filter((m) => m.membership_status === "active" || m.membership_status === "new_member").map((m) => ({
+            id: m.id,
+            full_name: m.full_name,
+            profile_photo_url: (m as { profile_photo_url?: string }).profile_photo_url ?? null,
+          })),
+        );
+      }
+    })();
+  }, [orgId, loadLeads]);
 
   const filtered = leads.filter((l) => {
     const q = query.toLowerCase();
     const matchesQuery = !q || l.full_name.toLowerCase().includes(q) || (l.email ?? "").toLowerCase().includes(q) || (l.major ?? "").toLowerCase().includes(q);
-    const matchesStage = stageFilter === "all" || l.status === stageFilter;
+    const matchesStage = stageFilter === "all" || stageOf(l) === stageFilter;
     return matchesQuery && matchesStage;
   });
 
-  const byStage = PIPELINE_STAGES.map((stage) => ({
+  const byStage = PNM_STAGES.map((stage) => ({
     stage,
-    leads: filtered.filter((l) => l.status === stage),
+    leads: filtered.filter((l) => stageOf(l) === stage),
   }));
+  const numbers = recruitmentNumbers(leads);
 
   async function addLead() {
     if (!orgId || !newLead.fullName) return;
-    const { error } = await supabase.from("pnm_leads").insert({
-      org_id: orgId,
-      full_name: newLead.fullName,
-      email: newLead.email || null,
-      phone: newLead.phone || null,
-      instagram_handle: newLead.instagramHandle || null,
-      class_year: newLead.classYear || null,
-      major: newLead.major || null,
-      hometown: newLead.hometown || null,
-      referral_source: newLead.referralSource || null,
-      active_member_connection: newLead.activeMemberConnection || null,
-      communication_consent: newLead.communicationConsent,
-      consent_timestamp: newLead.communicationConsent ? new Date().toISOString() : null,
-      consent_source: newLead.communicationConsent ? "manual_entry" : null,
+    const res = await fetch("/api/pnm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orgId,
+        fullName: newLead.fullName,
+        email: newLead.email,
+        phone: newLead.phone,
+        instagramHandle: newLead.instagramHandle,
+        classYear: newLead.classYear,
+        major: newLead.major,
+        hometown: newLead.hometown,
+        referralSource: newLead.referralSource,
+        activeMemberConnection: newLead.activeMemberConnections.join(", "),
+        communicationConsent: newLead.communicationConsent,
+        consentSource: newLead.communicationConsent ? "manual_entry" : null,
+      }),
     });
-    if (error) { toast.error(error.message); return; }
+    if (!res.ok) {
+      toast.error((await res.json()).error ?? "Failed to add PNM");
+      return;
+    }
     toast.success("PNM added");
     setAddOpen(false);
-    setNewLead({ fullName: "", email: "", phone: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnection: "", communicationConsent: false });
+    setNewLead({ fullName: "", email: "", phone: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnections: [], communicationConsent: false });
     loadLeads(orgId);
   }
 
-  async function updateStatus(id: string, status: PnmStatus) {
-    await supabase.from("pnm_leads").update({ status }).eq("id", id);
-    setLeads((prev) => prev.map((l) => l.id === id ? { ...l, status } : l));
+  async function moveStage(id: string, stage: PnmStage) {
+    if (!orgId) return;
+    const r = await mutate<{ stage?: string; status?: PnmLead["status"] }>(
+      "/api/pnm/stage",
+      { method: "PATCH", body: { orgId, pnmId: id, stage } },
+      { success: `Moved to ${STAGE_LABEL[stage]}`, failure: "Couldn't move this PNM" },
+    );
+    if (r.ok) {
+      setLeads((prev) => prev.map((l) => l.id === id ? { ...l, stage, status: r.data.status ?? l.status } : l));
+    }
   }
 
   async function sendMassText() {
@@ -135,11 +170,11 @@ export default function PnmPage() {
       setTextOpen(false);
       setTextBody("");
       setSelectedLeads([]);
-    } else toast.error("Failed to send texts");
+    } else void toastResponseError(res, "Failed to send texts");
   }
 
   return (
-    <div className="space-y-5">
+    <div className="ds-page-stack">
       <PageHeader
         title="PNM Recruitment CRM"
         description={`${leads.length} potential new members · ${leads.filter((l) => l.communication_consent).length} opted in to SMS`}
@@ -161,14 +196,31 @@ export default function PnmPage() {
         }
       />
 
+      <Card padding="sm">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-5" aria-label="Recruitment numbers">
+          <StatCard title="Leads" value={numbers.leads} />
+          <StatCard title="Met" value={numbers.met} />
+          <StatCard title="Bids out" value={numbers.bidsOut} delta={numbers.bidsPending > 0 ? `${numbers.bidsPending} waiting for an answer` : undefined} />
+          <StatCard title="Accepted" value={numbers.accepted} accent />
+          <StatCard
+            title="Acceptance rate"
+            value={numbers.acceptanceRate === null ? "—" : `${numbers.acceptanceRate}%`}
+            delta={numbers.bidsOut > 0 ? `${numbers.accepted} of ${numbers.bidsOut} bids` : "No bids out yet"}
+          />
+        </div>
+      </Card>
+
       <Tabs
         tabs={[
           { id: "pipeline", label: "Pipeline", count: leads.length },
+          { id: "bids", label: "Bid votes" },
           { id: "list", label: "List view" },
           { id: "analytics", label: "Analytics" },
           { id: "matcher", label: "Rush matcher" },
+          { id: "connections", label: "Connections" },
           { id: "recruitment", label: "Recruitment links" },
-          { id: "voting", label: "Voting" },
+          { id: "voting", label: "Evaluations" },
+          { id: "events", label: "Events" },
         ]}
         active={tab}
         onChange={setTab}
@@ -179,28 +231,29 @@ export default function PnmPage() {
         <select
           value={stageFilter}
           onChange={(e) => setStageFilter(e.target.value)}
+          aria-label="Filter by stage"
           className="h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <option value="all">All stages</option>
-          {PIPELINE_STAGES.map((s) => (
-            <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
+          {PNM_STAGES.map((s) => (
+            <option key={s} value={s}>{STAGE_LABEL[s]}</option>
           ))}
         </select>
       </div>
 
       {tab === "pipeline" && (
         <div className="flex gap-3 overflow-x-auto pb-4 -mx-4 px-4 scrollbar-hide">
-          {byStage.filter((s) => ["lead","contacted","invited","attended","interested","high_priority","bid_discussion"].includes(s.stage)).map(({ stage, leads: stageLeads }) => (
+          {byStage.map(({ stage, leads: stageLeads }) => (
             <div key={stage} className="flex-shrink-0 w-56">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {stage.replace(/_/g, " ")}
+                <span className="text-xs font-medium text-muted-foreground">
+                  {STAGE_LABEL[stage]}
                 </span>
-                <Badge label={String(stageLeads.length)} color={STATUS_COLOR[stage] as "green"} />
+                <Badge label={String(stageLeads.length)} color={STAGE_COLOR[stage]} />
               </div>
               <div className="space-y-2">
                 {stageLeads.map((lead) => (
-                  <Card key={lead.id} padding="sm" className="cursor-pointer hover:border-greek-300 transition-colors">
+                  <Card key={lead.id} padding="sm" className="hover:border-greek-300 transition-colors">
                     <div className="flex items-center gap-2">
                       <Avatar name={lead.full_name} size="sm" />
                       <div className="flex-1 min-w-0">
@@ -215,6 +268,10 @@ export default function PnmPage() {
                         ))}
                       </div>
                     )}
+                    <p className="mt-1 text-[10px] text-muted-foreground" title={(attendance?.events[lead.id] ?? []).filter((e) => e.checkedIn).map((e) => e.title).join(", ") || undefined}>
+                      {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
+                      {(attendance?.invited[lead.id] ?? 0) > 0 ? ` · ${attendance?.invited[lead.id]} invited` : ""}
+                    </p>
                     {lead.communication_consent && (
                       <div className="mt-1 flex items-center gap-1 text-[10px] text-green-600">
                         <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
@@ -222,12 +279,12 @@ export default function PnmPage() {
                       </div>
                     )}
                     <select
-                      className="mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none"
-                      value={lead.status}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => updateStatus(lead.id, e.target.value as PnmStatus)}
+                      className="mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                      value={stageOf(lead)}
+                      aria-label={`Stage for ${lead.full_name}`}
+                      onChange={(e) => moveStage(lead.id, e.target.value as PnmStage)}
                     >
-                      {PIPELINE_STAGES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+                      {PNM_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                     </select>
                   </Card>
                 ))}
@@ -259,18 +316,22 @@ export default function PnmPage() {
                   checked={selectedLeads.includes(lead.id)}
                   onChange={(e) => setSelectedLeads((prev) => e.target.checked ? [...prev, lead.id] : prev.filter((id) => id !== lead.id))}
                   className="rounded"
+                  aria-label={`Select ${lead.full_name}`}
                 />
                 <Avatar name={lead.full_name} size="sm" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-medium text-foreground">{lead.full_name}</p>
-                    <Badge label={lead.status.replace(/_/g, " ")} color={STATUS_COLOR[lead.status] as "green"} />
+                    <Badge label={STAGE_LABEL[stageOf(lead)]} color={STAGE_COLOR[stageOf(lead)]} />
                     {lead.communication_consent && !lead.opted_out && (
                       <Badge label="SMS opt-in" color="green" dot />
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {[lead.major, lead.class_year, lead.hometown].filter(Boolean).join(" · ")}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                   </p>
                   {lead.referral_source && (
                     <p className="text-xs text-muted-foreground">
@@ -279,7 +340,7 @@ export default function PnmPage() {
                   )}
                 </div>
                 <div className="text-right text-xs text-muted-foreground flex-shrink-0">
-                  {formatDate(lead.created_at)}
+                  {formatInZone(lead.created_at, "date", orgTimeZone)}
                 </div>
               </div>
             ))}
@@ -289,14 +350,14 @@ export default function PnmPage() {
 
       {tab === "analytics" && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {PIPELINE_STAGES.map((stage) => {
-            const count = leads.filter((l) => l.status === stage).length;
+          {PNM_STAGES.map((stage) => {
+            const count = numbers.byStage[stage];
             const pct = leads.length > 0 ? Math.round((count / leads.length) * 100) : 0;
             return (
               <Card key={stage} padding="sm">
                 <div className="flex justify-between items-start">
-                  <p className="text-sm font-medium capitalize">{stage.replace(/_/g, " ")}</p>
-                  <Badge label={String(count)} color={STATUS_COLOR[stage] as "green"} />
+                  <p className="text-sm font-medium">{STAGE_LABEL[stage]}</p>
+                  <Badge label={String(count)} color={STAGE_COLOR[stage]} />
                 </div>
                 <div className="mt-2 h-2 rounded-full bg-surface-2">
                   <div className="h-full rounded-full bg-greek-500" style={{ width: `${pct}%` }} />
@@ -328,12 +389,19 @@ export default function PnmPage() {
             <Input label="Email" type="email" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} placeholder="jane@college.edu" />
             <Input label="Phone (optional)" type="tel" value={newLead.phone} onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })} placeholder="+1 (555) 000-0000" />
             <Input label="Instagram handle (optional)" value={newLead.instagramHandle} onChange={(e) => setNewLead({ ...newLead, instagramHandle: e.target.value })} placeholder="@janesmithh" />
-            <Input label="Class year" value={newLead.classYear} onChange={(e) => setNewLead({ ...newLead, classYear: e.target.value })} placeholder="2027" />
-            <Input label="Major" value={newLead.major} onChange={(e) => setNewLead({ ...newLead, major: e.target.value })} placeholder="Business" />
-            <Input label="Hometown" value={newLead.hometown} onChange={(e) => setNewLead({ ...newLead, hometown: e.target.value })} placeholder="Austin, TX" />
-            <Input label="Referral source" value={newLead.referralSource} onChange={(e) => setNewLead({ ...newLead, referralSource: e.target.value })} placeholder="Active member name" />
           </div>
-          <Input label="Active member connection" value={newLead.activeMemberConnection} onChange={(e) => setNewLead({ ...newLead, activeMemberConnection: e.target.value })} placeholder="Who knows this PNM?" />
+          <PnmLeadAutofillFields
+            values={{
+              classYear: newLead.classYear,
+              major: newLead.major,
+              hometown: newLead.hometown,
+              referralSource: newLead.referralSource,
+              activeMemberConnections: newLead.activeMemberConnections,
+            }}
+            onChange={(patch) => setNewLead({ ...newLead, ...patch })}
+            members={chapterMembers}
+            universityId={universityId}
+          />
 
           {/* Consent checkbox – mandatory for SMS */}
           <div className="border border-border rounded-lg p-4 bg-surface-1">
@@ -363,7 +431,11 @@ export default function PnmPage() {
       )}
 
       {tab === "recruitment" && (
-        <RecruitmentLinksPanel orgName={orgName} inviteCode={inviteCode} />
+        <RecruitmentLinksPanel orgName={orgName} joinSlug={joinSlug} />
+      )}
+
+      {tab === "connections" && orgId && (
+        <PnmConnectionsTab orgId={orgId} leads={leads} />
       )}
 
       {tab === "matcher" && orgId && (
@@ -371,7 +443,7 @@ export default function PnmPage() {
           <Card className="lg:col-span-1 max-h-[70vh] overflow-y-auto">
             <CardHeader title="PNMs" />
             <div className="space-y-1">
-              {filtered.filter((l) => !["declined", "removed"].includes(l.status)).map((l) => (
+              {filtered.filter((l) => !["declined", "dropped"].includes(stageOf(l))).map((l) => (
                 <button
                   key={l.id}
                   type="button"
@@ -406,8 +478,16 @@ export default function PnmPage() {
         </div>
       )}
 
+      {tab === "bids" && orgId && (
+        <BidVotesPanel orgId={orgId} timeZone={orgTimeZone} leads={leads} onChanged={() => loadLeads(orgId)} />
+      )}
+
       {tab === "voting" && orgId && (
-        <PnmVotingPanel leads={leads} />
+        <PnmVotingPanel orgId={orgId} leads={leads} />
+      )}
+
+      {tab === "events" && orgId && (
+        <PnmEventsTab orgId={orgId} pnms={leads} />
       )}
 
       {/* Mass text modal */}

@@ -8,24 +8,24 @@ import { QRCodeSVG } from "qrcode.react";
 
 interface RecruitmentLinksPanelProps {
   orgName: string;
-  inviteCode: string | null;
+  joinSlug: string | null;
 }
 
-export function RecruitmentLinksPanel({ orgName, inviteCode }: RecruitmentLinksPanelProps) {
+export function RecruitmentLinksPanel({ orgName, joinSlug }: RecruitmentLinksPanelProps) {
   const [campaign, setCampaign] = useState("spring-rush-2026");
   const [refMember, setRefMember] = useState("");
 
-  if (!inviteCode) {
+  if (!joinSlug) {
     return (
       <Card>
-        <p className="text-sm text-muted-foreground">Set an invite code in Settings to generate recruitment links.</p>
+        <p className="text-sm text-muted-foreground">Recruitment links are not available yet. Reload the page, or ask an admin to check Settings.</p>
       </Card>
     );
   }
 
   const base = typeof window !== "undefined"
-    ? `${window.location.origin}/join/${inviteCode}`
-    : `/join/${inviteCode}`;
+    ? `${window.location.origin}/join/${joinSlug}`
+    : `/join/${joinSlug}`;
 
   function buildUrl(extra: Record<string, string>) {
     const params = new URLSearchParams(extra);

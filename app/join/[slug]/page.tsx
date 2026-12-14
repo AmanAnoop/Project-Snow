@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button, Card, Input } from "@/components/ui";
+import { AcademicProfileFields } from "@/components/profile/academic-profile-fields";
 import { Heart, CheckCircle2 } from "lucide-react";
 
 export default function PnmInterestFormPage() {
@@ -32,12 +33,20 @@ export default function PnmInterestFormPage() {
 
   useEffect(() => {
     async function loadOrg() {
-      // slug is the invite_code (public, safe to expose)
-      const { data } = await supabase
-        .from("organizations")
-        .select("id, name, type, campus, logo_url, primary_color, contact_email")
-        .eq("invite_code", slug.toUpperCase())
-        .single();
+      // Display columns only; the organizations table is member-only.
+      const { data: rows, error } = await supabase.rpc("get_public_org_by_join_slug", { p_slug: slug });
+      let data = Array.isArray(rows) ? rows[0] : rows;
+
+      // Until migration 063 is applied the function does not exist yet;
+      // fall back to the previous lookup so existing links keep working.
+      if (error && (error.code === "PGRST202" || error.code === "42883")) {
+        const legacy = await supabase
+          .from("organizations")
+          .select("id, name, type, campus, logo_url, primary_color, contact_email")
+          .eq("invite_code", slug.toUpperCase())
+          .maybeSingle();
+        data = legacy.data;
+      }
 
       if (data) setOrg(data as Record<string, unknown>);
       setLoading(false);
@@ -140,16 +149,15 @@ export default function PnmInterestFormPage() {
 
         <Card>
           <div className="space-y-4">
-            <Input label="Full name *" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Alex Johnson" />
+            <Input label="Full name" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Alex Johnson" />
             <div className="grid grid-cols-2 gap-3">
               <Input label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@college.edu" />
               <Input label="Phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1 (555) 000-0000" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Class year" value={form.classYear} onChange={(e) => setForm({ ...form, classYear: e.target.value })} placeholder="2027" />
-              <Input label="Major" value={form.major} onChange={(e) => setForm({ ...form, major: e.target.value })} placeholder="Business, CS..." />
-            </div>
-            <Input label="Hometown" value={form.hometown} onChange={(e) => setForm({ ...form, hometown: e.target.value })} placeholder="Austin, TX" />
+            <AcademicProfileFields
+              values={{ classYear: form.classYear, major: form.major, hometown: form.hometown }}
+              onChange={(updates) => setForm({ ...form, ...updates })}
+            />
             <Input label="Instagram handle (optional)" value={form.instagramHandle} onChange={(e) => setForm({ ...form, instagramHandle: e.target.value })} placeholder="@yourusername" />
             <Input
               label="Interests (optional)"

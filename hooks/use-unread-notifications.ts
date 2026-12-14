@@ -2,27 +2,21 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeToChanges } from "@/lib/realtime";
 
 export function useUnreadNotifications() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const res = await fetch("/api/notifications?limit=100");
+    if (!res.ok) {
       setCount(0);
       setLoading(false);
       return;
     }
-
-    const { count: unread } = await supabase
-      .from("notifications")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .is("read_at", null);
-
-    setCount(unread ?? 0);
+    const data = (await res.json()) as Array<{ read_at: string | null }>;
+    setCount(data.filter((n) => !n.read_at).length);
     setLoading(false);
   }, []);
 
@@ -30,27 +24,21 @@ export function useUnreadNotifications() {
     refresh();
 
     const supabase = createClient();
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    // The user lookup is async: if the effect is cleaned up before it
+    // resolves (StrictMode, fast navigation) we must not subscribe at all.
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
-    async function subscribe() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      channel = supabase
-        .channel("unread-notifications")
-        .on("postgres_changes", {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`,
-        }, () => refresh())
-        .subscribe();
-    }
-
-    subscribe();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (cancelled || !user) return;
+      unsubscribe = subscribeToChanges(supabase, "unread-notifications", [
+        { event: "*", table: "notifications", filter: `user_id=eq.${user.id}`, handler: () => refresh() },
+      ]);
+    });
 
     return () => {
-      if (channel) supabase.removeChannel(channel);
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [refresh]);
 
