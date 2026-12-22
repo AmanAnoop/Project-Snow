@@ -25,8 +25,26 @@ SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-
 INSERT INTO payments (id, org_id, member_id, amount, paid_amount, status, due_date) VALUES
   ('a4000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 100, 40, 'partial', CURRENT_DATE - 3);
 SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000001'), 'overdue', 'a past-due partial payment marks the member overdue');
-DELETE FROM payments WHERE id = 'a4000000-0000-0000-0000-000000000002';
-SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000001'), 'current', 'deleting the charge clears it');
+
+-- Changed on purpose by 096: a charge with money recorded can't be deleted, not
+-- even here with full database rights. The refusal must leave everything as it was.
+CREATE TEMP TABLE charge_before AS SELECT to_jsonb(p) AS was FROM payments p WHERE p.id = 'a4000000-0000-0000-0000-000000000002';
+SELECT throws_ok($$DELETE FROM payments WHERE id = 'a4000000-0000-0000-0000-000000000002'$$,
+  'P0001', 'This charge has money recorded, so it can''t be deleted.', 'a partly paid charge cannot be deleted');
+SELECT is((SELECT to_jsonb(p) FROM payments p WHERE p.id = 'a4000000-0000-0000-0000-000000000002'), (SELECT was FROM charge_before),
+  'the partly paid charge is still there, unchanged');
+SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000001'), 'overdue', 'and its member is still overdue');
+
+-- Deleting an unpaid charge still clears the status. Uses the other member, whose
+-- only charge this is. Marked overdue and past due, so it counts as overdue
+-- (migration 082) whatever the time of day or the chapter's time zone.
+INSERT INTO payments (id, org_id, member_id, amount, paid_amount, status, due_date) VALUES
+  ('a4000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000002', 100, 0, 'overdue', CURRENT_DATE - 3);
+SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000002'), 'overdue', 'an unpaid overdue charge marks the member overdue');
+SELECT lives_ok($$DELETE FROM payments WHERE id = 'a4000000-0000-0000-0000-000000000003'$$, 'an unpaid charge can be deleted');
+SELECT is((SELECT count(*) FROM payments WHERE id = 'a4000000-0000-0000-0000-000000000003'), 0::bigint, 'the unpaid charge is gone');
+SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000002'), 'current', 'deleting the charge clears it');
+SELECT is((SELECT payment_status FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000001'), 'overdue', 'the member with the partly paid charge is unaffected');
 
 -- attendance: two tracked events; One attends both, Two attends one
 INSERT INTO events (id, org_id, title, starts_at) VALUES

@@ -12,6 +12,7 @@ INSERT INTO auth.users (id, email) VALUES
   ('a0000000-0000-0000-0000-000000000003', 'prchair-a@test.local'),
   ('a0000000-0000-0000-0000-000000000004', 'member-a@test.local'),
   ('a0000000-0000-0000-0000-000000000005', 'removed-treasurer-a@test.local'),
+  ('a0000000-0000-0000-0000-000000000007', 'vicepresident-a@test.local'),
   ('b0000000-0000-0000-0000-000000000001', 'owner-b@test.local'),
   ('b0000000-0000-0000-0000-000000000002', 'member-b@test.local');
 
@@ -25,6 +26,7 @@ INSERT INTO org_members (id, org_id, user_id, role, status) VALUES
   ('a1000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000003', 'pr_chair', 'active'),
   ('a1000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 'general_member', 'active'),
   ('a1000000-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000005', 'treasurer', 'active'),
+  ('a1000000-0000-0000-0000-000000000007', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000007', 'vice_president', 'active'),
   ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'active'),
   ('b1000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000002', 'general_member', 'active');
 
@@ -163,9 +165,11 @@ SELECT is((SELECT count(*) FROM get_public_org_by_join_slug('')), 0::bigint,
   'An empty slug matches nothing');
 
 -- ── 3. Officers cannot escalate or redirect money ────────────
+-- As the vice president: since 095 a PR chair cannot change this row at all
+-- (02_access_gaps), so these need someone who can, to reach the column rules.
 RESET ROLE;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000007","role":"authenticated"}', true);
 
 SELECT throws_ok(
   $$ UPDATE organizations SET stripe_account_id = 'acct_attacker' WHERE id = 'aaaaaaaa-0000-0000-0000-000000000000' $$,
@@ -188,6 +192,7 @@ SELECT lives_ok(
 SELECT throws_ok(
   $$ UPDATE organizations SET invite_code = 'HIJACKED' WHERE id = 'aaaaaaaa-0000-0000-0000-000000000000' $$,
   '42501', NULL, 'A non-admin officer cannot change the invite code');
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
 SELECT throws_ok(
   $$ INSERT INTO member_profiles (org_id, user_id, full_name, email)
      VALUES ('aaaaaaaa-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'Planted', 'x@test.local') $$,
