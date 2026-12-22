@@ -15,3 +15,17 @@ Times are UTC. No sensitive details here.
 - **Blockers:** permission interfaces wait for `foundation-ready.md` (not present). Item 8 depends on Agent 03.
 - **PR:** none yet
 <!-- agent-08:end -->
+
+<!-- agent-14:start -->
+## Agent 14: People, home and settings
+
+- **Assignment:** Agent 14 fix list (people, home, settings). Migrations 210-219.
+- **Branch:** `duet/agent-14-people-home-settings` (from `integration`)
+- **Started:** 2026-12-22T23:54Z
+- **Updated:** 2026-12-22T23:57Z
+- **State:** working, confirming findings
+- **Claims check:** `docs/agents/claims.md` does not exist on `integration` at start; no open PR claims 14 work, so nothing was yielded.
+- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
+- **Merge order:** must merge after the Agent 05 PR.
+- **PR:** none yet
+<!-- agent-14:end -->
