@@ -11,3 +11,5 @@ export { PageHeader, StatCard, Tabs } from "./layout";
 export { Table } from "./table";
 export { ActionMenu, Modal } from "./modal";
 export { LocalTime } from "./local-time";
+export { ConfirmDialog, ConfirmProvider, useConfirm, type ConfirmDialogProps } from "./confirm-dialog";
+export { ErrorScreen } from "./error-screen";

@@ -3,6 +3,7 @@ export {
   getSupabaseAnonKey,
   getSupabaseUrl,
   isSupabaseConfigured,
+  publicAppUrl,
   validateSupabasePublicConfig,
 } from "@/lib/supabase/public-config";
 

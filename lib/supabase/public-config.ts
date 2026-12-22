@@ -269,13 +269,68 @@ export function isSupabaseConfigured(): boolean {
   return server.ok && Boolean(server.url) && Boolean(server.key);
 }
 
+/** This machine or its own network: an address nobody else can open. */
+const LOCAL_HOST = new RegExp(
+  [
+    "^(.+\\.)?localhost\\.?$",
+    "\\.local\\.?$",
+    "^(0|10|127)(\\.\\d+){3}$",
+    "^(192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01]))(\\.\\d+){2}$",
+    // Every IPv6 literal. The site is reached by name, never by one of these.
+    "^\\[",
+  ].join("|"),
+  "i",
+);
+
+/** "touse.example/" -> "https://touse.example"; null for anything that is not a web address. */
+function webOrigin(raw: string | undefined): string | null {
+  const value = sanitizeEnv(raw);
+  if (!value || value === "undefined" || value === "null") return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.hostname.includes(".") || LOCAL_HOST.test(url.hostname) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The address people use to reach the app, or "" when it cannot be known.
+ * A bad setting is skipped. In production so is every local one, even when
+ * nothing else is set: no link is better than one that opens nowhere.
+ * To build a link, use `publicAppUrl`.
+ */
 export function getPublicAppOrigin(fallbackOrigin?: string): string {
-  const configured = sanitizeEnv(process.env.NEXT_PUBLIC_APP_URL) || sanitizeEnv(process.env.APP_URL);
-  if (configured) return configured.replace(/\/$/, "");
   // The caller's own origin comes before VERCEL_URL: that variable is the
   // per-deployment host (touse-os-abc123.vercel.app), which is not in the
   // sign-in redirect allow-list and is not where the user's cookies live.
-  if (fallbackOrigin) return fallbackOrigin.replace(/\/$/, "");
-  const vercel = sanitizeEnv(process.env.VERCEL_PROJECT_PRODUCTION_URL) || sanitizeEnv(process.env.VERCEL_URL);
-  return vercel ? `https://${vercel}`.replace(/\/$/, "") : "";
+  // Each name is written out so Next can fill it in for the browser.
+  const candidates = [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.APP_URL,
+    fallbackOrigin,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ].map(webOrigin).filter((origin): origin is string => origin !== null);
+  if (process.env.NODE_ENV !== "production") return candidates[0] ?? "";
+  return candidates.find((origin) => !LOCAL_HOST.test(new URL(origin).hostname)) ?? "";
+}
+
+/**
+ * The only way to build a full link into the app, for emails, texts, QR codes
+ * and payment pages:
+ *
+ *   publicAppUrl("/payments?success=1", requestOrigin(request))
+ *
+ * Pass the request's origin when there is one. Scheduled jobs have none and
+ * use the site's own address. Throws rather than return a link that cannot
+ * open, so a person never receives "undefined/payments".
+ */
+export function publicAppUrl(path: string, fallbackOrigin?: string): string {
+  if (!/^\/(?![/\\])/.test(path)) throw new Error("publicAppUrl needs a path inside the app, starting with /");
+  const origin = getPublicAppOrigin(fallbackOrigin)
+    || (process.env.NODE_ENV === "production" ? "" : "http://localhost:3000");
+  if (!origin) throw new Error("The app's address is not set. Add NEXT_PUBLIC_APP_URL.");
+  return `${origin}${path}`;
 }
