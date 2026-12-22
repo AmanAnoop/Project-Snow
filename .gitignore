@@ -8,3 +8,5 @@ node_modules/
 dist/
 *.tsbuildinfo
 .claude/worktrees/
+playwright-report/
+test-results/

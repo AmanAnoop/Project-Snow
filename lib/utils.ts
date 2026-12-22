@@ -111,27 +111,6 @@ export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
   URL.revokeObjectURL(url);
 }
 
-export async function uploadFile(
-  supabase: ReturnType<
-    typeof import("@/lib/supabase/client").createClient
-  >,
-  bucket: string,
-  path: string,
-  file: File,
-) {
-  const { data, error } = await supabase.storage
-    .from(bucket)
-    .upload(path, file, { upsert: true });
-
-  if (error) throw error;
-
-  const { data: urlData } = supabase.storage
-    .from(bucket)
-    .getPublicUrl(data.path);
-
-  return urlData.publicUrl;
-}
-
 export function getStatusColor(status: string): string {
   const map: Record<string, string> = {
     active: "green",

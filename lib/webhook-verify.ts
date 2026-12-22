@@ -2,6 +2,7 @@ import { createHash, createPublicKey, timingSafeEqual, verify as cryptoVerify, t
 import twilio from "twilio";
 import { getPlaidClient } from "@/lib/plaid";
 import { getPlatformSecretSync } from "@/lib/platform-secrets";
+import { getPublicAppOrigin } from "@/lib/supabase/public-config";
 
 /**
  * Twilio signs each webhook with the account auth token (X-Twilio-Signature).
@@ -15,7 +16,7 @@ export function isValidTwilioRequest(request: Request, params: Record<string, st
 
   const url = new URL(request.url);
   const candidates = new Set<string>([request.url]);
-  const publicOrigin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  const publicOrigin = getPublicAppOrigin();
   if (publicOrigin) candidates.add(`${publicOrigin}${url.pathname}${url.search}`);
   const forwardedHost = request.headers.get("x-forwarded-host");
   if (forwardedHost) candidates.add(`https://${forwardedHost}${url.pathname}${url.search}`);
