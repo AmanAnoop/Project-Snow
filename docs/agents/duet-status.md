@@ -29,3 +29,17 @@ Times are UTC. No sensitive details here.
 - **Merge order:** must merge after the Agent 05 PR.
 - **PR:** none yet
 <!-- agent-14:end -->
+
+<!-- agent-05:start -->
+## Agent 05: Messages and alerts
+
+- **Assignment:** Agent 05 fix list (messages, alerts, chats). Migrations 120-129.
+- **Branch:** `duet/agent-05-messages-alerts` (from `integration`)
+- **Started:** 2026-12-22T23:53Z
+- **Updated:** 2026-12-22T23:59Z
+- **State:** working, confirming findings
+- **Claims check:** `docs/agents/claims.md` does not exist on `integration` at start; no open PR or issue claims 05 work, so nothing was yielded.
+- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
+- **Merge order:** Agent 14 merges after this PR.
+- **PR:** none yet
+<!-- agent-05:end -->
