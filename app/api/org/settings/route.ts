@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { colorsForOrgStorage } from "@/lib/chapter-theme";
@@ -10,7 +11,31 @@ import {
   withPlatformPlanDefaults,
 } from "@/lib/platform-plan-columns";
 
-const ADMIN_ROLES = ["owner", "president", "advisor"];
+/** Roles that may change chapter settings. The database enforces the same list (migration 095). */
+const SETTINGS_ROLES = ["owner", "president", "vice_president", "advisor"];
+/** Roles that may replace the invite code. Matches `is_org_admin`. */
+const INVITE_CODE_ROLES = ["owner", "president", "advisor"];
+/** Roles that may change the reimbursement limit (migration 095). */
+const LIMIT_ROLES = ["owner", "president"];
+const LIMIT_KEY = "reimbursement_exec_threshold";
+
+/** Letters and digits that are hard to mistake for one another. */
+const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function newInviteCode(): string {
+  return Array.from({ length: 10 }, () => INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)]).join("");
+}
+
+/**
+ * Platform-owned keys (module switches, suspension, Stripe status) are never
+ * taken from an organization admin's request.
+ */
+function chapterOwnedSettings(patch: unknown): Record<string, unknown> {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return {};
+  return Object.fromEntries(
+    Object.entries(patch).filter(([key]) => !key.startsWith("platform_") && key !== "stripe_connect"),
+  );
+}
 
 async function membershipRole(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -22,7 +47,7 @@ async function membershipRole(
     .select("role")
     .eq("user_id", userId)
     .eq("org_id", orgId)
-    .neq("status", "removed")
+    .not("status", "in", "(removed,pending_invite)")
     .maybeSingle();
   return String(data?.role ?? "");
 }
@@ -97,7 +122,7 @@ export async function PATCH(request: Request) {
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
   const role = await membershipRole(supabase, user.id, orgId);
-  if (!ADMIN_ROLES.includes(role)) {
+  if (!SETTINGS_ROLES.includes(role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -110,24 +135,24 @@ export async function PATCH(request: Request) {
   if (!existing) return NextResponse.json({ error: "Org not found" }, { status: 404 });
 
   const updates: Record<string, unknown> = {};
+  const prevSettings = (existing.settings ?? {}) as Record<string, unknown>;
+  const safePatch = chapterOwnedSettings(settingsPatch);
 
   if (regenerateInviteCode) {
-    updates.invite_code = Math.random().toString(36).substring(2, 10).toUpperCase();
+    if (!INVITE_CODE_ROLES.includes(role)) {
+      return NextResponse.json({ error: "Only the owner, president or advisor can change the invite code." }, { status: 403 });
+    }
+    updates.invite_code = newInviteCode();
   }
 
-  if (settingsPatch && typeof settingsPatch === "object") {
-    const prevSettings = (existing.settings ?? {}) as Record<string, unknown>;
-    // Platform-owned keys (module switches, suspension, Stripe status) are
-    // never taken from an organization admin's request.
-    const safePatch = Object.fromEntries(
-      Object.entries(settingsPatch as Record<string, unknown>).filter(
-        ([key]) => !key.startsWith("platform_") && key !== "stripe_connect",
-      ),
-    );
+  if (LIMIT_KEY in safePatch && safePatch[LIMIT_KEY] !== prevSettings[LIMIT_KEY] && !LIMIT_ROLES.includes(role)) {
+    return NextResponse.json({ error: "Only the owner or president can change the reimbursement limit." }, { status: 403 });
+  }
+
+  if (Object.keys(safePatch).length > 0) {
     updates.settings = { ...prevSettings, ...safePatch };
   }
 
-  const prevSettings = (existing.settings ?? {}) as Record<string, unknown>;
   const orgType = String(existing.type ?? "fraternity");
   const identityTouched =
     name !== undefined ||
@@ -157,7 +182,7 @@ export async function PATCH(request: Request) {
     updates.secondary_color = stored.secondary_color;
     updates.settings = {
       ...prevSettings,
-      ...(settingsPatch ?? {}),
+      ...safePatch,
       university_id: universityId !== undefined ? universityId : prevSettings.university_id ?? null,
       greek_affiliation_id:
         greekAffiliationId !== undefined ? greekAffiliationId : prevSettings.greek_affiliation_id ?? null,

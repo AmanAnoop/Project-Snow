@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { logError } from "@/lib/api/errors";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -54,25 +55,28 @@ export const POST = orgRoute(
       // Charges are written by finance roles; the caller is already checked as a
       // standards officer, so the server creates the charge.
       const service = await createServiceClient();
-      let { data: item } = await service
+      let { data: item, error: itemErr } = await service
         .from("payment_items")
         .select("id")
         .eq("org_id", orgId)
         .eq("title", "Standards fine")
+        .order("created_at")
+        .limit(1)
         .maybeSingle();
-      if (!item) {
-        ({ data: item } = await service
+      if (!item && !itemErr) {
+        ({ data: item, error: itemErr } = await service
           .from("payment_items")
           .insert({ org_id: orgId, title: "Standards fine", category: "other", amount: 0 })
           .select("id")
           .single());
       }
+      if (itemErr || !item) return jsonError("Couldn't create the charge. Try again.", 500);
       const { data: payment, error: payErr } = await service
         .from("payments")
         .insert({
           org_id: orgId,
           member_id: caseRow.respondent_id,
-          payment_item_id: item?.id ?? null,
+          payment_item_id: item.id,
           amount: body.amount,
           status: "pending",
           due_date: body.dueDate ?? null,
@@ -100,7 +104,19 @@ export const POST = orgRoute(
       })
       .select("*")
       .single();
-    if (error) return jsonError(error.message, 500);
+    if (error) {
+      // Without this the member keeps a charge no case explains, and trying
+      // again charges them twice.
+      if (paymentId) {
+        const service = await createServiceClient();
+        const { error: undoErr } = await service.from("payments").delete().eq("id", paymentId).eq("org_id", orgId);
+        if (undoErr) {
+          logError("standards.obligations undo charge", undoErr);
+          return jsonError("The charge was added to the member's dues, but the fine couldn't be saved on the case. Ask the treasurer to remove the charge before trying again.", 500);
+        }
+      }
+      return jsonError(error.message, 500);
+    }
     return NextResponse.json(data, { status: 201 });
   },
 );

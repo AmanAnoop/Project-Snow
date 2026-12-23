@@ -105,12 +105,15 @@ SELECT throws_ok($$INSERT INTO event_rsvps (event_id, member_id, status) VALUES 
 
 -- ── Social chair (officer, not finance) ──────────────────────
 SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
-SELECT throws_ok($$UPDATE payments SET paid_amount = 600, status = 'paid' WHERE id = 'a4000000-0000-0000-0000-000000000003'$$,
-  '42501', NULL, 'social chair cannot mark their own dues paid');
+-- Since 096 the row is out of reach for changes, so nothing happens (no error).
+UPDATE payments SET paid_amount = 600, status = 'paid' WHERE id = 'a4000000-0000-0000-0000-000000000003';
+SELECT is((SELECT status::text || '/' || paid_amount FROM payments WHERE id = 'a4000000-0000-0000-0000-000000000003'),
+  'pending/0.00', 'social chair cannot mark their own dues paid');
 SELECT throws_ok($$INSERT INTO payments (org_id, member_id, amount, paid_amount, status) VALUES ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000003', 50, 50, 'paid')$$,
   '42501', NULL, 'social chair cannot create an already-paid charge');
-SELECT lives_ok($$INSERT INTO payments (org_id, member_id, amount, paid_amount, status) VALUES ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000004', 50, 0, 'pending')$$,
-  'non-finance officer can still raise a charge');
+-- Changed on purpose by 096: trips, fines and rent are charged by the server.
+SELECT throws_ok($$INSERT INTO payments (org_id, member_id, amount, paid_amount, status) VALUES ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000004', 50, 0, 'pending')$$,
+  '42501', NULL, 'non-finance officer cannot raise a charge directly');
 UPDATE reimbursements SET status = 'approved' WHERE id = 'a8000000-0000-0000-0000-000000000001';
 RESET ROLE;
 SELECT is((SELECT status::text FROM reimbursements WHERE id = 'a8000000-0000-0000-0000-000000000001'), 'submitted', 'social chair cannot approve a reimbursement');
