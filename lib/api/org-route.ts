@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
 import { dbError } from "@/lib/api/errors";
+import { requirePermission } from "@/lib/api-org-role";
 import { createClient } from "@/lib/supabase/server";
-import { can, type Permission, type RoleName } from "@/lib/permissions";
+import type { Permission, RoleName } from "@/lib/permissions";
 import { isOrgSuspended } from "@/lib/platform-feature-flags";
 import { limitPublicRequest } from "@/lib/rate-limit";
 
@@ -20,7 +21,8 @@ import { limitPublicRequest } from "@/lib/rate-limit";
  *   2. valid address ids, query, body or form      -> 404 / 400 with field errors
  *   3. a membership that is not removed, only
  *      invited, or suspended                       -> 403
- *   4. `permission`, `roles` and `authorize`       -> 403 (all that are given must pass)
+ *   4. `permission`, `roles` and `authorize`       -> 403 (all that are given must pass;
+ *      503 when the permission can't be looked up)
  *   5. the organization is not suspended           -> 403
  *
  * MOVING A ROUTE OVER
@@ -58,7 +60,10 @@ import { limitPublicRequest } from "@/lib/rate-limit";
  * Uploads: use `form` instead of `body`. A field sent more than once arrives
  * as a list. `form: z.object({ orgId: uuid, file: z.instanceof(File) })`
  *
- * Access that depends on more than the role (a seat, the record's owner):
+ * `permission` counts the person's role and the seats they hold now. `roles`
+ * looks at the role alone, so a seat never satisfies it.
+ *
+ * Access that depends on more than that (the record's owner, one event):
  * `authorize` gets everything below and must return exactly `true`. A string
  * refuses with that sentence. Anything else refuses.
  *
@@ -111,7 +116,7 @@ export interface OrgRouteOptions<
   TParams extends AnyZod = None,
   TForm extends AnyZod = None,
 > extends InputSchemas<TBody, TQuery, TParams, TForm> {
-  /** Caller's role must grant this permission. */
+  /** Caller's role or a seat they hold now must grant this permission. */
   permission?: Permission;
   /** Caller's role must be one of these (use when no permission fits). */
   roles?: readonly RoleName[];
@@ -250,7 +255,10 @@ export function orgRoute<
     if (membership.status === "suspended") return jsonError(SUSPENDED_MEMBER, 403);
 
     const role = membership.role as RoleName;
-    if (options.permission && !can(role, options.permission)) return jsonError(NOT_ALLOWED, 403);
+    if (options.permission) {
+      const denied = await requirePermission(supabase, orgId, options.permission);
+      if (denied) return denied;
+    }
     if (options.roles && !options.roles.includes(role)) return jsonError(NOT_ALLOWED, 403);
 
     const org = membership.organizations as { settings?: unknown } | { settings?: unknown }[] | null;
