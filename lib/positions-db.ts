@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { todayInZone } from "@/lib/datetime";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { getRolePermissions, type Permission, type RoleName } from "@/lib/permissions";
 import { isCurrentHolder, isRolePositionKey } from "@/lib/positions";
 
 export interface PositionHolder {
@@ -21,11 +22,13 @@ export interface PositionWithHolders {
   /** Holders follow org_members.role; change them on the Members tab. */
   role_backed: boolean;
   holders: PositionHolder[];
+  permissions: Permission[];
+  sensitive: boolean;
 }
 
 /** Positions of an org with their current holders (names attached). */
 export async function loadPositions(supabase: SupabaseClient, orgId: string): Promise<PositionWithHolders[]> {
-  const [{ data: positions, error }, { data: holders }, timeZone] = await Promise.all([
+  const [{ data: positions, error }, holderResult, grantResult, catalogResult, membershipResult, timeZone] = await Promise.all([
     supabase
       .from("org_positions")
       .select("id, key, title, description, sort_order")
@@ -36,12 +39,20 @@ export async function loadPositions(supabase: SupabaseClient, orgId: string): Pr
       .from("org_position_holders")
       .select("id, position_id, user_id, member_id, starts_on, ends_on")
       .eq("org_id", orgId),
+    supabase.from("position_permissions").select("position_id, permission, org_positions!inner(org_id)")
+      .eq("org_positions.org_id", orgId),
+    supabase.from("permissions").select("key, sensitive"),
+    supabase.from("org_members").select("user_id").eq("org_id", orgId)
+      .not("status", "in", "(removed,pending_invite,inactive,suspended,alumni)"),
     loadOrgTimeZone(supabase, orgId),
   ]);
-  if (error) throw new Error(error.message);
+  const failed = error ?? holderResult.error ?? grantResult.error ?? catalogResult.error ?? membershipResult.error;
+  if (failed) throw new Error(failed.message);
+  const sensitive = new Set((catalogResult.data ?? []).filter((p) => p.sensitive).map((p) => p.key));
   const today = todayInZone(timeZone);
 
-  const current = (holders ?? []).filter((h) => isCurrentHolder(h, today));
+  const activeUsers = new Set((membershipResult.data ?? []).map((member) => member.user_id));
+  const current = (holderResult.data ?? []).filter((h) => activeUsers.has(h.user_id) && isCurrentHolder(h, today));
   const userIds = [...new Set(current.map((h) => h.user_id).filter(Boolean))] as string[];
   const names = new Map<string, string>();
   if (userIds.length > 0) {
@@ -55,24 +66,31 @@ export async function loadPositions(supabase: SupabaseClient, orgId: string): Pr
     }
   }
 
-  return (positions ?? []).map((p) => ({
-    id: String(p.id),
-    key: String(p.key),
-    title: String(p.title),
-    description: (p.description as string | null) ?? null,
-    sort_order: Number(p.sort_order ?? 0),
-    role_backed: isRolePositionKey(String(p.key)),
-    holders: current
-      .filter((h) => h.position_id === p.id)
-      .map((h) => ({
-        id: String(h.id),
-        user_id: h.user_id ? String(h.user_id) : null,
-        member_id: h.member_id ? String(h.member_id) : null,
-        name: (h.user_id && names.get(String(h.user_id))) || "Member",
-        starts_on: h.starts_on ?? null,
-        ends_on: h.ends_on ?? null,
-      })),
-  }));
+  return (positions ?? []).map((p) => {
+    const fromRole = isRolePositionKey(String(p.key));
+    const permissions = fromRole ? getRolePermissions(p.key as RoleName) :
+      (grantResult.data ?? []).filter((g) => g.position_id === p.id).map((g) => g.permission as Permission).sort();
+    return {
+      id: String(p.id),
+      key: String(p.key),
+      title: String(p.title),
+      description: (p.description as string | null) ?? null,
+      sort_order: Number(p.sort_order ?? 0),
+      role_backed: fromRole,
+      permissions,
+      sensitive: permissions.some((permission) => sensitive.has(permission)),
+      holders: current
+        .filter((h) => h.position_id === p.id)
+        .map((h) => ({
+          id: String(h.id),
+          user_id: h.user_id ? String(h.user_id) : null,
+          member_id: h.member_id ? String(h.member_id) : null,
+          name: (h.user_id && names.get(String(h.user_id))) || "Member",
+          starts_on: h.starts_on ?? null,
+          ends_on: h.ends_on ?? null,
+        })),
+    };
+  });
 }
 
 /** Current holder of a position (newest first), or null when vacant. */
