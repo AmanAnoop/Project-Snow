@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { isOrgInQuietHours, sendMassSms } from "@/lib/twilio";
 import { publicAppUrl } from "@/lib/supabase/public-config";
+import { createServiceClient } from "@/lib/supabase/server";
 
 /** Link to the task list through the shared link helper; none rather than a broken one. */
 function tasksLink(): string {
@@ -85,7 +86,11 @@ export async function notifyTaskAssigneesViaSms(
     if (task?.assigned_to) userIds.add(String(task.assigned_to));
   }
 
-  let query = supabase
+  // Phone numbers are private (members cannot read each other's), so they are
+  // read with the server's own key, limited to this chapter and to the people
+  // assigned to a task the caller could already see.
+  const service = await createServiceClient();
+  let query = service
     .from("member_profiles")
     .select("id, user_id, full_name, phone")
     .eq("org_id", params.orgId)

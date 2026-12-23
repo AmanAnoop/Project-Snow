@@ -44,7 +44,11 @@ export interface AudienceMember {
 }
 
 /**
- * The members an audience names. Officers are worked out from the member
+ * The members an audience names. Pass the server's own (service) client,
+ * after checking the caller may send to the chapter: phone numbers are
+ * private, and a signed-in member's client cannot read them.
+ *
+ * Officers are worked out from the member
  * list (every officer role and every custom seat), not from a fixed list,
  * so chairs such as standards, philanthropy, new member, alumni and PR are
  * never left out.
