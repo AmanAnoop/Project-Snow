@@ -40,6 +40,8 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   const [hasEarlier, setHasEarlier] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  /** Removed from the room (or the chapter): access ends at once. */
+  const [removed, setRemoved] = useState(false);
   const skipScrollRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -60,6 +62,9 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       setMessages(page);
       setHasEarlier(page.length >= CHAT_PAGE_SIZE);
       setLoadError(false);
+    } else if (res.status === 403) {
+      setRemoved(true);
+      setMessages([]);
     } else {
       setLoadError(true);
     }
@@ -103,6 +108,7 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }) => {
     if (payload.eventType === "INSERT") {
       const msg = payload.new as unknown as ChatMessage;
+      if (msg.hidden_at && !canModerate && msg.sender_id !== userId) return;
       setMessages((prev) => {
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [...prev, { ...msg, reactions: [], read_by: [] }];
@@ -112,18 +118,27 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       if (old?.id) setMessages((prev) => prev.filter((m) => m.id !== old.id));
     } else if (payload.eventType === "UPDATE") {
       const msg = payload.new as unknown as ChatMessage;
+      if (msg.hidden_at && !canModerate && msg.sender_id !== userId) {
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        return;
+      }
       setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)));
     }
-  }, []);
+  }, [canModerate, userId]);
 
   const handleRealtimeReaction = useCallback(() => {
     loadMessages(searchQuery || undefined);
   }, [loadMessages, searchQuery]);
 
-  useChatRealtime({
-    roomId,
+  const handleRoomChanged = useCallback(() => {
+    loadMessages(searchQuery || undefined);
+  }, [loadMessages, searchQuery]);
+
+  const { announceRoomChanged } = useChatRealtime({
+    roomId: removed ? null : roomId,
     onMessage: handleRealtimeMessage,
     onReaction: handleRealtimeReaction,
+    onRoomChanged: handleRoomChanged,
   });
 
   const threaded = useMemo(() => {
@@ -154,7 +169,9 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
     });
     setSending(false);
     if (!res.ok) {
-      toast.error((await res.json()).error ?? "Could not send message");
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && (data as { code?: string }).code === "not_member") setRemoved(true);
+      toast.error((data as { error?: string }).error ?? "Your message could not be sent. Try again.");
       return;
     }
     const msg = await res.json();
@@ -177,13 +194,47 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }
 
   async function deleteMessage(messageId: string) {
-    if (!confirm("Delete this message?")) return;
+    if (!confirm("Delete your message? This cannot be undone.")) return;
     const res = await fetch(`/api/chats/messages/${messageId}`, { method: "DELETE" });
     if (!res.ok) {
-      toast.error("Could not delete message");
+      const data = await res.json().catch(() => ({}));
+      toast.error((data as { error?: string }).error ?? "The message could not be deleted. Try again.");
       return;
     }
     setMessages((prev) => prev.filter((m) => m.id !== messageId && m.parent_id !== messageId));
+    toast.success("Message deleted");
+  }
+
+  async function editMessage(messageId: string, text: string): Promise<boolean> {
+    const res = await fetch(`/api/chats/messages/${messageId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: text }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error((data as { error?: string }).error ?? "Your change could not be saved. Try again.");
+      return false;
+    }
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, ...(data as Partial<ChatMessage>) } : m)));
+    toast.success("Message updated");
+    return true;
+  }
+
+  async function hideMessage(messageId: string, hidden: boolean) {
+    const res = await fetch(`/api/chats/messages/${messageId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hidden }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      toast.error((data as { error?: string }).error ?? "The message could not be changed. Try again.");
+      return;
+    }
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, hidden_at: hidden ? new Date().toISOString() : null } : m)));
+    announceRoomChanged();
+    toast.success(hidden ? "Message hidden from members" : "Message shown again");
   }
 
   async function pinMessage(messageId: string, pinned: boolean) {
@@ -193,7 +244,8 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
       body: JSON.stringify({ orgId, isPinned: pinned }),
     });
     if (!res.ok) {
-      toast.error("Could not update pin");
+      const data = await res.json().catch(() => ({}));
+      toast.error((data as { error?: string }).error ?? "The pin could not be changed. Try again.");
       return;
     }
     loadMessages(searchQuery || undefined);
@@ -227,18 +279,20 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   }
 
   async function clearChat() {
-    if (!confirm("Clear all messages in this chat? This cannot be undone.")) return;
+    if (!confirm("Hide every message in this chat from members? Officers can still see them, and your name is recorded.")) return;
     const res = await fetch(`/api/chats/rooms/${roomId}/messages`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orgId, clearAll: true }),
     });
     if (!res.ok) {
-      toast.error("Could not clear chat");
+      const data = await res.json().catch(() => ({}));
+      toast.error((data as { error?: string }).error ?? "The chat could not be cleared. Try again.");
       return;
     }
-    setMessages([]);
-    toast.success("Chat cleared");
+    announceRoomChanged();
+    await loadMessages(searchQuery || undefined);
+    toast.success("Chat cleared. Members no longer see these messages.");
   }
 
   async function timeoutMember(targetUserId: string, hours: number) {
@@ -258,6 +312,16 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
 
   if (loading && !room) {
     return <PageSkeleton stats={0} rows={6} />;
+  }
+
+  if (removed) {
+    return (
+      <EmptyState
+        title="You are no longer in this chat"
+        description="An officer removed you, or you left. Ask an officer if you think this is a mistake."
+        action={<Link href="/chats"><Button>Back to chats</Button></Link>}
+      />
+    );
   }
 
   if (!room) {
@@ -363,6 +427,8 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
               onReact={react}
               onDelete={deleteMessage}
               onPin={pinMessage}
+              onEdit={editMessage}
+              onHide={hideMessage}
               onMarkRead={isWall ? markRead : undefined}
             />
             {(threaded.replies.get(msg.id) ?? []).map((reply) => (
@@ -377,6 +443,8 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
                   onReact={react}
                   onDelete={deleteMessage}
                   onPin={pinMessage}
+                  onEdit={editMessage}
+                  onHide={hideMessage}
                 />
               </div>
             ))}

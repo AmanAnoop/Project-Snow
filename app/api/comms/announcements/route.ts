@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
-import { getOrgSmsDisplayName } from "@/lib/sms-branding";
+import { parseMessageAudience } from "@/lib/email";
+import { OFFICER_ROLES } from "@/lib/notifications";
+import { processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
 
-const OFFICER_ROLES: RoleName[] = [
-  "owner", "president", "vice_president", "treasurer", "secretary",
-  "social_chair", "recruitment_chair", "risk_manager", "philanthropy_chair",
-  "nme_chair", "pr_chair", "advisor", "captain", "co_captain", "coach",
-];
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -37,7 +36,7 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false })
     .limit(50);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "Announcements could not be loaded. Try again." }, { status: 500 });
   return NextResponse.json(data);
 }
 
@@ -84,7 +83,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
@@ -95,28 +94,32 @@ export async function POST(request: Request) {
     metadata: { title, audience: audienceList },
   });
 
-  let smsSent = 0;
-  if (sendSms && isTwilioConfigured() && !(await isOrgInQuietHours(orgId))) {
-    const { data: members } = await supabase
-      .from("member_profiles")
-      .select("full_name, phone, membership_status")
-      .eq("org_id", orgId)
-      .in("membership_status", ["active", "new_member"])
-      .not("phone", "is", null);
-
-    const recipients = (members ?? [])
-      .filter((m) => m.phone)
-      .map((m) => ({ phone: String(m.phone), name: String(m.full_name) }));
-
-    if (recipients.length > 0) {
-      const orgName = await getOrgSmsDisplayName(supabase, orgId);
-      const smsBody = `${title.trim()}\n\n${body.trim()}`.slice(0, 1500);
-      const results = await sendMassSms(recipients, smsBody, undefined, { orgName, orgId: orgId });
-      smsSent = results.filter((r) => r.status !== "failed" && !r.error).length;
+  // A text copy goes through the same queue as any chapter text: the
+  // database checks permission, and a text to the whole chapter waits for a
+  // second officer.
+  let smsNotice: string | null = null;
+  if (sendSms) {
+    if (!isTwilioConfigured()) {
+      smsNotice = "Texting is not set up yet, so no text was sent.";
+    } else {
+      const smsBody = `${String(title).trim()}\n\n${String(body).trim()}`.slice(0, 1000);
+      const queued = await queueChapterMessage(supabase, {
+        orgId,
+        channel: "sms",
+        body: smsBody,
+        audience: parseMessageAudience(audienceList[0] === "all" ? "active" : audienceList[0]),
+      });
+      if (!queued.ok) smsNotice = queued.error;
+      else if (queued.status === "pending_approval") smsNotice = "The text copy is waiting for a second officer to approve it.";
+      else {
+        const service = await createServiceClient();
+        await processDueScheduledMessages(service, { onlyId: queued.id, respectQuietHours: true, timeBudgetMs: 15_000 });
+        smsNotice = "The text copy is going out. Delivery results show under Sent messages.";
+      }
     }
   }
 
-  return NextResponse.json({ ...data, smsSent }, { status: 201 });
+  return NextResponse.json({ ...data, smsNotice }, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -151,7 +154,7 @@ export async function DELETE(request: Request) {
     .eq("id", id)
     .eq("org_id", orgId);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,

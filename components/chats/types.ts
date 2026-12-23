@@ -36,6 +36,10 @@ export interface ChatMessage {
   attachment_url: string | null;
   is_pinned: boolean;
   created_at: string;
+  /** Set when the sender changed the words. */
+  edited_at?: string | null;
+  /** Set when an officer hid the message. Only the sender and officers still see it. */
+  hidden_at?: string | null;
   reactions: ChatReaction[];
   read_by: string[];
 }

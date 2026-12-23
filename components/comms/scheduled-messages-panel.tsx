@@ -1,7 +1,9 @@
 "use client";
 
 import { Bell, Plus } from "lucide-react";
-import { Badge, Button, Card, EmptyState } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, LocalTime } from "@/components/ui";
+
+const CHANNEL_LABEL: Record<string, string> = { announcement: "Announcement", email: "Email", sms: "Text" };
 
 interface ScheduledMessage {
   id: string;
@@ -19,7 +21,7 @@ interface ScheduledMessagesPanelProps {
 }
 
 export function ScheduledMessagesPanel({ messages, onSchedule, onCancel }: ScheduledMessagesPanelProps) {
-  const pending = messages.filter((m) => m.status === "scheduled");
+  const pending = messages.filter((m) => m.status === "scheduled" || m.status === "pending_approval");
 
   return (
     <div className="space-y-4">
@@ -30,7 +32,7 @@ export function ScheduledMessagesPanel({ messages, onSchedule, onCancel }: Sched
         <EmptyState
           icon={<Bell size={20} />}
           title="No scheduled messages"
-          description="Schedule announcements or emails to send later."
+          description="Schedule announcements, emails or texts to send later."
           action={<Button size="sm" onClick={onSchedule}>Schedule message</Button>}
         />
       ) : (
@@ -41,9 +43,10 @@ export function ScheduledMessagesPanel({ messages, onSchedule, onCancel }: Sched
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-semibold text-sm">{m.title ?? "Scheduled message"}</p>
-                    <Badge label={m.channel} color="blue" />
+                    <Badge label={CHANNEL_LABEL[m.channel] ?? m.channel} color="blue" />
+                    {m.status === "pending_approval" && <Badge label="Waiting for approval" color="yellow" />}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">{m.scheduled_for}</p>
+                  <p className="text-xs text-muted-foreground mt-1"><LocalTime iso={m.scheduled_for} /></p>
                   <p className="text-sm mt-1 line-clamp-2">{m.body}</p>
                 </div>
                 <button onClick={() => onCancel(m.id)} className="text-xs text-red-500 hover:underline flex-shrink-0">

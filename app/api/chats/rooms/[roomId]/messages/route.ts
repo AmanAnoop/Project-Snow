@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { canManageChats, canPostInRoom, ensureRoomMember } from "@/lib/chat-access";
 import { getOrgRole } from "@/lib/point-access";
-import { createNotification } from "@/lib/notifications";
+import { createNotification, notify } from "@/lib/notifications";
 
 const CHAT_PAGE_SIZE = 100;
 
@@ -20,7 +20,7 @@ export async function GET(
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
   if (!(await ensureRoomMember(supabase, roomId, user.id))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "You are no longer in this chat.", code: "not_member" }, { status: 403 });
   }
 
   // Newest page first, then flipped to reading order. Loading the oldest
@@ -40,7 +40,7 @@ export async function GET(
 
   const { data: page, error } = await query;
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "Messages could not be loaded. Try again." }, { status: 500 });
 
   const messages = (page ?? []).slice().reverse();
 
@@ -108,7 +108,7 @@ export async function POST(
 
   const role = await getOrgRole(supabase, orgId, user.id);
   if (!(await ensureRoomMember(supabase, roomId, user.id))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "You are no longer in this chat.", code: "not_member" }, { status: 403 });
   }
 
   const isReply = Boolean(parentId);
@@ -118,6 +118,7 @@ export async function POST(
     }, { status: 403 });
   }
 
+  // The sender's name is looked up here, never taken from the browser.
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
 
   const { data, error } = await supabase
@@ -133,7 +134,7 @@ export async function POST(
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "Your message could not be sent. Try again." }, { status: 500 });
 
   await supabase.from("chat_rooms").update({ updated_at: new Date().toISOString() }).eq("id", roomId);
 
@@ -160,16 +161,16 @@ export async function POST(
       .eq("room_id", roomId)
       .neq("user_id", user.id);
 
-    for (const m of members ?? []) {
-      await createNotification(supabase, {
-        userId: m.user_id,
-        orgId,
-        type: "chat_announcement",
-        title: room.name,
-        body: body.trim().slice(0, 120),
-        link: `/chats/${roomId}`,
-      });
-    }
+    // One call for the whole room, not one per member.
+    await notify({
+      orgId,
+      to: { userIds: (members ?? []).map((m) => String(m.user_id)) },
+      type: "chat_announcement",
+      title: room.name,
+      body: body.trim().slice(0, 120),
+      link: `/chats/${roomId}`,
+      dedupeKey: `chat:${data.id}`,
+    });
   }
 
   return NextResponse.json(data, { status: 201 });
@@ -189,12 +190,18 @@ export async function DELETE(
 
   const role = await getOrgRole(supabase, orgId, user.id);
   if (!canManageChats(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Only officers can clear a chat." }, { status: 403 });
   }
 
   if (clearAll) {
-    await supabase.from("chat_messages").delete().eq("room_id", roomId);
-    return NextResponse.json({ cleared: true });
+    // Hides every message and logs who did it (migration 122). Nothing is deleted.
+    const { data: hidden, error } = await supabase.rpc("hide_chat_room_messages", { p_room_id: roomId });
+    if (error) {
+      return NextResponse.json({
+        error: error.code === "42501" ? "Only officers can clear a chat." : "The chat could not be cleared. Try again.",
+      }, { status: error.code === "42501" ? 403 : 500 });
+    }
+    return NextResponse.json({ cleared: true, hidden: Number(hidden ?? 0) });
   }
 
   return NextResponse.json({ error: "clearAll required" }, { status: 400 });

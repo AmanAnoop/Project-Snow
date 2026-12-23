@@ -29,7 +29,7 @@ export async function POST(request: Request) {
 
   if (!isTwilioConfigured()) {
     return NextResponse.json(
-      { error: "Twilio SMS is not configured on this server." },
+      { error: "Texting is not set up yet. The chapter owner can finish setup in Settings, under Integrations." },
       { status: 503 },
     );
   }
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   // Enforce quiet hours
   if ((await isOrgInQuietHours(orgId))) {
     return NextResponse.json({
-      error: "Quiet hours active (9pm–9am). Messages will not be sent during this time.",
+      error: "It is quiet hours (9 PM to 9 AM), so texts can't be sent right now. Try again after 9 AM.",
     }, { status: 429 });
   }
 
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     })),
     messageBody,
     undefined,
-    { orgName, orgId },
+    { orgName, orgId, trackDelivery: true },
   );
 
   // Record each message

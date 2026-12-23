@@ -1,59 +1,93 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
+import { MESSAGE_AUDIENCES } from "@/lib/email";
+import { OFFICER_ROLES } from "@/lib/notifications";
+import { queueChapterMessage } from "@/lib/scheduled-comms";
 
-export async function GET(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+/**
+ * Scheduled chapter messages. Officers see their chapter's list; texts and
+ * emails need the permission to send them (the database checks this too),
+ * and a text to the whole chapter waits for a second officer.
+ */
+export const GET = orgRoute(
+  { query: z.object({ orgId: uuid }).passthrough(), roles: OFFICER_ROLES },
+  async ({ supabase, orgId }) => {
+    const { data, error } = await supabase
+      .from("scheduled_messages")
+      .select("id, channel, title, body, audience, scheduled_for, status, created_by, approval_required, approved_by, approved_at, is_emergency, recipient_count, sent_at, finished_at")
+      .eq("org_id", orgId)
+      .order("scheduled_for", { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return NextResponse.json({ messages: data ?? [] });
+  },
+);
 
-  const { searchParams } = new URL(request.url);
-  const orgId = searchParams.get("orgId");
-  if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
+const scheduleBody = z.object({
+  orgId: uuid,
+  channel: z.enum(["announcement", "email", "sms"]).default("announcement"),
+  title: z.string().trim().max(200).optional().nullable(),
+  body: z.string().trim().min(1).max(20_000),
+  audience: z.enum(MESSAGE_AUDIENCES).default("all"),
+  scheduledFor: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Pick a date and time"),
+});
 
-  const { data, error } = await supabase
-    .from("scheduled_messages")
-    .select("*")
-    .eq("org_id", orgId)
-    .order("scheduled_for", { ascending: true });
+export const POST = orgRoute(
+  { body: scheduleBody, roles: OFFICER_ROLES },
+  async ({ supabase, orgId, body }) => {
+    if (body.channel === "sms" && body.body.length > 1000) {
+      return NextResponse.json({ error: "A text can be at most 1,000 characters." }, { status: 400 });
+    }
+    if (body.channel === "announcement") {
+      const { data, error } = await supabase.from("scheduled_messages").insert({
+        org_id: orgId,
+        channel: "announcement",
+        title: body.title ?? null,
+        body: body.body,
+        audience: [body.audience],
+        scheduled_for: new Date(body.scheduledFor).toISOString(),
+      }).select("id, status").single();
+      if (error) throw error;
+      return NextResponse.json({ message: data, notice: "Scheduled." });
+    }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ messages: data ?? [] });
-}
+    const queued = await queueChapterMessage(supabase, {
+      orgId,
+      channel: body.channel,
+      title: body.title ?? null,
+      body: body.body,
+      audience: body.audience,
+      scheduledFor: new Date(body.scheduledFor).toISOString(),
+    });
+    if (!queued.ok) return NextResponse.json({ error: queued.error }, { status: 403 });
+    return NextResponse.json({
+      message: { id: queued.id, status: queued.status },
+      notice: queued.status === "pending_approval"
+        ? "Scheduled. A second officer needs to approve this text before it goes out."
+        : "Scheduled.",
+    });
+  },
+);
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { orgId, channel, title, body, audience, scheduledFor } = await request.json();
-  if (!orgId || !body || !scheduledFor) {
-    return NextResponse.json({ error: "orgId, body, and scheduledFor required" }, { status: 400 });
-  }
-
-  const { data, error } = await supabase.from("scheduled_messages").insert({
-    org_id: orgId,
-    channel: channel ?? "announcement",
-    title: title ?? null,
-    body,
-    audience: [audience ?? "all"],
-    scheduled_for: scheduledFor,
-    status: "scheduled",
-    created_by: user.id,
-  }).select().single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ message: data });
-}
-
-export async function DELETE(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-
-  await supabase.from("scheduled_messages").update({ status: "cancelled" }).eq("id", id);
-  return NextResponse.json({ success: true });
-}
+export const DELETE = orgRoute(
+  {
+    query: z.object({ id: uuid }).passthrough(),
+    roles: OFFICER_ROLES,
+    resolveOrgId: async ({ supabase, query }) =>
+      (await supabase.from("scheduled_messages").select("org_id").eq("id", query.id).maybeSingle()).data?.org_id,
+  },
+  async ({ supabase, query }) => {
+    const { data, error } = await supabase
+      .from("scheduled_messages")
+      .update({ status: "cancelled" })
+      .eq("id", query.id)
+      .in("status", ["scheduled", "pending_approval"])
+      .select("id");
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      return NextResponse.json({ error: "This message has already gone out or was already cancelled." }, { status: 409 });
+    }
+    return NextResponse.json({ success: true });
+  },
+);
