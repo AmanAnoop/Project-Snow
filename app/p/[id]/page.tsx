@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { LocalTime } from "@/components/ui";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { publicEventCoverUrl } from "@/lib/event-cover";
 import { Badge } from "@/components/ui";
 import {
   Calendar, ExternalLink, MapPin, Music, Share2, Users,
@@ -38,13 +39,14 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
   const org = evt.organizations as Record<string, unknown>;
   const goingCount = legacyGoingCount ?? Number(evt.going_count ?? 0);
   const isPast = new Date(String(evt.starts_at)) < new Date();
+  const coverUrl = await publicCover(id, evt.cover_image_url as string | null | undefined);
 
   return (
     <div className="min-h-screen bg-background">
       {/* Hero */}
       <div
         className="relative h-64 sm:h-80 bg-gradient-to-br from-greek-600 to-greek-800"
-        style={evt.cover_image_url ? { backgroundImage: `url(${String(evt.cover_image_url)})`, backgroundSize: "cover", backgroundPosition: "center" } : {}}
+        style={coverUrl ? { backgroundImage: `url(${JSON.stringify(coverUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : {}}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
 
@@ -159,4 +161,27 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
       </div>
     </div>
   );
+}
+
+/**
+ * Uploaded covers are in a private bucket, so this page signs the one cover it
+ * shows, for this public event's own chapter only. Outside images are shown as
+ * saved. Without the server key the page simply shows no photo.
+ */
+async function publicCover(eventId: string, stored: string | null | undefined): Promise<string | null> {
+  if (!stored) return null;
+  try {
+    const service = await createServiceClient();
+    const { data } = await service
+      .from("events")
+      .select("org_id")
+      .eq("id", eventId)
+      .eq("is_private", false)
+      .not("status", "in", "(draft,cancelled)")
+      .maybeSingle();
+    if (!data?.org_id) return null;
+    return await publicEventCoverUrl(service, stored, String(data.org_id));
+  } catch {
+    return null;
+  }
 }
