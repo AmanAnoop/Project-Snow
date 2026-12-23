@@ -1,100 +1,83 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { logError } from "@/lib/api/errors";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { requires } from "@/lib/finance-permissions";
+import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
+import { loadPaymentProvider } from "@/lib/payments/provider";
+import { ProviderRefusedError } from "@/lib/payments/types";
 import { createServiceClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-import { stripe } from "@/lib/stripe";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+/**
+ * Refunds a card payment, or records money handed back in person.
+ * The refund is saved first and the provider is asked with its id, so a lost
+ * answer never sends money twice. The form's key does the same for a repeat.
+ * Nothing is recorded as returned until the provider says it succeeded.
+ */
+export const POST = orgRoute(
+  {
+    body: z.object({
+      orgId: uuid,
+      paymentId: uuid,
+      amount: z.coerce.number().min(0.01).max(1_000_000).optional(),
+      reason: z.string().trim().max(500).nullish(),
+      stripeRefund: z.boolean().default(false),
+      /** Made by the form, so sending it twice is one refund. */
+      requestKey: uuid.optional(),
+    }),
+    authorize: requires("manage_payments"),
+  },
+  async ({ user, orgId, body }) => {
+    const provider = body.stripeRefund ? await loadPaymentProvider() : null;
+    if (body.stripeRefund && !provider) return jsonError("Card refunds aren't available right now. Nothing was changed.", 503);
 
-  const { paymentId, orgId, amount, reason, stripeRefund } = await request.json();
-  if (!paymentId || !orgId) {
-    return NextResponse.json({ error: "paymentId and orgId required" }, { status: 400 });
-  }
+    const service = await createServiceClient();
+    const { data, error } = await service.rpc("start_payment_refund", {
+      p_org: orgId,
+      p_payment: body.paymentId,
+      p_amount_cents: body.amount === undefined ? null : Math.round(body.amount * 100),
+      p_card: body.stripeRefund,
+      p_reason: body.reason ?? null,
+      p_actor: user.id,
+      p_request_key: body.requestKey ?? null,
+    });
+    if (error) throw error;
+    const refund = data as { refund_id: string; amount_cents: number; provider_payment_id: string | null };
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_payments")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const { data: payment, error } = await supabase
-    .from("payments")
-    .select("id, org_id, amount, paid_amount, status, stripe_payment_intent_id")
-    .eq("id", paymentId)
-    .eq("org_id", orgId)
-    .single();
-
-  if (error || !payment) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-
-  const refundAmount = amount != null
-    ? Math.min(Number(amount), Number(payment.paid_amount))
-    : Number(payment.paid_amount);
-
-  if (refundAmount <= 0) {
-    return NextResponse.json({ error: "No paid amount to refund" }, { status: 400 });
-  }
-
-  if (stripeRefund && payment.stripe_payment_intent_id) {
-    try {
-      // Dues are destination charges: the money sits in the chapter's Stripe
-      // account. Without reverse_transfer the refund would come out of the
-      // platform's balance while the chapter kept the transfer.
-      const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
-      const hasTransfer = Boolean(intent.transfer_data?.destination);
-      const hasPlatformFee = Number(intent.application_fee_amount ?? 0) > 0;
-      const amountCents = Math.round(refundAmount * 100);
-      await stripe.refunds.create(
-        {
-          payment_intent: payment.stripe_payment_intent_id,
-          amount: amountCents,
-          ...(hasTransfer ? { reverse_transfer: true } : {}),
-          ...(hasTransfer && hasPlatformFee ? { refund_application_fee: true } : {}),
-          metadata: { paymentId: String(paymentId), orgId: String(orgId), refundedBy: user.id },
-        },
-        // Same charge, same remaining balance, same amount = same refund: a double click cannot refund twice.
-        { idempotencyKey: `refund:${paymentId}:${Math.round(Number(payment.paid_amount) * 100)}:${amountCents}` },
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Stripe refund failed";
-      return NextResponse.json({ error: message }, { status: 502 });
+    let providerRefundId: string | null = null;
+    // Decided by the saved refund, not by this request: it may be finishing
+    // an earlier card refund whose answer never arrived.
+    if (refund.provider_payment_id) {
+      const cardProvider = provider ?? (await loadPaymentProvider());
+      if (!cardProvider) return jsonError("An earlier card refund on this charge is still being confirmed. Try again later.", 503);
+      try {
+        const sent = await cardProvider.refund({
+          paymentRef: refund.provider_payment_id,
+          amountCents: refund.amount_cents,
+          key: `refund:${refund.refund_id}`,
+        });
+        if (sent.status !== "succeeded") {
+          // The saved refund stays "processing", so the next try asks about this one.
+          return NextResponse.json({
+            pending: true,
+            message: "The refund is on its way but not confirmed yet, so the charge hasn't changed. Press Refund again later to check. It won't be sent twice.",
+          }, { status: 202 });
+        }
+        providerRefundId = sent.id;
+      } catch (err) {
+        logError("payments.refund", err);
+        if (!(err instanceof ProviderRefusedError)) {
+          return jsonError("We couldn't confirm the refund. Press Refund again to finish it. It won't be sent twice.", 502);
+        }
+        const undo = await service.rpc("finish_payment_refund", { p_refund: refund.refund_id, p_ok: false });
+        if (undo.error) throw undo.error;
+        return jsonError("Stripe refused this refund. Nothing was changed.", 502);
+      }
     }
-  }
 
-  const newPaid = Math.max(0, Number(payment.paid_amount) - refundAmount);
-  const newStatus = newPaid <= 0 ? "refunded" : "partial";
-
-  const service = await createServiceClient();
-  const { data: updated, error: updateErr } = await service
-    .from("payments")
-    .update({
-      paid_amount: newPaid,
-      status: newStatus,
-      notes: reason ? `Refund: ${reason}` : "Refunded by treasurer",
-    })
-    .eq("id", paymentId)
-    .select("id, paid_amount, status")
-    .single();
-
-  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
-
-  await service.from("audit_logs").insert({
-    org_id: orgId,
-    actor_id: user.id,
-    action: "payment_refunded",
-    resource_type: "payments",
-    resource_id: paymentId,
-    metadata: { refundAmount, reason: reason ?? null, stripeRefund: Boolean(stripeRefund) },
-  });
-
-  return NextResponse.json({ success: true, payment: updated });
-}
+    const finished = await service.rpc("finish_payment_refund", { p_refund: refund.refund_id, p_ok: true, p_provider_refund_id: providerRefundId });
+    if (finished.error) throw finished.error;
+    void triggerBudgetSyncForOrg(orgId, user.id);
+    return NextResponse.json({ success: true, refunded: refund.amount_cents / 100, payment: finished.data });
+  },
+);

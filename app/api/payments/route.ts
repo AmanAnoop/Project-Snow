@@ -1,98 +1,77 @@
 import { NextResponse } from "next/server";
-import { lateFeeDue } from "@/lib/payment-checkout";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
+import { lateFeeDue } from "@/lib/payment-checkout";
+import { chargeActiveMembers } from "@/lib/payments/charges";
+import { fetchAllRows } from "@/lib/supabase/paging";
+import { createServiceClient } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const emptyIsNone = (v: unknown) => (v === "" || v === null ? undefined : v);
 
-  const { orgId, title, amount, category, dueDate, lateFee, recurring, recurringInterval } = await request.json();
-  if (!orgId || !title || amount == null) {
-    return NextResponse.json({ error: "orgId, title, and amount required" }, { status: 400 });
-  }
+/** Charges every active member. */
+export const POST = orgRoute(
+  {
+    body: z.object({
+      orgId: uuid,
+      title: z.string().trim().min(1).max(200),
+      amount: z.coerce.number().min(0.01).max(1_000_000),
+      category: z.string().trim().min(1).max(60).default("dues"),
+      dueDate: z.preprocess(emptyIsNone, z.string().date().optional()),
+      lateFee: z.preprocess(emptyIsNone, z.coerce.number().min(0).max(100_000).default(0)),
+      recurring: z.boolean().default(false),
+      recurringInterval: z.enum(["weekly", "monthly", "semesterly", "annually"]).default("semesterly"),
+      requestKey: uuid.optional(),
+    }),
+    authorize: requires("manage_payments"),
+  },
+  async ({ user, orgId, body }) => {
+    const service = await createServiceClient();
+    const { item, membersCharged, repeated } = await chargeActiveMembers(service, { ...body, orgId });
+    if (!repeated) {
+      const { error } = await service.from("audit_logs").insert({
+        org_id: orgId,
+        actor_id: user.id,
+        action: "charge_created",
+        resource_type: "payment_items",
+        resource_id: item.id,
+        metadata: { title: body.title, amount: body.amount, category: body.category, members_charged: membersCharged },
+      });
+      if (error) throw error;
+      void triggerBudgetSyncForOrg(orgId, user.id);
+    }
+    return NextResponse.json({ success: true, item, membersCharged }, { status: repeated ? 200 : 201 });
+  },
+);
 
-  const role = await getMemberRole(supabase, user.id, String(orgId));
-  const denied = forbidUnless(role, "manage_payments");
-  if (denied) return denied;
-
-  // Create payment item
-  const { data: item, error: itemError } = await supabase.from("payment_items").insert({
-    org_id: orgId,
-    title,
-    amount: parseFloat(amount),
-    category: category ?? "dues",
-    due_date: dueDate || null,
-    recurring: Boolean(recurring),
-    recurring_interval: recurring ? (recurringInterval ?? 'semesterly') : null,
-    // The first cycle is billed right here, so the cron job must not bill it again.
-    last_recurring_at: recurring ? new Date().toISOString() : null,
-  }).select().single();
-
-  if (itemError) return NextResponse.json({ error: itemError.message }, { status: 500 });
-
-  // Assign to all active members
-  const { data: members } = await supabase
-    .from("member_profiles")
-    .select("id")
-    .eq("org_id", orgId)
-    .in("membership_status", ["active", "new_member"]);
-
-  if (members && members.length > 0) {
-    const rows = members.map((m) => ({
-      org_id: orgId,
-      member_id: m.id,
-      payment_item_id: item.id,
-      amount: parseFloat(amount),
-      paid_amount: 0,
-      status: "pending",
-      due_date: dueDate || null,
-      late_fee: Math.max(0, parseFloat(String(lateFee ?? 0))),
-    }));
-
-    const { error: insertError } = await supabase.from("payments").insert(rows);
-    if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 });
-  }
-
-  await supabase.from("audit_logs").insert({
-    org_id: orgId,
-    actor_id: user.id,
-    action: "charge_created",
-    resource_type: "payment_items",
-    resource_id: item.id,
-    metadata: { title, amount, category, members_charged: members?.length ?? 0 },
-  });
-
-  void triggerBudgetSyncForOrg(orgId, user.id);
-
-  return NextResponse.json({ success: true, item, membersCharged: members?.length ?? 0 }, { status: 201 });
+interface ChargeRow {
+  id: string;
+  amount: number;
+  paid_amount: number;
+  status: string;
+  due_date: string | null;
+  late_fee: number;
 }
 
-export async function GET(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+/**
+ * Charges this person may see, from the masked view: people who only look at
+ * dues never get the parent link, notes, receipts or payment ids.
+ */
+export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
+  const [charges, bank] = await Promise.all([
+    fetchAllRows<ChargeRow>(() => supabase.from("payment_charges")
+      .select("*, payment_items(title, category, event_id), member_profiles(full_name, email, profile_photo_url)").eq("org_id", orgId)),
+    fetchAllRows<{ id: string; payment_id: string | null }>(() => supabase.from("payment_checkouts")
+      .select("id, payment_id").eq("org_id", orgId).eq("status", "processing")),
+  ]);
+  if (charges.error) throw charges.error;
+  if (bank.error) throw bank.error;
 
-  const { searchParams } = new URL(request.url);
-  const orgId = searchParams.get("org_id");
-  if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
-
-  const role = await getMemberRole(supabase, user.id, orgId);
-  if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-
-  const { data, error } = await supabase
-    .from("payments")
-    .select("*, payment_items(title, category, event_id), member_profiles(full_name, email, profile_photo_url)")
-    .eq("org_id", orgId)
-    .order("due_date");
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  // Same rule as Checkout (lib/payment-checkout): the list shows the late
-  // fee only when it would actually be charged.
-  const sanitized = (data ?? []).map((row) => (lateFeeDue(row) > 0 ? row : { ...row, late_fee: 0 }));
-
-  return NextResponse.json(sanitized);
-}
+  const processing = new Set(bank.data.map((c) => c.payment_id));
+  const rows = charges.data
+    // Same rule as the payment page: the late fee shows only when it would be charged.
+    .map((row) => ({ ...row, late_fee: lateFeeDue(row) > 0 ? row.late_fee : 0, processing: processing.has(row.id) }))
+    .sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
+  return NextResponse.json(rows);
+});

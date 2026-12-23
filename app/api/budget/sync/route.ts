@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and budgetId required" }, { status: 400 });
   }
 
-  const write = await budgetWriteClient(user.id, String(orgId));
+  const write = await budgetWriteClient(String(orgId));
   if (!write.ok) return write.response;
 
   try {

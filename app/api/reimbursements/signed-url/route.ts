@@ -1,67 +1,26 @@
 import { NextResponse } from "next/server";
-import {
-  canViewReimbursementReceipt,
-  createReceiptSignedUrl,
-  receiptStoragePathFromUrl,
-} from "@/lib/receipt-access";
-import type { RoleName } from "@/lib/permissions";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { requireAnyPermission } from "@/lib/finance-permissions";
+import { createPrivateFileLink } from "@/lib/supabase/private-files";
 
-export async function GET(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+/** A short link to one receipt, for finance viewers and the person who asked for the money. */
+export const GET = orgRoute(
+  { query: z.object({ org_id: uuid, reimbursement_id: uuid }) },
+  async ({ supabase, user, orgId, query }) => {
+    const { data: request, error } = await supabase.from("reimbursements")
+      .select("id, org_id, receipt_url, submitted_by").eq("id", query.reimbursement_id).eq("org_id", orgId).maybeSingle();
+    if (error) throw error;
+    if (!request) return jsonError("We couldn't find that request.", 404);
+    const denied = request.submitted_by === user.id ? null : await requireAnyPermission(supabase, orgId, "view_payments", "manage_budget");
+    if (denied?.status === 503) return denied;
+    const canView = !denied;
+    if (canView && !request.receipt_url) return jsonError("This request has no receipt yet.", 404);
 
-  const { searchParams } = new URL(request.url);
-  const reimbursementId = searchParams.get("reimbursement_id");
-  const orgId = searchParams.get("org_id");
-  if (!reimbursementId || !orgId) {
-    return NextResponse.json({ error: "reimbursement_id and org_id required" }, { status: 400 });
-  }
-
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  if (!membership) {
-    return NextResponse.json({ error: "Not a member of this organization" }, { status: 403 });
-  }
-
-  const role = String(membership.role ?? "general_member") as RoleName;
-  if (!canViewReimbursementReceipt(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const { data: reimb, error: reimbErr } = await supabase
-    .from("reimbursements")
-    .select("id, org_id, receipt_url, member_id")
-    .eq("id", reimbursementId)
-    .eq("org_id", orgId)
-    .maybeSingle();
-
-  if (reimbErr || !reimb) {
-    return NextResponse.json({ error: "Reimbursement not found" }, { status: 404 });
-  }
-
-  if (!reimb.receipt_url) {
-    return NextResponse.json({ error: "No receipt uploaded" }, { status: 400 });
-  }
-
-  const storagePath = receiptStoragePathFromUrl(String(reimb.receipt_url));
-  if (!storagePath) {
-    return NextResponse.json({ url: reimb.receipt_url, legacy: true });
-  }
-
-  const signed = await createReceiptSignedUrl(supabase, storagePath);
-  if ("error" in signed) {
-    return NextResponse.json({ error: signed.error }, { status: 500 });
-  }
-
-  return NextResponse.json({ url: signed.url, expiresIn: 3600 });
-}
+    // Made as the person, so the storage rules are asked too.
+    const link = await createPrivateFileLink(supabase, {
+      bucket: "receipts", stored: request.receipt_url, owner: { orgId: String(request.org_id) }, canView,
+    });
+    return link.ok ? NextResponse.json({ url: link.url }) : jsonError(link.error, link.status);
+  },
+);

@@ -1,26 +1,36 @@
 import "server-only";
 
 import Stripe from "stripe";
+import { randomUUID } from "node:crypto";
+import { logError } from "@/lib/api/errors";
+import { loadPaymentProvider } from "@/lib/payments/provider";
+import { loadCardPaymentStatus } from "@/lib/payments/switch";
 import { getPlatformSecretSync } from "@/lib/platform-secrets";
+import { createServiceClient } from "@/lib/supabase/server";
 
-function getStripeSecret(): string | undefined {
-  return getPlatformSecretSync("STRIPE_SECRET_KEY");
+let stripeClient: { key: string; client: Stripe } | null = null;
+
+/** True when the saved Stripe key can only make test charges. */
+export function hasTestKey(): boolean {
+  return /^(sk|rk)_test_\w+$/.test(getPlatformSecretSync("STRIPE_SECRET_KEY") ?? "");
 }
 
-let stripeClient: Stripe | null = null;
-
+/**
+ * Every call to Stripe goes through here. A key that could charge a real card
+ * is refused, whatever else is switched on.
+ */
 export function getStripeServer(): Stripe {
-  const key = getStripeSecret();
+  const key = getPlatformSecretSync("STRIPE_SECRET_KEY");
   if (!key) {
     throw new Error("STRIPE_SECRET_KEY is not configured");
   }
-  if (!stripeClient) {
-    stripeClient = new Stripe(key, {
-      apiVersion: "2024-06-20",
-      typescript: true,
-    });
+  if (!hasTestKey()) {
+    throw new Error("Only Stripe test keys are accepted. Real payments are locked.");
   }
-  return stripeClient;
+  if (stripeClient?.key !== key) {
+    stripeClient = { key, client: new Stripe(key, { apiVersion: "2024-06-20", typescript: true }) };
+  }
+  return stripeClient.client;
 }
 
 /** @deprecated Use getStripeServer() */
@@ -30,86 +40,7 @@ export const stripe = new Proxy({} as Stripe, {
   },
 });
 
-const DEFAULT_PLATFORM_FEE_PERCENT = 0.25;
-
-function applicationFeePercent(): number {
-  const raw = process.env.PLATFORM_STRIPE_APPLICATION_FEE_PERCENT;
-  if (raw === undefined || raw === "") return DEFAULT_PLATFORM_FEE_PERCENT;
-  const percent = Number(raw);
-  if (!Number.isFinite(percent) || percent < 0) return DEFAULT_PLATFORM_FEE_PERCENT;
-  return percent;
-}
-
-function applicationFeeAmountCents(totalCents: number): number | undefined {
-  const percent = applicationFeePercent();
-  if (percent <= 0) return undefined;
-  return Math.max(0, Math.round(totalCents * (percent / 100)));
-}
-
-export async function createPaymentLink(opts: {
-  amount: number;
-  currency?: string;
-  description: string;
-  orgName: string;
-  memberEmail?: string;
-  metadata?: Record<string, string>;
-  connectedAccountId: string;
-  /** In-app path to return to; defaults to the member payments page. */
-  returnPath?: string;
-}) {
-  if (!opts.connectedAccountId) {
-    throw new Error("Chapter Stripe Connect account required for checkout");
-  }
-
-  const unitAmount = Math.round(opts.amount * 100);
-  const paymentIntentData = {
-    application_fee_amount: applicationFeeAmountCents(unitAmount),
-    transfer_data: { destination: opts.connectedAccountId },
-  };
-
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ["card", "us_bank_account"],
-    line_items: [
-      {
-        price_data: {
-          currency: opts.currency ?? "usd",
-          product_data: {
-            name: opts.description,
-            metadata: { org: opts.orgName },
-          },
-          unit_amount: unitAmount,
-        },
-        quantity: 1,
-      },
-    ],
-    mode: "payment",
-    success_url: `${process.env.NEXT_PUBLIC_APP_URL}${opts.returnPath ?? "/payments"}?success=1`,
-    cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}${opts.returnPath ?? "/payments"}?cancelled=1`,
-    customer_email: opts.memberEmail,
-    metadata: {
-      ...opts.metadata,
-      ...(opts.connectedAccountId ? { stripeDestination: opts.connectedAccountId } : {}),
-    },
-    ...(paymentIntentData ? { payment_intent_data: paymentIntentData } : {}),
-  });
-
-  return session;
-}
-
-/**
- * One open Checkout session per charge: before a new one is made, close the
- * previous one so two tabs (or a member and a parent) cannot both pay.
- */
-export async function expireOpenCheckoutSession(sessionId: string | null | undefined): Promise<void> {
-  if (!sessionId) return;
-  try {
-    const previous = await stripe.checkout.sessions.retrieve(String(sessionId));
-    if (previous.status === "open") await stripe.checkout.sessions.expire(previous.id);
-  } catch {
-    /* already expired or completed */
-  }
-}
-
+/** Throws with a sentence the donor can read when the gift can't be taken. */
 export async function createPhilanthropyCheckout(opts: {
   campaignId: string;
   orgId: string;
@@ -122,71 +53,44 @@ export async function createPhilanthropyCheckout(opts: {
   isAnonymous?: boolean;
   connectedAccountId: string;
 }) {
-  if (!opts.connectedAccountId) {
-    throw new Error("Chapter Stripe Connect account required for checkout");
+  const amountCents = Math.round(opts.amount * 100);
+  if (!Number.isFinite(amountCents) || amountCents <= 0) throw new Error("Enter an amount to give.");
+
+  // Asked here as well as in the route, so no caller can skip the off switch.
+  const provider = await loadPaymentProvider();
+  const ready = await loadCardPaymentStatus(opts.orgId, { provider, verify: true });
+  if (!provider || !ready.canPay || !ready.accountId) throw new Error(ready.reason ?? "Card payments are off.");
+  if (opts.connectedAccountId !== ready.accountId) throw new Error("Donations must go to this chapter's own account.");
+
+  const service = await createServiceClient();
+  const { data: campaign, error } = await service.from("philanthropy_campaigns").select("id")
+    .eq("id", opts.campaignId).eq("org_id", opts.orgId).eq("is_active", true).maybeSingle();
+  if (error) {
+    logError("payments.donation", error);
+    throw new Error("We couldn't check this campaign. Try again in a minute.");
   }
+  if (!campaign) throw new Error("This campaign is not open for donations.");
 
-  const unitAmount = Math.round(opts.amount * 100);
-  const paymentIntentData = {
-    application_fee_amount: applicationFeeAmountCents(unitAmount),
-    transfer_data: { destination: opts.connectedAccountId },
-  };
-
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ["card"],
-    line_items: [
-      {
-        price_data: {
-          currency: "usd",
-          product_data: {
-            name: `Donation – ${opts.campaignTitle}`,
-          },
-          unit_amount: unitAmount,
-        },
-        quantity: 1,
-      },
-    ],
-    mode: "payment",
-    success_url: `${process.env.NEXT_PUBLIC_APP_URL}/donate/${opts.slug}?success=1`,
-    cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/donate/${opts.slug}?cancelled=1`,
-    customer_email: opts.donorEmail || undefined,
-    metadata: {
+  return provider.createCheckout({
+    ref: randomUUID(),
+    orgId: opts.orgId,
+    accountId: ready.accountId,
+    amountCents,
+    title: `Donation – ${opts.campaignTitle}`,
+    purpose: "donation",
+    email: opts.donorEmail || undefined,
+    returnPath: `/donate/${encodeURIComponent(opts.slug)}`,
+    // recordDonation (lib/payments/settle.ts) reads these back.
+    details: {
       type: "philanthropy",
       campaignId: opts.campaignId,
-      orgId: opts.orgId,
       donorName: opts.isAnonymous ? "Anonymous" : (opts.donorName ?? "Guest"),
       donorEmail: opts.donorEmail ?? "",
       message: opts.message ?? "",
       isAnonymous: opts.isAnonymous ? "true" : "false",
-      ...(opts.connectedAccountId ? { stripeDestination: opts.connectedAccountId } : {}),
-    },
-    ...(paymentIntentData ? { payment_intent_data: paymentIntentData } : {}),
-  });
-
-  return session;
-}
-
-export async function createDonationLink(opts: {
-  campaignId: string;
-  campaignTitle: string;
-  orgName: string;
-  suggestedAmount?: number;
-}) {
-  const price = await stripe.prices.create({
-    currency: "usd",
-    custom_unit_amount: { enabled: true, preset: opts.suggestedAmount ? Math.round(opts.suggestedAmount * 100) : undefined },
-    product_data: {
-      name: `Donation – ${opts.campaignTitle}`,
-      metadata: { campaignId: opts.campaignId },
+      stripeDestination: ready.accountId,
     },
   });
-
-  const link = await stripe.paymentLinks.create({
-    line_items: [{ price: price.id, quantity: 1 }],
-    metadata: { campaignId: opts.campaignId },
-  });
-
-  return link;
 }
 
 export function formatCurrency(amount: number, currency = "USD") {
@@ -194,10 +98,4 @@ export function formatCurrency(amount: number, currency = "USD") {
     style: "currency",
     currency,
   }).format(amount);
-}
-
-export async function constructWebhookEvent(body: string, sig: string) {
-  const secret = getPlatformSecretSync("STRIPE_WEBHOOK_SECRET");
-  if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not configured");
-  return stripe.webhooks.constructEvent(body, sig, secret);
 }

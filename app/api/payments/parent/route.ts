@@ -1,127 +1,89 @@
 import { NextResponse } from "next/server";
-import { createServiceClient } from "@/lib/supabase/server";
-import { createPaymentLink, expireOpenCheckoutSession } from "@/lib/stripe";
-import { limitPublicRequest } from "@/lib/rate-limit";
-import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
+import { z } from "zod";
+import { jsonError, publicRoute } from "@/lib/api/org-route";
 import {
   computeCheckoutAmount,
-  lateFeeDue,
-  loadPaymentForCheckout,
   memberEmailFromPayment,
   orgNameFromPayment,
   paymentItemTitle,
   type PaymentCheckoutRow,
 } from "@/lib/payment-checkout";
+import { openDuesCheckout } from "@/lib/payments/checkout";
+import { loadPaymentProvider } from "@/lib/payments/provider";
+import { loadCardPaymentStatus } from "@/lib/payments/switch";
+import { createServiceClient } from "@/lib/supabase/server";
+
+const token = z.string().min(1).max(200);
+const NOT_FOUND = "This payment link doesn't work anymore. Ask for a new one.";
 
 function memberFirstName(row: PaymentCheckoutRow): string | undefined {
-  const mp = row.member_profiles;
-  if (!mp) return undefined;
-  const name = Array.isArray(mp) ? mp[0]?.full_name : mp.full_name;
-  return name?.split(" ")[0];
+  const mp = Array.isArray(row.member_profiles) ? row.member_profiles[0] : row.member_profiles;
+  return mp?.full_name?.split(" ")[0];
 }
 
-export async function GET(request: Request) {
-  const limited = limitPublicRequest(request, "parent-pay-view", { limit: 30, windowMs: 60_000 });
-  if (limited) return limited;
-  const { searchParams } = new URL(request.url);
-  const token = searchParams.get("token");
-  if (!token) return NextResponse.json({ error: "token required" }, { status: 400 });
+/** What a parent sees. The link itself is the key; it shows one charge and nothing else. */
+export const GET = publicRoute(
+  { name: "parent-pay-view", limit: { limit: 30, windowMs: 60_000 }, query: z.object({ token }) },
+  async ({ query }) => {
+    const service = await createServiceClient();
+    const { data, error } = await service.from("payments")
+      .select("id, org_id, amount, paid_amount, status, due_date, late_fee, payment_items(title), member_profiles(full_name), organizations(name)")
+      .eq("parent_pay_token", query.token).maybeSingle();
+    if (error) throw error;
+    if (!data) return jsonError(NOT_FOUND, 404);
 
-  const supabase = await createServiceClient();
-  const { data: payment, error } = await supabase
-    .from("payments")
-    .select("id, org_id, amount, paid_amount, status, due_date, late_fee, payment_items(title), member_profiles(full_name), organizations(name)")
-    .eq("parent_pay_token", token)
-    .single();
+    const row = data as unknown as PaymentCheckoutRow;
+    const who = { orgName: orgNameFromPayment(row), memberName: memberFirstName(row) };
+    if (row.status === "paid") {
+      const { data: receipt, error: receiptError } = await service.from("payment_receipts")
+        .select("receipt_number, amount_cents, method, mode, charge_title, created_at")
+        .eq("payment_id", row.id).eq("kind", "payment").eq("status", "cleared")
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (receiptError) throw receiptError;
+      return NextResponse.json({ paid: true, ...who, receipt });
+    }
 
-  if (error || !payment) {
-    return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-  }
-
-  const row = payment as PaymentCheckoutRow;
-
-  if (payment.status === "paid") {
+    const [cards, processing] = await Promise.all([
+      loadCardPaymentStatus(row.org_id),
+      service.from("payment_checkouts").select("id").eq("payment_id", row.id).eq("status", "processing").maybeSingle(),
+    ]);
+    if (processing.error) throw processing.error;
     return NextResponse.json({
-      paid: true,
-      orgName: orgNameFromPayment(row),
-      memberName: memberFirstName(row),
+      paid: false,
+      processing: Boolean(processing.data),
+      ...who,
+      paymentId: row.id,
+      title: paymentItemTitle(row),
+      amount: Number(row.amount),
+      paidAmount: Number(row.paid_amount),
+      checkoutAmount: computeCheckoutAmount(row),
+      dueDate: row.due_date,
+      status: row.status,
+      canPayByCard: cards.canPay,
+      testMode: cards.mode === "test",
     });
-  }
+  },
+);
 
-  const connect = await requireChapterStripeForCheckout(supabase, payment.org_id);
-
-  return NextResponse.json({
-    paid: false,
-    paymentId: payment.id,
-    orgName: orgNameFromPayment(row),
-    title: paymentItemTitle(row),
-    memberName: memberFirstName(row),
-    amount: Number(payment.amount),
-    paidAmount: Number(payment.paid_amount),
-    checkoutAmount: computeCheckoutAmount(row),
-    dueDate: payment.due_date,
-    status: payment.status,
-    stripeReady: connect.ok,
-    stripeMessage: connect.ok ? undefined : connect.error,
-  });
-}
-
-export async function POST(request: Request) {
-  const limited = limitPublicRequest(request, "parent-pay-checkout", { limit: 10, windowMs: 60_000 });
-  if (limited) return limited;
-  const { token, email } = await request.json();
-  if (!token) return NextResponse.json({ error: "token required" }, { status: 400 });
-
-  const supabase = await createServiceClient();
-  const { data: payment, error } = await supabase
-    .from("payments")
-    .select("id")
-    .eq("parent_pay_token", token)
-    .single();
-
-  if (error || !payment) {
-    return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-  }
-
-  const { data: full, error: loadErr } = await loadPaymentForCheckout(supabase, payment.id, token);
-  if (loadErr || !full) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-
-  const row = full as PaymentCheckoutRow;
-  const checkoutAmount = computeCheckoutAmount(row);
-  if (checkoutAmount <= 0) {
-    return NextResponse.json({ error: "Nothing due on this payment" }, { status: 400 });
-  }
-
-  const connect = await requireChapterStripeForCheckout(supabase, full.org_id);
-  if (!connect.ok) {
-    return NextResponse.json(
-      { error: connect.error, code: "stripe_connect_required", stripeReady: false },
-      { status: 403 },
-    );
-  }
-
-  const { data: prior } = await supabase
-    .from("payments")
-    .select("stripe_checkout_session_id")
-    .eq("id", payment.id)
-    .maybeSingle();
-  await expireOpenCheckoutSession(prior?.stripe_checkout_session_id as string | null | undefined);
-
-  const session = await createPaymentLink({
-    amount: checkoutAmount,
-    description: paymentItemTitle(row),
-    orgName: orgNameFromPayment(row),
-    memberEmail: email ?? memberEmailFromPayment(row),
-    metadata: { paymentId: payment.id, orgId: full.org_id, parentPay: "true", lateFee: String(lateFeeDue(row)) },
-    // A parent has no account, so return to the public pay page, not /payments.
-    returnPath: `/pay/${encodeURIComponent(String(token))}`,
-    connectedAccountId: connect.accountId,
-  });
-
-  await supabase
-    .from("payments")
-    .update({ stripe_checkout_session_id: session.id })
-    .eq("id", payment.id);
-
-  return NextResponse.json({ url: session.url });
-}
+export const POST = publicRoute(
+  {
+    name: "parent-pay-checkout",
+    limit: { limit: 10, windowMs: 60_000 },
+    body: z.object({ token, email: z.string().trim().email().optional().or(z.literal("")) }),
+  },
+  async ({ request, body }) => {
+    const service = await createServiceClient();
+    const { data, error } = await service.from("payments")
+      .select("id, member_profiles(full_name, email)").eq("parent_pay_token", body.token).maybeSingle();
+    if (error) throw error;
+    if (!data) return jsonError(NOT_FOUND, 404);
+    const result = await openDuesCheckout(service, await loadPaymentProvider(), {
+      paymentId: data.id,
+      email: body.email || memberEmailFromPayment(data as unknown as PaymentCheckoutRow),
+      // A parent has no account, so they come back to this page, not /payments.
+      returnPath: `/pay/${encodeURIComponent(body.token)}`,
+      origin: new URL(request.url).origin,
+    });
+    return result.ok ? NextResponse.json({ url: result.url }) : jsonError(result.error, result.status, { code: result.code });
+  },
+);

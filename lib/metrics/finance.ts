@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { computeLedger, type LedgerMemberBalance, type LedgerSummary } from "@/lib/finance-ledger";
+import { computeLedger, type LedgerCharge, type LedgerMemberBalance, type LedgerSummary } from "@/lib/finance-ledger";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { fetchAllRows } from "@/lib/supabase/paging";
 
 /**
  * Dues numbers for a chapter. Every page that shows charged / collected /
@@ -9,6 +10,9 @@ import { loadOrgTimeZone } from "@/lib/org-time-zone";
  * Reads the `org_finance_summary` RPC and `member_balances` view (migration
  * 074). If the database does not have them yet, falls back to the same rules
  * computed in TypeScript (lib/finance-ledger.ts) from the raw charges.
+ *
+ * Reads every row, past the 1,000 a single query returns. Throws when a read
+ * fails: a total that is missing something must never look like a total.
  */
 export interface FinanceSnapshot {
   summary: LedgerSummary;
@@ -71,26 +75,30 @@ export function memberFromRow(row: MemberRow): LedgerMemberBalance {
   };
 }
 
+/** The database has no such function or view (as opposed to a read that failed). */
+export function isMissingInDatabase(error: { code?: string } | null): boolean {
+  return ["PGRST202", "PGRST205", "42883", "42P01"].includes(error?.code ?? "");
+}
+
 export async function loadFinanceSnapshot(supabase: SupabaseClient, orgId: string): Promise<FinanceSnapshot> {
   const [summaryRes, membersRes] = await Promise.all([
     supabase.rpc("org_finance_summary", { p_org_id: orgId }),
-    supabase.from("member_balances").select("*").eq("org_id", orgId),
+    fetchAllRows<MemberRow>(() => supabase.from("member_balances").select("*").eq("org_id", orgId), { key: "member_id" }),
   ]);
-  if (!summaryRes.error && !membersRes.error) {
-    const row = (Array.isArray(summaryRes.data) ? summaryRes.data[0] : summaryRes.data) as SummaryRow | undefined;
-    if (row) {
-      return {
-        summary: summaryFromRow(row),
-        members: ((membersRes.data ?? []) as MemberRow[]).map(memberFromRow),
-      };
-    }
+  const row = (Array.isArray(summaryRes.data) ? summaryRes.data[0] : summaryRes.data) as SummaryRow | null | undefined;
+  if (!summaryRes.error && !membersRes.error && row) {
+    return { summary: summaryFromRow(row), members: membersRes.data.map(memberFromRow) };
   }
+  if (summaryRes.error && !isMissingInDatabase(summaryRes.error)) throw summaryRes.error;
+  if (membersRes.error && !isMissingInDatabase(membersRes.error)) throw membersRes.error;
 
   // Database without migration 074: same rules, computed here.
-  const [{ data: charges }, timeZone] = await Promise.all([
-    supabase.from("payments").select("id, member_id, amount, paid_amount, status, due_date, created_at").eq("org_id", orgId),
+  const [charges, timeZone] = await Promise.all([
+    fetchAllRows<LedgerCharge>(() =>
+      supabase.from("payments").select("id, member_id, amount, paid_amount, status, due_date, created_at").eq("org_id", orgId)),
     loadOrgTimeZone(supabase, orgId),
   ]);
-  const ledger = computeLedger((charges ?? []) as Parameters<typeof computeLedger>[0], { timeZone });
+  if (charges.error) throw charges.error;
+  const ledger = computeLedger(charges.data, { timeZone });
   return { summary: ledger.summary, members: ledger.members };
 }

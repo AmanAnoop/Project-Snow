@@ -7,11 +7,13 @@ export async function syncOrgStripeConnectSettings(
   stripeAccountId: string,
 ) {
   const status = await getConnectAccountStatus(stripeAccountId);
-  const { data: org } = await supabase
+  const { data: org, error } = await supabase
     .from("organizations")
     .select("settings")
     .eq("id", orgId)
     .single();
+  // Saving after a failed read would wipe the chapter's other settings.
+  if (error) throw error;
 
   const settings = {
     ...(org?.settings as object ?? {}),
@@ -24,6 +26,7 @@ export async function syncOrgStripeConnectSettings(
     },
   };
 
-  await supabase.from("organizations").update({ settings }).eq("id", orgId);
+  const { error: saveError } = await supabase.from("organizations").update({ settings }).eq("id", orgId);
+  if (saveError) throw saveError;
   return status;
 }

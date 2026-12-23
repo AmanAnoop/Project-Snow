@@ -55,7 +55,7 @@ export function BankConnectCard({ orgId, variant = "hero", onConnected }: BankCo
   if (!status?.plaidConfigured) {
     // Bank sync is switched on by whoever hosts the app; nothing an officer can do here.
     if (variant !== "hero") return null;
-    return <p className="m-0 text-[13px] text-muted">Bank sync is not turned on for this workspace yet. Budgets and dues work without it.</p>;
+    return <p className="m-0 text-[13px] text-muted">Bank sync is turned off on TouseOS for now. Dues and budgets work without it.</p>;
   }
 
   if (status.connected && !status.needsReconnect) {

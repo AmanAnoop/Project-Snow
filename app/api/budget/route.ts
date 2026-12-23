@@ -2,19 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeBudgetList, normalizeBudgetRecord } from "@/lib/budget-api";
 import { budgetWriteClient } from "@/lib/budget-write";
-import { getMemberRole } from "@/lib/api-org-role";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission } from "@/lib/finance-permissions";
 import { DEFAULT_EXPENSE_LINES, DEFAULT_INCOME_LINES } from "@/lib/budget-sync";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import {
   BUDGET_ARCHIVE_MIGRATION_HINT,
   isMissingBudgetArchiveColumn,
 } from "@/lib/budget-archive-column";
-
-function canViewBudget(role: RoleName | null): boolean {
-  if (!role) return false;
-  return can(role, "manage_budget") || can(role, "view_payments") || can(role, "manage_payments");
-}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -26,11 +20,8 @@ export async function GET(request: Request) {
   const includeArchived = searchParams.get("include_archived") === "1";
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, orgId);
-  if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  if (!canViewBudget(role)) {
-    return NextResponse.json({ error: "Budget access requires officer or treasurer role" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, "manage_budget", "view_payments", "manage_payments");
+  if (denied) return denied;
 
   let query = supabase
     .from("budgets")
@@ -67,7 +58,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and label required" }, { status: 400 });
   }
 
-  const write = await budgetWriteClient(user.id, String(orgId));
+  const write = await budgetWriteClient(String(orgId));
   if (!write.ok) return write.response;
   const { db } = write;
 
@@ -183,7 +174,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "orgId or budgetId required" }, { status: 400 });
   }
 
-  const write = await budgetWriteClient(user.id, resolvedOrgId);
+  const write = await budgetWriteClient(resolvedOrgId);
   if (!write.ok) return write.response;
   const { db } = write;
 
@@ -308,7 +299,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "budget_id and org_id required" }, { status: 400 });
   }
 
-  const write = await budgetWriteClient(user.id, orgId);
+  const write = await budgetWriteClient(orgId);
   if (!write.ok) return write.response;
 
   const { error } = await write.db.from("budgets").delete().eq("id", budgetId).eq("org_id", orgId);

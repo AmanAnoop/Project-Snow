@@ -16,7 +16,7 @@ import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
 import { ApprovalChips, ReimbursementList } from "@/components/reimbursements/reimbursement-list";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
-import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   DEFAULT_EXEC_THRESHOLD,
   hasReceipt,
@@ -28,8 +28,8 @@ import {
   thresholdOf,
   type ApprovalStep,
 } from "@/lib/reimbursement-routing";
-import { can } from "@/lib/permissions";
 import { mutate } from "@/lib/client/mutate";
+import { uploadPrivateFile } from "@/lib/supabase/private-files";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -51,7 +51,7 @@ function lineLabel(l: LineOption): string {
 
 export default function ReimbursementsPage() {
   const supabase = createClient();
-  const { orgId, userId, role: myRole } = useOrg();
+  const { orgId, userId, role: myRole, can } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
@@ -92,7 +92,7 @@ export default function ReimbursementsPage() {
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
-  const canReview = can(myRole, "manage_payments") || can(myRole, "manage_budget");
+  const canReview = can("manage_payments") || can("manage_budget");
   const canSetThreshold = ["owner", "president"].includes(myRole);
 
   const load = useCallback(async (oid: string) => {
@@ -174,11 +174,12 @@ export default function ReimbursementsPage() {
 
   async function uploadReceipt(file: File): Promise<string | null> {
     if (!orgId) return null;
-    const path = `${orgId}/receipts/${Date.now()}-${file.name}`;
-    const { data: stored, error } = await supabase.storage.from("receipts").upload(path, file, { upsert: false });
-    if (error) { toast.error(error.message); return null; }
-    const { data: urlData } = supabase.storage.from("receipts").getPublicUrl(stored.path);
-    return urlData.publicUrl;
+    const ending = file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0].toLowerCase() ?? "";
+    const saved = await uploadPrivateFile(supabase, {
+      bucket: "receipts", path: `${orgId}/receipts/${crypto.randomUUID()}${ending}`, file, owner: { orgId },
+    });
+    if (!saved.ok) { toast.error(saved.error); return null; }
+    return saved.path;
   }
 
   async function submitReimbursement() {
