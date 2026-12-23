@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
-import { can } from "@/lib/permissions";
-import { getOrgRole } from "@/lib/point-access";
+import { requireAnyPermission } from "@/lib/chat-access";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
 export async function POST(request: Request) {
@@ -19,10 +18,8 @@ export async function POST(request: Request) {
 
   // Texting recruits is for the officers who run recruitment or mass
   // messaging, in an organization they actively belong to.
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!role || !(can(role, "send_mass_texts") || can(role, "manage_recruitment"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["send_mass_texts", "manage_recruitment"]);
+  if (denied) return denied;
   if (recipients.length > 500) {
     return NextResponse.json({ error: "Too many recipients for one send (limit 500)." }, { status: 400 });
   }

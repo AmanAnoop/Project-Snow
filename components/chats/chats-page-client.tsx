@@ -13,7 +13,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { CreateRoomModal } from "@/components/chats/create-room-modal";
 import { NewDmModal } from "@/components/chats/new-dm-modal";
 import type { ChatRoomSummary } from "@/components/chats/types";
-import { canManageChats } from "@/lib/chat-access";
+import { canModerateWith } from "@/lib/chat-access";
+import { usePermissions } from "@/hooks/use-permissions";
 import { timeAgo } from "@/lib/utils";
 import type { MemberProfile } from "@/types";
 import type { RoleName } from "@/lib/permissions";
@@ -25,7 +26,7 @@ interface ChatsPageClientProps {
   role: RoleName;
 }
 
-export function ChatsPageClient({ orgId, userId, role }: ChatsPageClientProps) {
+export function ChatsPageClient({ orgId, userId }: ChatsPageClientProps) {
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,7 +35,8 @@ export function ChatsPageClient({ orgId, userId, role }: ChatsPageClientProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [dmOpen, setDmOpen] = useState(false);
 
-  const canManage = canManageChats(role);
+  const permissions = usePermissions();
+  const canManage = !permissions.loading && canModerateWith(permissions.can);
 
   const loadRooms = useCallback(async () => {
     setLoading(true);

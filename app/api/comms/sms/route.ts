@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requirePermission } from "@/lib/api-org-role";
 import { MESSAGE_AUDIENCES, MESSAGE_AUDIENCE_LABELS } from "@/lib/email";
 import { isResendConfigured, isTwilioConfigured } from "@/lib/integrations";
 import { notify } from "@/lib/notifications";
@@ -42,8 +43,10 @@ const NOT_SET_UP = {
  * marked as an emergency.
  */
 export const POST = orgRoute(
-  { body: broadcastBody, permission: "send_mass_texts" },
+  { body: broadcastBody },
   async ({ supabase, user, orgId, body: input }) => {
+    const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+    if (denied) return denied;
     const service = await createServiceClient();
     const configured = input.channel === "sms" ? isTwilioConfigured() : isResendConfigured();
     const counts = await previewAudience(service, orgId, input.audience, input.channel, { emergency: input.emergency });

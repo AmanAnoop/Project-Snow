@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 import { MESSAGE_AUDIENCES } from "@/lib/email";
-import { OFFICER_ROLES } from "@/lib/notifications";
+import { requirePermission } from "@/lib/api-org-role";
+import { requireAnyPermission } from "@/lib/chat-access";
 import { queueChapterMessage } from "@/lib/scheduled-comms";
 
 /**
@@ -11,8 +12,10 @@ import { queueChapterMessage } from "@/lib/scheduled-comms";
  * and a text to the whole chapter waits for a second officer.
  */
 export const GET = orgRoute(
-  { query: z.object({ orgId: uuid }).passthrough(), roles: OFFICER_ROLES },
+  { query: z.object({ orgId: uuid }).passthrough() },
   async ({ supabase, orgId }) => {
+    const denied = await requireAnyPermission(supabase, orgId, ["send_announcements", "send_mass_texts"]);
+    if (denied) return denied;
     const { data, error } = await supabase
       .from("scheduled_messages")
       .select("id, channel, title, body, audience, scheduled_for, status, created_by, approval_required, approved_by, approved_at, is_emergency, recipient_count, sent_at, finished_at")
@@ -34,8 +37,11 @@ const scheduleBody = z.object({
 });
 
 export const POST = orgRoute(
-  { body: scheduleBody, roles: OFFICER_ROLES },
+  { body: scheduleBody },
   async ({ supabase, orgId, body }) => {
+    // Announcements need the announcement permission; chapter texts and emails need the texting one.
+    const denied = await requirePermission(supabase, orgId, body.channel === "announcement" ? "send_announcements" : "send_mass_texts");
+    if (denied) return denied;
     if (body.channel === "sms" && body.body.length > 1000) {
       return NextResponse.json({ error: "A text can be at most 1,000 characters." }, { status: 400 });
     }
@@ -73,11 +79,12 @@ export const POST = orgRoute(
 export const DELETE = orgRoute(
   {
     query: z.object({ id: uuid }).passthrough(),
-    roles: OFFICER_ROLES,
     resolveOrgId: async ({ supabase, query }) =>
       (await supabase.from("scheduled_messages").select("org_id").eq("id", query.id).maybeSingle()).data?.org_id,
   },
-  async ({ supabase, query }) => {
+  async ({ supabase, orgId, query }) => {
+    const denied = await requireAnyPermission(supabase, orgId, ["send_announcements", "send_mass_texts"]);
+    if (denied) return denied;
     const { data, error } = await supabase
       .from("scheduled_messages")
       .update({ status: "cancelled" })
