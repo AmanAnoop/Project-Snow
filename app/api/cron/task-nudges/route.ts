@@ -1,9 +1,6 @@
-import { NextResponse } from "next/server";
-import { isAuthorizedCronRequest } from "@/lib/cron-auth";
-import { createServiceClient } from "@/lib/supabase/server";
-import { createNotification } from "@/lib/notifications";
-import { loadOrgTimeZones } from "@/lib/org-time-zone";
-import { addDaysToKey } from "@/lib/datetime";
+import { cronJob, notifyOnce, collectPages } from "@/lib/cron-auth";
+import { getJobTimeZones } from "../time-zones";
+import { addDaysToKey, todayInZone } from "@/lib/datetime";
 import { planTaskNudges, type NudgeTask } from "@/lib/task-escalation";
 
 /**
@@ -11,32 +8,26 @@ import { planTaskNudges, type NudgeTask } from "@/lib/task-escalation";
  * on days 1, 3, 7 and weekly after; from day 3 the president (or owner)
  * hears too. Who and when is decided in `lib/task-escalation.ts`.
  */
-export async function GET(request: Request) {
-  if (!isAuthorizedCronRequest(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = cronJob("task-nudges", async (supabase) => {
 
-  const supabase = await createServiceClient();
   const now = new Date();
   // Superset: every zone's "today" is at most one day ahead of UTC's.
   const latestDue = addDaysToKey(now.toISOString().slice(0, 10), 1);
 
-  const { data: rows, error } = await supabase
+  const rows = await collectPages((first, last) => supabase
     .from("tasks")
     .select("id, org_id, title, status, due_date, assigned_to, assigned_position")
     .in("status", ["todo", "in_progress"])
     .not("due_date", "is", null)
-    .lt("due_date", latestDue)
-    .limit(5000);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    .lt("due_date", latestDue).order("id").range(first, last));
 
   const tasks = (rows ?? []) as NudgeTask[];
-  if (tasks.length === 0) return NextResponse.json({ notified: 0, tasksScanned: 0, at: now.toISOString() });
+  if (tasks.length === 0) return { notified: 0, tasksScanned: 0, at: now.toISOString() };
 
   const extra = new Map<string, string[]>();
-  for (let i = 0; i < tasks.length; i += 500) {
-    const ids = tasks.slice(i, i + 500).map((t) => t.id);
-    const { data: assignees } = await supabase.from("task_assignees").select("task_id, user_id").in("task_id", ids);
+  for (let i = 0; i < tasks.length; i += 100) {
+    const ids = tasks.slice(i, i + 100).map((t) => t.id);
+    const assignees = await collectPages((first, last) => supabase.from("task_assignees").select("task_id, user_id").in("task_id", ids).order("id").range(first, last));
     for (const a of assignees ?? []) {
       if (!a.user_id) continue;
       const list = extra.get(String(a.task_id)) ?? [];
@@ -52,21 +43,16 @@ export async function GET(request: Request) {
     byOrg.set(t.org_id, list);
   }
   const orgIds = [...byOrg.keys()];
-  const zones = await loadOrgTimeZones(supabase, orgIds);
+  const zones = await getJobTimeZones(supabase, orgIds);
 
-  const { data: leaders } = await supabase
-    .from("org_members")
-    .select("org_id, user_id, role")
-    .in("org_id", orgIds)
-    .in("role", ["president", "owner"])
-    .not("status", "in", "(removed,pending_invite)");
 
-  const since = new Date(now.getTime() - 20 * 60 * 60 * 1000).toISOString();
   let notified = 0;
   let skipped = 0;
 
   for (const [orgId, orgTasks] of byOrg) {
-    const people = (leaders ?? []).filter((l) => String(l.org_id) === orgId);
+    const people = await collectPages((first, last) => supabase.from("org_members")
+      .select("user_id, role").eq("org_id", orgId).in("role", ["president", "owner"])
+      .not("status", "in", "(removed,pending_invite)").order("id").range(first, last));
     const nudges = planTaskNudges(orgTasks, {
       timeZone: zones.get(orgId) ?? "America/Chicago",
       presidentIds: people.filter((p) => p.role === "president").map((p) => String(p.user_id)),
@@ -77,17 +63,8 @@ export async function GET(request: Request) {
       const link = `/tasks?task=${n.taskId}`;
       // A re-run on the same day must not nudge twice. Type "task_due" so the
       // member's "Task due soon" preference covers it; the link names the task.
-      const { data: recent } = await supabase
-        .from("notifications")
-        .select("id")
-        .eq("user_id", n.userId)
-        .eq("type", "task_due")
-        .eq("link", link)
-        .gte("created_at", since)
-        .limit(1);
-      if (recent?.length) { skipped += 1; continue; }
 
-      const { error: notifyErr } = await createNotification(supabase, {
+      const sent = await notifyOnce(supabase, "task-nudges", `${n.taskId}:${todayInZone(zones.get(orgId) ?? "America/Chicago", now)}`, {
         userId: n.userId,
         orgId,
         type: "task_due",
@@ -95,9 +72,10 @@ export async function GET(request: Request) {
         body: n.body,
         link,
       });
-      if (!notifyErr) notified += 1;
+      if (sent) notified += 1;
+      else skipped += 1;
     }
   }
 
-  return NextResponse.json({ notified, skipped, tasksScanned: tasks.length, at: now.toISOString() });
-}
+  return { notified, skipped, tasksScanned: tasks.length, at: now.toISOString() };
+});

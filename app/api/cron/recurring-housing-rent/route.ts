@@ -1,33 +1,20 @@
-import { NextResponse } from "next/server";
-import { isAuthorizedCronRequest } from "@/lib/cron-auth";
-import { createClient } from "@supabase/supabase-js";
+import { cronJob, collectPages } from "@/lib/cron-auth";
 import { createHousingRentCharges } from "@/lib/housing-rent";
 import { resolveTimeZone, todayInZone } from "@/lib/datetime";
 import { monthLabel } from "@/lib/housing-charges";
-
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase service credentials missing");
-  return createClient(url, key);
-}
 
 /**
  * Auto-post this month's rent for orgs with recurring rent enabled, on each
  * assignment's due day in the chapter's time zone. Charges are keyed by
  * assignment + month, so a month posted from the Housing page is never doubled.
  */
-export async function GET(request: Request) {
-  if (!isAuthorizedCronRequest(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = cronJob("recurring-housing-rent", async (supabase) => {
 
-  const supabase = getServiceClient();
-  const { data: orgs, error } = await supabase.from("organizations").select("*");
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const orgs = await collectPages((first, last) => supabase.from("organizations").select("*").order("id").range(first, last));
 
   let orgsProcessed = 0;
   let chargesCreated = 0;
+  let failures = 0;
 
   for (const org of orgs ?? []) {
     const settings = (org.settings ?? {}) as Record<string, unknown>;
@@ -44,11 +31,13 @@ export async function GET(request: Request) {
       filterDueDay: Number(today.slice(8, 10)),
     });
 
+    failures += result.failed;
     if (result.created > 0 || result.skipped > 0) {
       orgsProcessed += 1;
       chargesCreated += result.created;
     }
   }
 
-  return NextResponse.json({ orgsProcessed, chargesCreated, at: new Date().toISOString() });
-}
+  if (failures) throw new Error("Some rent charges could not be created");
+  return { orgsProcessed, chargesCreated, at: new Date().toISOString() };
+});

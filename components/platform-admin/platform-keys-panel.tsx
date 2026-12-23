@@ -104,15 +104,15 @@ export function PlatformKeysPanel() {
             <div>
               <p className="text-3xl font-bold">{depth.overallPercent}%</p>
               <p className="text-sm text-muted-foreground">
-                ~{depth.remainingPercent}% remaining to full launch readiness
+                {depth.remainingPercent}% of launch checks remaining
               </p>
             </div>
             <ProgressBar value={depth.overallPercent} size="md" className="flex-1 max-w-xs" />
           </div>
           <Alert
             type="info"
-            title="The ~22% gap on main is not missing features"
-            description="Routes and APIs are ~97% built. The gap is: production migrations, live Stripe/Twilio keys, cron jobs, pilot smoke tests, and legal sign-off. Saving keys below closes the integration slice."
+            title="Pilot setup"
+            description="Apply the database changes, set up messaging and payments, confirm scheduled jobs are running, complete the pilot walkthrough, and finish legal review."
           />
           <div className="space-y-2">
             <p className="text-sm font-semibold">Open items ({openGaps.length})</p>

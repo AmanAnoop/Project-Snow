@@ -2,6 +2,8 @@
 
 Run these SQL files **in strict numeric order** in the Supabase SQL Editor (or `psql` against your project).
 
+Use the files in `supabase/migrations/` as the source of truth. The deployed app lists all expected migration filenames at `GET /api/ready`. The table below includes descriptions for earlier releases.
+
 | # | File | Required for launch |
 |---|------|---------------------|
 | 001 | `migrations/001_schema.sql` | Yes |

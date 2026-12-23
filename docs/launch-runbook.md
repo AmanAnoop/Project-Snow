@@ -60,15 +60,17 @@ Expect `"status": "ok"` when required env vars are set.
 
 1. Create products/prices or use Checkout with dynamic amounts (already in app).
 2. Webhook: `POST https://your-domain.com/api/stripe/webhook`
-   - Events: `checkout.session.completed`, `payment_intent.payment_failed`, `account.updated`
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.dispute.created`, `payment_intent.succeeded`, `payment_intent.payment_failed`, and `account.updated`
 3. Set `STRIPE_WEBHOOK_SECRET` from the Stripe dashboard.
 4. Optional Connect: `STRIPE_CONNECT_ENABLED=true` and complete treasurer onboarding in Settings.
 
 ## 4. Cron (Vercel)
 
-`vercel.json` schedules four jobs. Set `CRON_SECRET` and ensure Vercel sends:
+`vercel.json` is the schedule. Check `GET /api/ready` for the deployed job names and schedules. Set `CRON_SECRET` in the Vercel environment, then confirm Vercel sends this header on every job.
 
 `Authorization: Bearer <CRON_SECRET>`
+
+Open **Platform Admin → Launch setup** to check job alerts, the last completed run for each job, and recent failed runs. The panel checks for delays every minute while open. Each authorized scheduled run checks the same alerts. A delayed job opens one alert. A successful run clears it. A missing schedule secret appears under Missing settings, and chapter officers see delays for the work they manage. Use a public readiness check to catch a missing schedule secret when the app first deploys.
 
 ## 5. Smoke test
 

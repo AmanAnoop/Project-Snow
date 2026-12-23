@@ -1,64 +1,38 @@
-import { NextResponse } from "next/server";
-import { isAuthorizedCronRequest } from "@/lib/cron-auth";
-import { createClient } from "@supabase/supabase-js";
-import { createNotification } from "@/lib/notifications";
+import { cronJob, notifyOnce, collectPages } from "@/lib/cron-auth";
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase service credentials missing");
-  return createClient(url, key);
-}
+export const GET = cronJob("tasks-due-soon", async (supabase) => {
 
-export async function GET(request: Request) {
-  if (!isAuthorizedCronRequest(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const supabase = getServiceClient();
   const today = new Date();
   const inThree = new Date(today);
   inThree.setDate(inThree.getDate() + 3);
   const todayStr = today.toISOString().slice(0, 10);
   const inThreeStr = inThree.toISOString().slice(0, 10);
 
-  const { data: tasks, error } = await supabase
+  const tasks = await collectPages((first, last) => supabase
     .from("tasks")
     .select("id, org_id, title, due_date, assigned_to")
     .not("status", "in", '("done","cancelled")')
     .gte("due_date", todayStr)
-    .lte("due_date", inThreeStr);
+    .lte("due_date", inThreeStr).order("id").range(first, last));
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   let notified = 0;
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
   for (const task of tasks ?? []) {
     const userIds = new Set<string>();
     if (task.assigned_to) userIds.add(String(task.assigned_to));
 
-    const { data: assignees } = await supabase
+    const assignees = await collectPages((first, last) => supabase
       .from("task_assignees")
       .select("user_id")
-      .eq("task_id", task.id);
+      .eq("task_id", task.id).order("id").range(first, last));
     for (const a of assignees ?? []) {
       if (a.user_id) userIds.add(String(a.user_id));
     }
 
     for (const userId of userIds) {
-      const { data: recent } = await supabase
-        .from("notifications")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("type", "task_due")
-        .gte("created_at", since)
-        .ilike("title", `%${task.title}%`)
-        .limit(1);
 
-      if (recent?.length) continue;
-
-      const { error: notifyErr } = await createNotification(supabase, {
+      const sent = await notifyOnce(supabase, "tasks-due-soon", `${task.id}:${task.due_date}:${todayStr}`, {
         userId,
         orgId: String(task.org_id),
         type: "task_due",
@@ -66,9 +40,9 @@ export async function GET(request: Request) {
         body: task.due_date ? `Due ${task.due_date}` : undefined,
         link: "/tasks",
       });
-      if (!notifyErr) notified += 1;
+      if (sent) notified += 1;
     }
   }
 
-  return NextResponse.json({ notified, tasksScanned: tasks?.length ?? 0, at: new Date().toISOString() });
-}
+  return { notified, tasksScanned: tasks?.length ?? 0, at: new Date().toISOString() };
+});
