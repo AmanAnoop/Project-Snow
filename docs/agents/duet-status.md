@@ -34,15 +34,15 @@ Times are UTC. No sensitive details here.
 <!-- agent-05:start -->
 ## Agent 05: Messages and alerts
 
-- **Assignment:** Agent 05 fix list (messages, alerts, chats). Migrations 120-123 used (range 120-129).
-- **Branch:** `duet/agent-05-messages-alerts` (from `integration`, integration merged in at 2026-12-23T00:55Z)
+- **Assignment:** Agent 05 fix list (messages, alerts, chats) and the permission step. Migrations 120-124 used (range 120-129).
+- **Fix list:** PR https://github.com/AmanAnoop/Project-Snow/pull/180, merged into `integration` 2026-12-23T01:12Z.
+- **Permission step:** branch `duet/agent-05-permissions` (from `integration` at 85d7cea), pushed 2026-12-23. No PR by request: the Agent 14 worker combines it.
 - **Started:** 2026-12-22T23:53Z
-- **Updated:** 2026-12-23T01:10Z
-- **State:** PR open, all twelve fixes done; follow-up for private phone numbers pushed to the same PR
+- **Updated:** 2026-12-23T02:00Z
+- **State:** Done. Typecheck, lint, unit tests, build and `supabase test db` pass locally.
 - **Claims check:** `docs/agents/claims.md` does not exist on `integration`; nothing was yielded.
-- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
-- **Merge order:** Agent 14 merges after this PR.
-- **PR:** https://github.com/AmanAnoop/Project-Snow/pull/180
+- **Blockers:** none.
+- **Merge order:** Agent 14 merges after 05.
 <!-- agent-05:end -->
 
 <!-- agent-19-seed:start -->
