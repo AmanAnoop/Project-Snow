@@ -80,6 +80,11 @@ export function AnnouncementRows({ items }: { items: OverviewAnnouncement[] }) {
 }
 
 interface OfficerOverviewProps {
+  /**
+   * False when this officer cannot read every charge in the chapter. The dues
+   * totals would then count only part of the chapter, so they are not shown.
+   */
+  showDues?: boolean;
   collected: number;
   expected: number;
   outstanding: number;
@@ -93,7 +98,7 @@ interface OfficerOverviewProps {
 }
 
 /** The officer's first screen: three figures, who owes, what's coming. */
-export function OfficerOverview({ collected, expected, outstanding, owers, overdueCount, events, announcements, health, timeZone }: OfficerOverviewProps) {
+export function OfficerOverview({ showDues = true, collected, expected, outstanding, owers, overdueCount, events, announcements, health, timeZone }: OfficerOverviewProps) {
   const next = events[0];
   const nextDate = next ? dateParts(next.starts_at, timeZone) : null;
   const shown = owers.slice(0, 8);
@@ -101,6 +106,13 @@ export function OfficerOverview({ collected, expected, outstanding, owers, overd
   return (
     <div className="flex flex-col gap-8">
       <div className="grid grid-cols-2 gap-y-5 border-b border-border pb-5 lg:grid-cols-4 lg:divide-x lg:divide-border">
+        {!showDues ? (
+          <div className="col-span-2 min-w-0 pr-5">
+            <p className="text-xs font-medium text-muted">Dues</p>
+            <p className="mt-1 text-sm text-muted">Chapter dues totals show for the treasurer and other finance officers.</p>
+          </div>
+        ) : (
+        <>
         <div className="min-w-0 pr-5">
           <p className="text-xs font-medium text-muted">Collected</p>
           <p className="mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{formatCurrency(collected)}</p>
@@ -122,6 +134,8 @@ export function OfficerOverview({ collected, expected, outstanding, owers, overd
             {owers.length === 0 ? "Everyone is paid up" : `${owers.length} ${owers.length === 1 ? "member" : "members"}${overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}`}
           </p>
         </div>
+        </>
+        )}
         <div className="min-w-0 pr-5 lg:px-5">
           <p className="text-xs font-medium text-muted">Next event</p>
           {next && nextDate ? (
@@ -150,6 +164,7 @@ export function OfficerOverview({ collected, expected, outstanding, owers, overd
       </div>
 
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[1.3fr_1fr]">
+        {showDues && (
         <Section
           title="Still owes"
           count={owers.length}
@@ -185,6 +200,7 @@ export function OfficerOverview({ collected, expected, outstanding, owers, overd
             </ul>
           )}
         </Section>
+        )}
 
         <div className="flex min-w-0 flex-col gap-8">
           <Section

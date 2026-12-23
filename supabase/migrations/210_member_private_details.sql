@@ -1,43 +1,15 @@
--- 210: Private member details are no longer readable by every member.
+-- 210: Ways to read private member details safely.
 --
--- Before: the read rule on member_profiles let every member of a chapter read
--- whole rows, including phone numbers, birthdays, emergency contacts and
--- officer notes.
+-- Adds member_private_details() and my_member_profile(): the member themselves
+-- and the chapter's officers get phone numbers, birthdays and emergency
+-- contacts this way, and officer notes go to officers only.
 --
--- After: signed-in people can read every column except those six. The member
--- themselves and the chapter's officers read them through
--- member_private_details() and my_member_profile(). Officer notes stay with
--- officers. The service role (server code) is unchanged.
---
--- Column privileges cannot be granted per row, so the six columns are taken
--- away from the whole `authenticated` role and handed back per row by the two
--- functions below.
---
--- NOTE for later migrations: a column added to member_profiles after this one
--- is NOT readable by signed-in people until it is granted, for example
---   GRANT SELECT (new_column) ON public.member_profiles TO authenticated;
+-- This migration only adds the two functions. Taking those columns away from
+-- direct reads (so every member can no longer read whole rows) is migration
+-- 218, in its own pull request, because other screens still read them
+-- directly and must switch to these functions first.
 --
 -- Safe to run twice.
-
-DO $$
-DECLARE
-  v_cols text;
-BEGIN
-  SELECT string_agg(quote_ident(c.column_name), ', ' ORDER BY c.ordinal_position)
-    INTO v_cols
-  FROM information_schema.columns c
-  WHERE c.table_schema = 'public'
-    AND c.table_name = 'member_profiles'
-    AND c.column_name NOT IN (
-      'phone', 'birthday', 'emergency_contact_name',
-      'emergency_contact_phone', 'emergency_contact_relation', 'notes'
-    );
-
-  EXECUTE 'REVOKE SELECT ON public.member_profiles FROM anon';
-  EXECUTE 'REVOKE SELECT ON public.member_profiles FROM authenticated';
-  EXECUTE format('GRANT SELECT (%s) ON public.member_profiles TO authenticated', v_cols);
-END
-$$;
 
 -- Private details for roster rows the caller may see: their own row, or every
 -- row in a chapter where they are an officer. Officer notes only go to officers.

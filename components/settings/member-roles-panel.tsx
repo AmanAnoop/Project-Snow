@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Plus, Trash2, UserCheck, UserMinus } from "lucide-react";
 import {
   Avatar, Badge, Button, Card, CardHeader,
-  Input, Modal, Select,
+  Input, Modal,
 } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/permissions";
 import type { OrgMember } from "@/types";
@@ -37,7 +37,7 @@ export function MemberRolesPanel({
 }: MemberRolesPanelProps) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("general_member");
+
   const [inviting, setInviting] = useState(false);
 
   const activeMembers = members.filter((m) => m.status !== "removed");
@@ -46,7 +46,7 @@ export function MemberRolesPanel({
   async function sendInvite() {
     if (!inviteEmail) return;
     setInviting(true);
-    await onInvite(inviteEmail, inviteRole);
+    await onInvite(inviteEmail, "general_member");
     setInviting(false);
     setInviteOpen(false);
     setInviteEmail("");
@@ -134,7 +134,9 @@ export function MemberRolesPanel({
       >
         <div className="space-y-4">
           <Input label="Email address" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="member@university.edu" />
-          <Select label="Role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} options={roleOptions} />
+          <p className="text-sm text-muted-foreground">
+            They join as a member. To give someone a seat, send an officer invite from Admin, then Seats and handoffs.
+          </p>
         </div>
       </Modal>
     </div>

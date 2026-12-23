@@ -78,6 +78,9 @@ export default function SettingsPage() {
   }, [orgId]);
 
   const isAdmin = ["owner", "president", "advisor"].includes(String(myRole));
+  // Who may change chapter settings, the same list the server and database
+  // use (migration 095). Vice presidents can; secretaries cannot.
+  const canEditSettings = ["owner", "president", "vice_president", "advisor"].includes(String(myRole));
   const activeMembers = members.filter((m) => m.status !== "removed");
   const product = orgType ? getProductId(orgType) : "greek";
 
@@ -228,7 +231,7 @@ export default function SettingsPage() {
           <OrgProfileForm
             form={orgForm}
             org={org}
-            isAdmin={isAdmin}
+            isAdmin={canEditSettings}
             saving={saving}
             onChange={(updates) => setOrgForm({ ...orgForm, ...updates })}
             onSave={saveOrgProfile}

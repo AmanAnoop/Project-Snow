@@ -33,6 +33,12 @@ export interface DashboardLoadParams {
 export interface DashboardData {
   /** Shared dues ledger (org_finance_summary + member_balances). */
   finance: FinanceSnapshot;
+  /**
+   * True only when this person may read every charge in the chapter
+   * (can_view_org_payments, migration 097). Otherwise the ledger counts only
+   * what they can see, so chapter-wide dues totals must not be shown.
+   */
+  financeComplete: boolean;
   members: MemberProfile[];
   events: Event[];
   payments: Payment[];
@@ -246,6 +252,7 @@ export async function loadDashboardData(
     metrics,
     financeSnapshot,
     healthResult,
+    financeAccessRes,
   ] = await Promise.all([
     supabase
       .from("member_profiles")
@@ -317,7 +324,9 @@ export async function loadDashboardData(
     loadOrgMetrics(supabase, orgId),
     loadFinanceSnapshot(supabase, orgId),
     loadHealthScoreForOrg(supabase, orgId),
+    supabase.rpc("can_view_org_payments", { p_org_id: orgId }),
   ]);
+  const financeComplete = !financeAccessRes.error && financeAccessRes.data === true;
 
   // The caller's own roster row comes from the full member list.
   const rosterData = (membersRes.data ?? []) as unknown as Array<MemberProfile & { user_id?: string | null }>;
@@ -438,7 +447,7 @@ export async function loadDashboardData(
     (t) => t.due_date && new Date(t.due_date) <= new Date(Date.now() + 3 * 86400000),
   ).length;
 
-  const complianceIssues = formsIncomplete + overdueCount + pendingReimbCount;
+  const complianceIssues = formsIncomplete + (financeComplete ? overdueCount : 0) + pendingReimbCount;
   const totalClubHours = clubHours.reduce((s, h) => s + Number(h.hours), 0);
 
   const setupSteps = buildSetupSteps(
@@ -451,6 +460,7 @@ export async function loadDashboardData(
 
   return {
     finance: financeSnapshot,
+    financeComplete,
     members,
     events,
     payments,

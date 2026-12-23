@@ -48,18 +48,12 @@ INSERT INTO photos (org_id, url, storage_path, status, created_at)
 SELECT 'dddddddd-0000-0000-0000-000000000000', 'p' || g, 'dddddddd-0000-0000-0000-000000000000/p' || g, 'approved', now() - interval '1 day'
 FROM generate_series(1, 450) g;
 
--- ── Item 10: private member details ──────────────────────────
+-- ── Item 10: private member details (column lock is in 14_member_private_columns) ──────────────────────────
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000005","role":"authenticated"}', true);
 
 SELECT is((SELECT full_name FROM member_profiles WHERE id = 'd2000000-0000-0000-0000-000000000004'), 'Member M',
   'a member still reads another member''s name');
-SELECT throws_ok($$SELECT phone FROM member_profiles WHERE id = 'd2000000-0000-0000-0000-000000000004'$$, '42501', NULL,
-  'a member cannot read another member''s phone from the table');
-SELECT throws_ok($$SELECT emergency_contact_phone FROM member_profiles$$, '42501', NULL,
-  'a member cannot read emergency contacts from the table');
-SELECT throws_ok($$SELECT * FROM member_profiles$$, '42501', NULL,
-  'select * is refused, so private columns cannot slip out');
 SELECT is((SELECT count(*) FROM public.member_private_details('dddddddd-0000-0000-0000-000000000000')), 1::bigint,
   'a member gets private details for one row only');
 SELECT is((SELECT phone FROM public.member_private_details('dddddddd-0000-0000-0000-000000000000')), '555-0105',
@@ -274,9 +268,8 @@ SELECT is((SELECT count(*) FROM transition_binders WHERE org_id = 'dddddddd-0000
 
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
 SELECT is(public.is_org_officer('dddddddd-0000-0000-0000-000000000000'), false, 'the old officer lost officer access');
-SELECT throws_ok($$SELECT phone FROM member_profiles$$, '42501', NULL, 'and can no longer read private details from the table');
 SELECT is((SELECT count(*) FROM public.member_private_details('dddddddd-0000-0000-0000-000000000000')), 1::bigint,
-  'or through member_private_details, beyond their own row');
+  'and gets private details only for their own row');
 
 -- A future handoff waits for its date.
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
