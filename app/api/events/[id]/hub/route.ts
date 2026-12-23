@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { hasAnyPermission, requireAnyPermission } from "@/app/api/events/permission-check";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
 import { applyEventBlueprint, type HubEvent } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { logActivity } from "@/lib/activity";
@@ -29,7 +29,7 @@ async function roleIn(supabase: Awaited<ReturnType<typeof createClient>>, userId
     .eq("user_id", userId)
     .maybeSingle();
   if (!data || data.status === "removed" || data.status === "pending_invite") return null;
-  return String(data.role) as RoleName;
+  return String(data.role);
 }
 
 const STORAGE_PREFIX = "storage:documents/";
@@ -91,7 +91,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   return NextResponse.json({
     event,
     role,
-    canManage: can(role, "manage_events") || can(role, "manage_incidents"),
+    canManage: await hasAnyPermission(supabase, event.org_id, ["manage_events", "manage_incidents"]) === true,
     checklist: checklist
       ? {
           ...checklist,
@@ -119,10 +119,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const event = await loadEvent(supabase, id);
   if (!event) return NextResponse.json({ error: "Event not found" }, { status: 404 });
-  const role = await roleIn(supabase, user.id, event.org_id);
-  if (!role || !(can(role, "manage_events") || can(role, "manage_incidents"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, event.org_id, ["manage_events", "manage_incidents"]);
+  if (denied) return denied;
   const timeZone = await loadOrgTimeZone(supabase, event.org_id);
   const result = await applyEventBlueprint(supabase, event, { actorId: user.id, timeZone });
   await logActivity(supabase, {

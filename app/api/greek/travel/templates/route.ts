@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole } from "@/lib/api-org-role";
-import { canManageTrip } from "@/lib/travel-access";
+import { managesTravel } from "@/lib/travel-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -30,7 +29,7 @@ export async function POST(request: Request) {
   if (!orgId || !tripId || !name) {
     return NextResponse.json({ error: "orgId, tripId, and name required" }, { status: 400 });
   }
-  if (!canManageTrip(await getMemberRole(supabase, user.id, String(orgId)))) {
+  if (!(await managesTravel(supabase, String(orgId)))) {
     return NextResponse.json({ error: "Only trip organizers can do this." }, { status: 403 });
   }
 

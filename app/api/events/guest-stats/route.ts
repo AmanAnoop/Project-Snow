@@ -1,21 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
 
 /** RSVP + guest counts for risk assessment guest-ratio checks. */
 export async function GET(request: Request) {
@@ -30,10 +15,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "event_id and org_id required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_incidents") && !can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_incidents", "manage_events"]);
+  if (denied) return denied;
 
   const { data: rsvps } = await supabase
     .from("event_rsvps")

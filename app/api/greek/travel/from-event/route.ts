@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageTrip } from "@/lib/travel-access";
+import { managesTravel } from "@/lib/travel-access";
 import { dateKeyInZone } from "@/lib/datetime";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { starterChecklist } from "@/lib/travel-config";
@@ -14,8 +14,8 @@ import { logActivity } from "@/lib/activity";
  */
 export const POST = orgRoute(
   { body: z.object({ orgId: uuid, eventId: uuid }) },
-  async ({ supabase, user, orgId, role, body }) => {
-    if (!canManageTrip(role)) return jsonError("Only trip organizers can create trips", 403);
+  async ({ supabase, user, orgId, body }) => {
+    if (!(await managesTravel(supabase, orgId))) return jsonError("Only trip organizers can create trips", 403);
 
     const { data: event } = await supabase
       .from("events")

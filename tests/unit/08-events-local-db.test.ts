@@ -83,7 +83,7 @@ async function call(handler: (req: Request, args?: unknown) => Promise<Response>
 
 describe.skipIf(!enabled)("Agent 08 against a local database", () => {
   beforeAll(async () => {
-    for (const label of ["owner", "door2", "door3", "member", "outsider"]) people[label] = await makeUser(label);
+    for (const label of ["owner", "door2", "door3", "member", "outsider", "treasurer"]) people[label] = await makeUser(label);
     for (let i = 0; i < 10; i++) voterIds.push(await makeUser(`voter${i}`));
 
     const check = (r: { error: unknown }) => { if (r.error) throw r.error; };
@@ -96,6 +96,7 @@ describe.skipIf(!enabled)("Agent 08 against a local database", () => {
       { org_id: ORG, user_id: people.door2, role: "social_chair", status: "active" },
       { org_id: ORG, user_id: people.door3, role: "risk_manager", status: "active" },
       { org_id: ORG, user_id: people.member, role: "general_member", status: "active" },
+      { org_id: ORG, user_id: people.treasurer, role: "treasurer", status: "active" },
       { org_id: OTHER_ORG, user_id: people.outsider, role: "owner", status: "active" },
       ...voterIds.map((id) => ({ org_id: ORG, user_id: id, role: "general_member", status: "active" })),
     ]));
@@ -181,7 +182,60 @@ describe.skipIf(!enabled)("Agent 08 against a local database", () => {
     as("member");
     const res = await call(POST as never, `/api/events/${EVENT}/checkin`, { action: "check_in", kind: "member", id: memberIds[0] }, { id: EVENT });
     expect(res.status).toBe(403);
-    expect(res.body.error).toBe("Only chapter officers can check people in.");
+    // Changed on purpose (migration 158): the door now needs door access for
+    // this event, not the old officer check, so the refusal reads differently.
+    expect(res.body.error).toBe("You don't have permission to do this.");
+  });
+
+  it("gives a member one-night door access, through the routes, and only for that event", async () => {
+    const checkin = await import("@/app/api/events/[id]/checkin/route");
+    const access = await import("@/app/api/events/[id]/access/route");
+    const door = checkin.POST as never;
+
+    as("member");
+    const self = await call(access.POST as never, `/api/events/${EVENT}/access`, { userId: people.member, permission: "scan_tickets", granted: true }, { id: EVENT });
+    expect(self.status).toBe(403);
+
+    as("owner");
+    const grant = await call(access.POST as never, `/api/events/${EVENT}/access`, { userId: people.member, permission: "scan_tickets", granted: true }, { id: EVENT });
+    expect(grant.status).toBe(200);
+
+    // A fresh member who was not checked in yet earns their points.
+    const fresh = randomUUID();
+    const added = await service.from("member_profiles").insert({ id: fresh, org_id: ORG, full_name: "Late Arrival", email: `late-${ORG.slice(0, 8)}@agent08.test` });
+    if (added.error) throw added.error;
+
+    as("member");
+    const ok = await call(door, `/api/events/${EVENT}/checkin`, { action: "check_in", kind: "member", id: fresh }, { id: EVENT });
+    expect(ok.status).toBe(200);
+    expect(ok.body.result).toBe("checked_in");
+    expect(ok.body.pointsAwarded).toBe(2);
+
+    const guest = await call(door, `/api/events/${EVENT}/checkin`, { action: "walk_in", name: "Sam Guest" }, { id: EVENT });
+    expect(guest.status).toBe(200);
+    expect(guest.body.name).toBe("Sam Guest");
+
+    // The grant is for this event only.
+    const other = await call(door, `/api/events/${LIMITED_EVENT}/checkin`, { action: "walk_in", name: "Not here" }, { id: LIMITED_EVENT });
+    expect(other.status).toBe(403);
+
+    // A helper still cannot see who else is helping.
+    const list = await access.GET(new Request(`http://localhost/api/events/${EVENT}/access`), { params: Promise.resolve({ id: EVENT }) } as never);
+    expect(list.status).toBe(403);
+
+    as("owner");
+    const revoke = await call(access.POST as never, `/api/events/${EVENT}/access`, { userId: people.member, permission: "scan_tickets", granted: false }, { id: EVENT });
+    expect(revoke.status).toBe(200);
+    as("member");
+    const after = await call(door, `/api/events/${EVENT}/checkin`, { action: "walk_in", name: "Too late" }, { id: EVENT });
+    expect(after.status).toBe(403);
+  });
+
+  it("refuses the treasurer at the door now that the door needs door access", async () => {
+    const { POST } = await import("@/app/api/events/[id]/checkin/route");
+    as("treasurer");
+    const res = await call(POST as never, `/api/events/${EVENT}/checkin`, { action: "walk_in", name: "Nobody" }, { id: EVENT });
+    expect(res.status).toBe(403);
   });
 
   it("does not let another chapter's owner reach the event", async () => {
