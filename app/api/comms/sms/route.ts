@@ -8,6 +8,9 @@ import { previewAudience, processDueScheduledMessages, queueChapterMessage } fro
 import { createServiceClient } from "@/lib/supabase/server";
 import { isOrgInQuietHours } from "@/lib/twilio";
 
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 const MAX_BROADCAST_LENGTH = 1000;
 /** How long this request helps send before the scheduled job takes over. */
 const SEND_NOW_BUDGET_MS = 15_000;

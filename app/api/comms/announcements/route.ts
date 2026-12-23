@@ -6,6 +6,9 @@ import { parseMessageAudience } from "@/lib/email";
 import { OFFICER_ROLES } from "@/lib/notifications";
 import { processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
 
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 
 export async function GET(request: Request) {
   const supabase = await createClient();

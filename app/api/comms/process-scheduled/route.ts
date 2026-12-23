@@ -4,6 +4,9 @@ import { orgRoute, uuid } from "@/lib/api/org-route";
 import { processDueScheduledMessages } from "@/lib/scheduled-comms";
 import { createServiceClient } from "@/lib/supabase/server";
 
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 /**
  * Lets an officer who sends chapter messages push their own chapter's due
  * messages along without waiting for the 15-minute job. Only that chapter's

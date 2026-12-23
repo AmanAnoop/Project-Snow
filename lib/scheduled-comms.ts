@@ -56,7 +56,7 @@ export interface ProcessOptions {
   orgId?: string;
   /** Only this message. */
   onlyId?: string;
-  /** Stop starting new batches after this long (default 40 seconds). */
+  /** Stop starting new batches after this long (default 10 seconds). */
   timeBudgetMs?: number;
   batchSize?: number;
   deps?: SendDeps;
@@ -71,7 +71,13 @@ export interface SendDeps {
   now?: () => number;
 }
 
-const DEFAULT_BUDGET_MS = 40_000;
+/**
+ * Kept short so a run ends well inside the platform's time limit for the
+ * scheduled job, whatever it is set to; the next run carries on.
+ */
+const DEFAULT_BUDGET_MS = 10_000;
+/** Texts or emails sent at the same time within a batch. */
+const SEND_CONCURRENCY = 5;
 const DEFAULT_BATCH = 25;
 /** A row still "sending" after this long belongs to a run that stopped. */
 const STALE_SENDING_MS = 15 * 60_000;
@@ -243,7 +249,7 @@ async function sendBatch(
   orgName: string | undefined,
 ) {
   const html = textToHtml(msg.body);
-  for (const d of batch) {
+  const sendOne = async (d: DeliveryRow) => {
     let update: Record<string, unknown>;
     if (msg.channel === "sms") {
       const r = await deps.sendText(String(d.address), msg.body, { orgId: msg.org_id, orgName, deliveryId: d.id });
@@ -258,6 +264,9 @@ async function sendBatch(
       .from("message_deliveries")
       .update({ ...update, updated_at: new Date().toISOString() })
       .eq("id", d.id);
+  };
+  for (let i = 0; i < batch.length; i += SEND_CONCURRENCY) {
+    await Promise.all(batch.slice(i, i + SEND_CONCURRENCY).map(sendOne));
   }
 }
 

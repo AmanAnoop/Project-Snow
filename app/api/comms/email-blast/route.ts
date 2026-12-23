@@ -6,6 +6,9 @@ import { isResendConfigured } from "@/lib/integrations";
 import { previewAudience, processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
 import { createServiceClient } from "@/lib/supabase/server";
 
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 const emailBlastBody = z.object({
   orgId: uuid,
   subject: z.string().trim().min(1).max(200),

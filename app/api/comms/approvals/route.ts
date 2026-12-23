@@ -5,6 +5,9 @@ import { processDueScheduledMessages } from "@/lib/scheduled-comms";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isOrgInQuietHours } from "@/lib/twilio";
 
+/** Room for the first batch of a send; the scheduled job does the rest. */
+export const maxDuration = 60;
+
 /**
  * A second officer approves or turns down a text to the whole chapter.
  * The database refuses an approval from the person who wrote it, or from
