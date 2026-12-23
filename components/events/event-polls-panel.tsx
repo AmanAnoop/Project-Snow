@@ -10,6 +10,8 @@ interface Poll {
   question: string;
   options: string[];
   votes: Record<string, number>;
+  /** The option this person picked, if any. */
+  my_vote: number | null;
 }
 
 export function EventPollsPanel({
@@ -39,6 +41,7 @@ export function EventPollsPanel({
           ...p,
           options: Array.isArray(p.options) ? p.options : [],
           votes: (p.votes ?? {}) as Record<string, number>,
+          my_vote: typeof p.my_vote === "number" ? p.my_vote : null,
         })),
       );
     }
@@ -76,6 +79,8 @@ export function EventPollsPanel({
   }
 
   async function vote(pollId: string, optionIndex: number) {
+    const before = polls.find((p) => p.id === pollId)?.my_vote ?? null;
+    if (before === optionIndex) return;
     const res = await fetch("/api/events/polls", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -86,8 +91,15 @@ export function EventPollsPanel({
       toast.error((data as { error?: string }).error ?? "Vote failed");
       return;
     }
-    toast.success("Vote recorded");
-    load();
+    const saved = (await res.json().catch(() => null)) as { votes?: Record<string, number>; my_vote?: number } | null;
+    if (saved?.votes) {
+      setPolls((prev) => prev.map((p) => (p.id === pollId
+        ? { ...p, votes: saved.votes ?? p.votes, my_vote: saved.my_vote ?? optionIndex }
+        : p)));
+    } else {
+      load();
+    }
+    toast.success(before === null ? "Vote saved" : "Vote changed");
   }
 
   if (loading) return null;
@@ -120,14 +132,17 @@ export function EventPollsPanel({
                 {poll.options.map((opt, idx) => {
                   const count = poll.votes[String(idx)] ?? 0;
                   const pct = total ? Math.round((count / total) * 100) : 0;
+                  const mine = poll.my_vote === idx;
                   return (
                     <div key={idx} className="space-y-1">
                       <button
                         type="button"
+                        aria-pressed={mine}
                         onClick={() => vote(poll.id, idx)}
-                        className="w-full text-left text-sm px-3 py-2 rounded-lg border border-border hover:border-greek-300 hover:bg-greek-50/50 transition-colors"
+                        className={`w-full text-left text-sm px-3 py-2 rounded-lg border transition-colors ${mine ? "border-greek-500 bg-greek-50/50" : "border-border hover:border-greek-300 hover:bg-greek-50/50"}`}
                       >
                         {opt}
+                        {mine && <span className="ml-2 text-xs text-muted-foreground">Your vote</span>}
                         <span className="float-right text-muted-foreground text-xs">
                           {count} · {pct}%
                         </span>

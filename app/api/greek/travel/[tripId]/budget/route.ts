@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { tripManagerCheck } from "@/lib/travel-access";
 
 export async function POST(
   request: Request,
@@ -13,6 +14,8 @@ export async function POST(
   const { orgId, category, description, estCost, actualCost, paidBy, reimbursementStatus } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
   if (!category) return NextResponse.json({ error: "category required" }, { status: 400 });
+  const tripCheck = await tripManagerCheck(supabase, user.id, tripId, orgId);
+  if (!tripCheck.ok) return NextResponse.json({ error: tripCheck.error }, { status: tripCheck.status });
 
   const { data: trip } = await supabase
     .from("greek_travel_trips")

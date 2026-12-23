@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole } from "@/lib/api-org-role";
-import { canManageTrip } from "@/lib/travel-access";
+import { tripManagerCheck } from "@/lib/travel-access";
 import { logActivity } from "@/lib/activity";
 
 export async function GET(
@@ -91,12 +90,9 @@ export async function PATCH(
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
   const linking = eventId !== undefined || waiverFormId !== undefined;
-  if (linking) {
-    const role = await getMemberRole(supabase, user.id, orgId);
-    if (!canManageTrip(role)) {
-      return NextResponse.json({ error: "Only trip organizers can change the linked event or waiver" }, { status: 403 });
-    }
-  }
+  // Every change to a trip needs a trip organizer (migration 153 checks the same).
+  const tripCheck = await tripManagerCheck(supabase, user.id, tripId, orgId);
+  if (!tripCheck.ok) return NextResponse.json({ error: tripCheck.error }, { status: tripCheck.status });
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (status) patch.status = status;
