@@ -157,6 +157,20 @@ SELECT is((SELECT count(*) FROM notifications WHERE user_id = '08000000-0000-000
   1::bigint, 'the member who moved up gets one in-app alert');
 SET LOCAL ROLE authenticated;
 
+-- Nobody can move themselves up the line.
+SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000012","role":"authenticated"}', true);
+SELECT is(public.event_rsvp_set('08300000-0000-0000-0000-000000000002', 'going') ->> 'status', 'waitlist', 'the member who cancelled is now waiting');
+SELECT lives_ok($$UPDATE event_rsvps SET waitlisted_at = '2000-01-01' WHERE event_id = '08300000-0000-0000-0000-000000000002' AND member_id = '08200000-0000-0000-0000-000000000012'$$,
+  'a direct update of the place in line runs');
+SELECT isnt((SELECT waitlisted_at FROM event_rsvps WHERE event_id = '08300000-0000-0000-0000-000000000002' AND member_id = '08200000-0000-0000-0000-000000000012'),
+  '2000-01-01'::timestamptz, 'but the place in line does not change');
+
+-- An officer raises the limit: the waitlist moves up into the new spot.
+SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+UPDATE events SET rsvp_limit = 3 WHERE id = '08300000-0000-0000-0000-000000000002';
+SELECT is((SELECT status FROM event_rsvps WHERE event_id = '08300000-0000-0000-0000-000000000002' AND member_id = '08200000-0000-0000-0000-000000000012'),
+  'going', 'raising the limit moves the waiting member up');
+
 -- Dinner: one spot, no waitlist.
 SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000011","role":"authenticated"}', true);
 SELECT is(public.event_rsvp_set('08300000-0000-0000-0000-000000000003', 'going') ->> 'status', 'going', 'one member takes the only dinner spot');

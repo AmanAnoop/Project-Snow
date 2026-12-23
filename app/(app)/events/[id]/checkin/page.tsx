@@ -130,6 +130,7 @@ export default function CheckInPage() {
   }, [loadData]);
 
   const [pending, setPending] = useState<Set<string>>(new Set());
+  const inFlight = useRef<Set<string>>(new Set());
   const [walkInChoice, setWalkInChoice] = useState<{ name: string; matches: PnmInviteAttendee[] } | null>(null);
 
   function timeOf(iso: string | null | undefined): string {
@@ -138,7 +139,9 @@ export default function CheckInPage() {
 
   /** Sends one door action to the server. Shows the reason when it fails. */
   async function door(body: Record<string, unknown>, busyKey: string, failure: string): Promise<DoorAnswer | null> {
-    if (pending.has(busyKey)) return null;
+    // A ref, not state: a quick double tap must not send the same request twice.
+    if (inFlight.current.has(busyKey)) return null;
+    inFlight.current.add(busyKey);
     setPending((prev) => new Set(prev).add(busyKey));
     try {
       const res = await fetch(`/api/events/${eventId}/checkin`, {
@@ -156,6 +159,7 @@ export default function CheckInPage() {
       toast.error(`${failure} Check your connection.`);
       return null;
     } finally {
+      inFlight.current.delete(busyKey);
       setPending((prev) => {
         const next = new Set(prev);
         next.delete(busyKey);
