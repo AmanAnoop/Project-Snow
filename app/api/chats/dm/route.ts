@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
 
   await supabase.from("chat_room_members").insert([
     { room_id: room.id, org_id: orgId, user_id: user.id, nickname: myProfile?.full_name ?? null },

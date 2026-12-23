@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import {
-  MoreHorizontal, Pin, Reply, Smile, Trash2,
+  Eye, EyeOff, MoreHorizontal, Pencil, Pin, Reply, Smile, Trash2,
 } from "lucide-react";
-import { Avatar, Badge, Button } from "@/components/ui";
+import { Avatar, Badge, Button, Textarea } from "@/components/ui";
 import { cn, timeAgo } from "@/lib/utils";
 import type { ChatMessage } from "@/components/chats/types";
 
@@ -20,6 +20,10 @@ interface ChatMessageItemProps {
   onReact: (messageId: string, emoji: string) => void;
   onDelete: (messageId: string) => void;
   onPin: (messageId: string, pinned: boolean) => void;
+  /** Sender only. Resolves true when saved. */
+  onEdit?: (messageId: string, body: string) => Promise<boolean>;
+  /** Officers only: hide someone's message, or show it again. */
+  onHide?: (messageId: string, hidden: boolean) => void;
   onMarkRead?: (messageId: string) => void;
 }
 
@@ -33,9 +37,15 @@ export function ChatMessageItem({
   onReact,
   onDelete,
   onPin,
+  onEdit,
+  onHide,
   onMarkRead,
 }: ChatMessageItemProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.body);
+  const [saving, setSaving] = useState(false);
+  const isHidden = Boolean(message.hidden_at);
   const reactionGroups = new Map<string, { count: number; mine: boolean }>();
   for (const r of message.reactions) {
     const prev = reactionGroups.get(r.emoji) ?? { count: 0, mine: false };
@@ -69,8 +79,39 @@ export function ChatMessageItem({
             <span className="text-sm font-medium text-foreground">{message.sender_name ?? "Member"}</span>
             <span className="text-xs text-muted">{timeAgo(message.created_at)}</span>
             {message.is_pinned && <Badge label="Pinned" color="gray" />}
+            {message.edited_at && !isHidden && <span className="text-xs text-muted">(edited)</span>}
+            {isHidden && <Badge label="Hidden by an officer" color="gray" />}
           </div>
-          <p className="m-0 mt-0.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{message.body}</p>
+          {editing ? (
+            <div className="mt-1 space-y-2">
+              <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Edit message" />
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={saving || !draft.trim()}
+                  onClick={async () => {
+                    if (!onEdit) return;
+                    setSaving(true);
+                    const ok = await onEdit(message.id, draft.trim());
+                    setSaving(false);
+                    if (ok) setEditing(false);
+                  }}
+                >
+                  Save
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => { setDraft(message.body); setEditing(false); }}>Cancel</Button>
+              </div>
+            </div>
+          ) : (
+            <p className={cn("m-0 mt-0.5 whitespace-pre-wrap break-words text-sm leading-relaxed", isHidden ? "text-muted" : "text-foreground")}>
+              {message.body}
+            </p>
+          )}
+          {isHidden && (
+            <p className="mt-1 text-xs text-muted">
+              {isOwn ? "Only you and officers can see this message." : "Members can't see this message."}
+            </p>
+          )}
 
           {reactionGroups.size > 0 && (
             <div className="mt-2 flex flex-wrap gap-1">
@@ -130,25 +171,41 @@ export function ChatMessageItem({
                   <Smile size={14} /> {emoji}
                 </button>
               ))}
-              {(canModerate || isOwn) && (
-                <>
-                  {canModerate && (
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
-                      onClick={() => { onPin(message.id, !message.is_pinned); setMenuOpen(false); }}
-                    >
-                      <Pin size={14} /> {message.is_pinned ? "Unpin" : "Pin"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-bg-subtle"
-                    onClick={() => { onDelete(message.id); setMenuOpen(false); }}
-                  >
-                    <Trash2 size={14} /> Delete
-                  </button>
-                </>
+              {isOwn && onEdit && !isHidden && (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
+                  onClick={() => { setDraft(message.body); setEditing(true); setMenuOpen(false); }}
+                >
+                  <Pencil size={14} /> Edit
+                </button>
+              )}
+              {canModerate && (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
+                  onClick={() => { onPin(message.id, !message.is_pinned); setMenuOpen(false); }}
+                >
+                  <Pin size={14} /> {message.is_pinned ? "Unpin" : "Pin"}
+                </button>
+              )}
+              {canModerate && !isOwn && onHide && (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"
+                  onClick={() => { onHide(message.id, !isHidden); setMenuOpen(false); }}
+                >
+                  {isHidden ? <Eye size={14} /> : <EyeOff size={14} />} {isHidden ? "Show again" : "Hide"}
+                </button>
+              )}
+              {isOwn && (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-bg-subtle"
+                  onClick={() => { onDelete(message.id); setMenuOpen(false); }}
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
               )}
             </div>
           )}
