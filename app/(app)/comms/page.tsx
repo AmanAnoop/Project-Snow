@@ -16,12 +16,13 @@ import { AnnouncementFeed, COMMS_AUDIENCES } from "@/components/comms/announceme
 import { ScheduledMessagesPanel } from "@/components/comms/scheduled-messages-panel";
 import { SentMessagesPanel } from "@/components/comms/sent-messages-panel";
 import { CommsAnalyticsPanel } from "@/components/comms/comms-analytics-panel";
-import { can } from "@/lib/permissions";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 
 export default function CommsPage() {
-  const { orgId, orgName, role, userId, loading: orgLoading } = useOrg();
-  const canManageComms = can(role, "send_mass_texts");
+  const { orgId, orgName, userId, loading: orgLoading } = useOrg();
+  const permissions = usePermissions();
+  const canManageComms = !permissions.loading && permissions.can("send_mass_texts");
   const [tab, setTab] = useState("announcements");
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);

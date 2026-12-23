@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManageChats } from "@/lib/chat-access";
-import { getOrgRole } from "@/lib/point-access";
-import { createNotification } from "@/lib/notifications";
+import { CHAT_MODERATION_PERMISSIONS } from "@/lib/chat-access";
+import { notify } from "@/lib/notifications";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -20,10 +19,13 @@ export async function POST(request: Request) {
 
   const { data: room } = await supabase
     .from("chat_rooms")
-    .select("name, screenshot_alerts")
+    .select("name, screenshot_alerts, org_id")
     .eq("id", roomId)
-    .single();
+    .maybeSingle();
 
+  if (room && room.org_id !== orgId) {
+    return NextResponse.json({ error: "We couldn't find that chat." }, { status: 404 });
+  }
   if (!room?.screenshot_alerts) {
     return NextResponse.json({ ok: true, recorded: false });
   }
@@ -49,25 +51,16 @@ export async function POST(request: Request) {
     preview_storage_path: previewPath,
   });
 
-  const { data: officers } = await supabase
-    .from("org_members")
-    .select("user_id, role")
-    .eq("org_id", orgId)
-    .neq("status", "removed");
-
-  for (const o of officers ?? []) {
-    const role = await getOrgRole(supabase, orgId, o.user_id);
-    if (canManageChats(role)) {
-      await createNotification(supabase, {
-        userId: o.user_id,
-        orgId,
-        type: "chat_screenshot",
-        title: "Screenshot in chat",
-        body: `${profile?.full_name ?? "Someone"} captured ${room.name}`,
-        link: `/chats/${roomId}`,
-      });
-    }
-  }
+  // Everyone who moderates chats (by role or seat), in one call.
+  await notify({
+    orgId,
+    to: CHAT_MODERATION_PERMISSIONS.map((permission) => ({ permission })),
+    excludeUserIds: [user.id],
+    type: "chat_screenshot",
+    title: "Screenshot in chat",
+    body: `${profile?.full_name ?? "Someone"} captured ${room.name}`,
+    link: `/chats/${roomId}`,
+  });
 
   return NextResponse.json({ ok: true, recorded: true });
 }

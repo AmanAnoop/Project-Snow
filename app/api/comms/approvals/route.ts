@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requirePermission } from "@/lib/api-org-role";
 import { processDueScheduledMessages } from "@/lib/scheduled-comms";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isOrgInQuietHours } from "@/lib/twilio";
@@ -22,11 +23,12 @@ export const POST = orgRoute(
       expectedBody: z.string().max(20_000).optional(),
       expectedAudience: z.string().max(50).optional(),
     }),
-    permission: "send_mass_texts",
     resolveOrgId: async ({ supabase, body }) =>
       (await supabase.from("scheduled_messages").select("org_id").eq("id", body.id).maybeSingle()).data?.org_id,
   },
   async ({ supabase, user, orgId, body }) => {
+    const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+    if (denied) return denied;
     const { data: msg } = await supabase
       .from("scheduled_messages")
       .select("id, status, created_by, recipient_count, scheduled_for")

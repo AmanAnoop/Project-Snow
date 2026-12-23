@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requirePermission } from "@/lib/api-org-role";
 import { processDueScheduledMessages } from "@/lib/scheduled-comms";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -13,8 +14,10 @@ export const maxDuration = 60;
  * messages are touched.
  */
 export const POST = orgRoute(
-  { body: z.object({ orgId: uuid }), permission: "send_mass_texts" },
-  async ({ orgId }) => {
+  { body: z.object({ orgId: uuid }) },
+  async ({ supabase, orgId }) => {
+    const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+    if (denied) return denied;
     const service = await createServiceClient();
     const result = await processDueScheduledMessages(service, { orgId, respectQuietHours: true, timeBudgetMs: 15_000 });
     return NextResponse.json({ processed: result.processed, skipped: result.skipped, problems: result.errors.length });
