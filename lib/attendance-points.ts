@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { can, type RoleName } from "@/lib/permissions";
+import { getSupabaseUrl } from "@/lib/supabase/public-config";
 
 export interface PointRule {
   id?: string;
@@ -132,19 +134,51 @@ export async function savePointRules(
   return { rules: saved };
 }
 
+/** Same rule as the points settings page (app/api/attendance-point-rules). */
+async function maySavePointsMinimum(supabase: SupabaseClient, orgId: string): Promise<boolean> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return false;
+  const { data } = await supabase
+    .from("org_members")
+    .select("role")
+    .eq("org_id", orgId)
+    .eq("user_id", user.id)
+    .not("status", "in", "(removed,pending_invite,suspended)")
+    .maybeSingle();
+  const role = data?.role as RoleName | undefined;
+  return Boolean(role) && (["manage_events", "edit_roster", "manage_org_settings"] as const).some((p) => can(role!, p));
+}
+
+/**
+ * `supabase` is the caller's own session. Officers who run points but cannot
+ * change chapter settings (migration 095) still save this one value, so their
+ * role is checked here and the server writes it.
+ */
 export async function saveEligibilityMin(
   supabase: SupabaseClient,
   orgId: string,
   min: number,
 ): Promise<{ error?: string }> {
+  if (!(await maySavePointsMinimum(supabase, orgId))) {
+    return { error: "You don't have permission to change the points minimum." };
+  }
+  const failed = { error: "Couldn't save the points minimum. Try again." };
   const value = Math.max(1, Math.min(500, Math.round(min)));
-  const { data: org } = await supabase.from("organizations").select("settings").eq("id", orgId).single();
-  const prev = (org?.settings ?? {}) as Record<string, unknown>;
-  const { error } = await supabase
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return failed;
+  // Not lib/supabase/server: browser pages import this file too, and that one
+  // only builds for the server.
+  const { createClient } = await import("@supabase/supabase-js");
+  const service = createClient(getSupabaseUrl(), key, { auth: { persistSession: false } });
+  const { data: org, error: readError } = await service.from("organizations").select("settings").eq("id", orgId).single();
+  // Saving over settings that could not be read would wipe the others.
+  if (readError || !org) return failed;
+  const prev = (org.settings ?? {}) as Record<string, unknown>;
+  const { error } = await service
     .from("organizations")
     .update({ settings: { ...prev, points_eligibility_min: value } })
     .eq("id", orgId);
-  if (error) return { error: error.message };
+  if (error) return failed;
   return {};
 }
 
