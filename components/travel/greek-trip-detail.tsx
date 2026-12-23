@@ -373,11 +373,13 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
               <Select
                 value={String(trip.status)}
                 onChange={async (e) => {
-                  await fetch(`/api/greek/travel/${tripId}`, {
+                  const res = await fetch(`/api/greek/travel/${tripId}`, {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ orgId, status: e.target.value }),
                   });
+                  if (res.ok) toast.success("Trip status saved");
+                  else void toastResponseError(res, "Couldn't change the trip status. Try again.");
                   if (orgId) load(orgId);
                 }}
                 options={[
@@ -749,7 +751,7 @@ export function GreekTripDetail({ tripId }: GreekTripDetailProps) {
               {documents.map((d) => (
                 <li key={String(d.id)} className="ds-card" style={{ padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span className="type-body">{String(d.filename)}</span>
-                  <a href={String(d.url)} target="_blank" rel="noopener noreferrer" className="type-small" style={{ color: "var(--color-org-primary)" }}>Download</a>
+                  <a href={`/api/greek/travel/${tripId}/documents/${String(d.id)}`} target="_blank" rel="noopener noreferrer" className="type-small" style={{ color: "var(--color-org-primary)" }}>Download</a>
                 </li>
               ))}
             </ul>

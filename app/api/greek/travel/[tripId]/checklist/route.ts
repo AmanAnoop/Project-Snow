@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { tripManagerCheck } from "@/lib/travel-access";
 
 export async function POST(
   request: Request,
@@ -12,17 +13,22 @@ export async function POST(
   const { tripId } = await params;
   const { orgId, label, assignedTo, dueDate, itemId, complete, action } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
+  const tripCheck = await tripManagerCheck(supabase, user.id, tripId, orgId);
+  if (!tripCheck.ok) return NextResponse.json({ error: tripCheck.error }, { status: tripCheck.status });
 
   if (action === "toggle" && itemId) {
     const { data: item } = await supabase
       .from("greek_trip_checklist_items")
       .select("complete")
       .eq("id", itemId)
+      .eq("trip_id", tripId)
       .maybeSingle();
+    if (!item) return NextResponse.json({ error: "We couldn't find that checklist item." }, { status: 404 });
     const { data, error } = await supabase
       .from("greek_trip_checklist_items")
-      .update({ complete: !item?.complete })
+      .update({ complete: !item.complete })
       .eq("id", itemId)
+      .eq("trip_id", tripId)
       .select()
       .single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

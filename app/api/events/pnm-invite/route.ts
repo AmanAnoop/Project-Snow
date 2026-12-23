@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import { publicEventCoverUrl } from "@/lib/event-cover";
 
 /** Public PNM event invite metadata by token (no auth). */
 export async function GET(request: Request) {
@@ -67,7 +68,8 @@ export async function GET(request: Request) {
       location: event.location,
       address: event.address,
       dressCode: event.dress_code,
-      coverImageUrl: event.cover_image_url,
+      // The invite token was checked above; sign only this event's cover.
+      coverImageUrl: await publicEventCoverUrl(supabase, event.cover_image_url as string | null, String(event.org_id)),
       type: event.type,
       isPast: new Date(String(event.starts_at)) < new Date(),
     },

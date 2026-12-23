@@ -11,9 +11,11 @@ import { ChevronLeft, ExternalLink } from "lucide-react";
 import { EventHeroActions } from "@/components/events/event-hero-actions";
 import { EventDetailLocationSection } from "@/components/events/event-detail-location-section";
 import { can } from "@/lib/permissions";
+import { eventCoverSrc } from "@/lib/event-cover";
 import EventRsvpButton from "./rsvp-button";
 import { EventDetailActions } from "@/components/events/event-detail-actions";
 import { EventPollsPanel } from "@/components/events/event-polls-panel";
+import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
@@ -81,7 +83,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
         {Boolean(event.cover_image_url) && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={String(event.cover_image_url)} alt="" className="mb-5 aspect-[2/1] w-full rounded-lg object-cover" />
+          <img src={eventCoverSrc(event.cover_image_url as string | null) ?? ""} alt="" className="mb-5 aspect-[2/1] w-full rounded-lg object-cover" />
         )}
 
         <p className="m-0 text-[13px] text-muted">
@@ -103,7 +105,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
         {Boolean(event.rsvp_enabled) && isUpcoming && (
           <div className="mt-5">
-            <EventRsvpButton eventId={id} orgId={String(event.org_id)} capacity={capacity} goingCount={goingCount} />
+            <EventRsvpButton eventId={id} orgId={String(event.org_id)} />
           </div>
         )}
         {isUpcoming && (
@@ -164,6 +166,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
           <EventCommentsPanel eventId={id} />

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { verifyChapterCheckInToken } from "@/lib/event-ticket-token";
 import { checkEventPointGate } from "@/lib/member-points";
-import { awardCheckInPoints } from "@/lib/attendance-points";
+import { doorCheckIn } from "@/app/api/events/checkin/door-check-in";
+import { logError } from "@/lib/api/errors";
 
 export async function POST(
   request: Request,
@@ -54,40 +55,28 @@ export async function POST(
     return NextResponse.json({ success: false, message: gate.message, revoked: true });
   }
 
-  const now = new Date().toISOString();
-
   // The token was verified above; the check-in itself is written by the
-  // server because members cannot mark themselves checked in directly.
+  // server because members cannot mark themselves checked in directly. The
+  // same locked step as the door (migration 150), so a double tap checks the
+  // member in once and every failure is reported.
   const service = await createServiceClient();
+  let result;
+  try {
+    result = await doorCheckIn(service, {
+      orgId: event.org_id,
+      eventId,
+      eventType: String(event.type),
+      kind: "member",
+      target: member.id,
+      method: "qr",
+      actorId: user.id,
+    });
+  } catch (error) {
+    logError("events.self-checkin", error);
+    return NextResponse.json({ success: false, message: "Your check-in didn't save. Try again, or ask an officer to check you in." }, { status: 500 });
+  }
 
-  let { data: rsvp } = await service
-    .from("event_rsvps")
-    .select("id, checked_in")
-    .eq("event_id", eventId)
-    .eq("member_id", member.id)
-    .maybeSingle();
-
-  if (!rsvp) {
-    const { data: created } = await service
-      .from("event_rsvps")
-      .insert({
-        event_id: eventId,
-        member_id: member.id,
-        user_id: user.id,
-        status: "going",
-        checked_in: true,
-        checked_in_at: now,
-        check_in_method: "qr",
-      })
-      .select("id, checked_in")
-      .single();
-    rsvp = created;
-  } else if (!rsvp.checked_in) {
-    await service
-      .from("event_rsvps")
-      .update({ checked_in: true, checked_in_at: now, check_in_method: "qr" })
-      .eq("id", rsvp.id);
-  } else {
+  if (result.result === "already") {
     return NextResponse.json({
       success: true,
       alreadyCheckedIn: true,
@@ -95,20 +84,10 @@ export async function POST(
     });
   }
 
-  const pointsResult = await awardCheckInPoints({
-    supabase: service,
-    orgId: event.org_id,
-    memberId: member.id,
-    eventId,
-    eventType: String(event.type),
-    createdBy: user.id,
-  });
-
-  const pointsNote = pointsResult.awarded ? ` +${pointsResult.points} points` : "";
-
+  const pointsNote = result.pointsAwarded ? ` +${result.pointsAwarded} points` : "";
   return NextResponse.json({
     success: true,
     message: `You're checked in to ${event.title}!${pointsNote}`,
-    pointsAwarded: pointsResult.awarded ? pointsResult.points : 0,
+    pointsAwarded: result.pointsAwarded,
   });
 }
