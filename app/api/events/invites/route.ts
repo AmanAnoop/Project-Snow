@@ -1,27 +1,12 @@
 import { NextResponse } from "next/server";
+import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { formatInZone } from "@/lib/datetime";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
 import { generatePnmInviteToken, pnmInviteUrl } from "@/lib/pnm-invite";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendSms, isOrgInQuietHours } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -70,10 +55,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, eventId, and pnmIds required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_recruitment") && !can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_recruitment", "manage_events"]);
+  if (denied) return denied;
 
   const { data: existing } = await supabase
     .from("event_pnm_invites")
