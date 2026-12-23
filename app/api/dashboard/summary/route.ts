@@ -41,7 +41,11 @@ export async function GET(request: Request) {
     myTasks: data.myTasks,
     pnmLeads: data.pnmLeads,
     events: data.events,
-    stats: data.stats,
+    // Chapter-wide dues totals only for people who can read every charge.
+    financeComplete: data.financeComplete,
+    stats: data.financeComplete
+      ? data.stats
+      : { ...data.stats, totalExpected: 0, totalCollected: 0, collectionRate: 0, overdueCount: 0, unpaidMembers: 0 },
     health: data.health,
     deadlineItems: isOfficer ? data.deadlineItems : [],
     setupSteps: data.setupSteps,

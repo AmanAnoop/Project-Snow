@@ -13,7 +13,7 @@ type PaymentRow = {
   status: string;
   member_id: string;
   due_date?: string | null;
-  member_profiles: { full_name?: string; email?: string; phone?: string | null } | null;
+  member_profiles: { full_name?: string; email?: string } | null;
 };
 
 export async function POST(request: Request) {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
   let query = supabase
     .from("payments")
-    .select("id, amount, paid_amount, status, member_id, due_date, member_profiles(full_name, email, phone)")
+    .select("id, amount, paid_amount, status, member_id, due_date, member_profiles(full_name, email)")
     .eq("org_id", orgId);
 
   if (paymentIds?.length) {
@@ -129,6 +129,22 @@ export async function POST(request: Request) {
   const sendText = sendVia === "sms" || sendVia === "all";
   const orgName = sendText ? await getOrgSmsDisplayName(supabase, orgId) : undefined;
 
+  // Phone numbers are private (migration 218), so they are read with the
+  // server's own key, limited to this chapter and to the people whose charges
+  // the caller could already see.
+  const phoneByMemberId = new Map<string, string>();
+  if (sendText && filtered.length > 0) {
+    const { data: phoneRows, error: phoneError } = await serviceSupabase
+      .from("member_profiles")
+      .select("id, phone")
+      .eq("org_id", orgId)
+      .in("id", [...new Set(filtered.map((p) => p.member_id))]);
+    if (phoneError) console.error("Payment reminders: could not read phone numbers", phoneError.message);
+    for (const row of (phoneRows ?? []) as Array<{ id: string; phone: string | null }>) {
+      if (row.phone?.trim()) phoneByMemberId.set(row.id, row.phone.trim());
+    }
+  }
+
   for (const p of filtered) {
     const mp = p.member_profiles;
     if (!mp?.full_name) continue;
@@ -165,8 +181,9 @@ export async function POST(request: Request) {
       emailsSent += result.sent;
     }
 
-    if (sendText && mp.phone) {
-      const sms = await sendSms(mp.phone, messageBody, { orgName, orgId: orgId });
+    const phone = phoneByMemberId.get(p.member_id);
+    if (sendText && phone) {
+      const sms = await sendSms(phone, messageBody, { orgName, orgId: orgId });
       if (sms.sid) smsSent++;
     }
   }

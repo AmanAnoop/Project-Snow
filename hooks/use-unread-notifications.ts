@@ -9,14 +9,13 @@ export function useUnreadNotifications() {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/notifications?limit=100");
-    if (!res.ok) {
-      setCount(0);
-      setLoading(false);
-      return;
+    // An exact count from the database, so reading an alert on one device
+    // clears it on the others too.
+    const res = await fetch("/api/notifications?count=unread");
+    if (res.ok) {
+      const data = (await res.json()) as { unread?: number };
+      setCount(Math.max(0, Number(data.unread ?? 0)));
     }
-    const data = (await res.json()) as Array<{ read_at: string | null }>;
-    setCount(data.filter((n) => !n.read_at).length);
     setLoading(false);
   }, []);
 
@@ -36,9 +35,18 @@ export function useUnreadNotifications() {
       ]);
     });
 
+    // Live updates can pause while a phone sleeps; catch up when it wakes.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+
     return () => {
       cancelled = true;
       unsubscribe?.();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     };
   }, [refresh]);
 

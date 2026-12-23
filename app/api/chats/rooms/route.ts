@@ -26,55 +26,49 @@ export async function GET(request: Request) {
     .in("id", roomIds)
     .order("updated_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "Your chats could not be loaded. Try again." }, { status: 500 });
 
-  const enriched = await Promise.all(
-    (rooms ?? []).map(async (room) => {
-      const memberMeta = memberships?.find((m) => m.room_id === room.id);
-      const { data: lastMsg } = await supabase
-        .from("chat_messages")
-        .select("body, sender_name, created_at")
-        .eq("room_id", room.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+  // Last message and unread count for every room in one call (migration 123),
+  // and every DM partner's name in one more, instead of three queries a room.
+  const [{ data: summaries, error: summaryError }, dmNames] = await Promise.all([
+    supabase.rpc("chat_room_summaries", { p_org_id: orgId }),
+    (async () => {
+      const otherIds = [...new Set((rooms ?? [])
+        .filter((r) => r.room_type === "dm" && Array.isArray(r.dm_user_ids))
+        .map((r) => (r.dm_user_ids as string[]).find((id) => id !== user.id))
+        .filter((id): id is string => Boolean(id)))];
+      if (otherIds.length === 0) return new Map<string, string>();
+      const { data } = await supabase.from("profiles").select("id, full_name").in("id", otherIds);
+      return new Map((data ?? []).map((p) => [String(p.id), String(p.full_name ?? "")]));
+    })(),
+  ]);
+  if (summaryError) return NextResponse.json({ error: "Your chats could not be loaded. Try again." }, { status: 500 });
 
-      let unreadQuery = supabase
-        .from("chat_messages")
-        .select("id", { count: "exact", head: true })
-        .eq("room_id", room.id)
-        .neq("sender_id", user.id);
-
-      const lastReadAt = memberMeta?.last_read_at;
-      if (lastReadAt) {
-        unreadQuery = unreadQuery.gt("created_at", lastReadAt);
-      }
-
-      const { count } = await unreadQuery;
-
-      let displayName = room.name;
-      if (room.room_type === "dm" && Array.isArray(room.dm_user_ids)) {
-        const otherId = (room.dm_user_ids as string[]).find((id) => id !== user.id);
-        if (otherId) {
-          const { data: otherProfile } = await supabase
-            .from("profiles")
-            .select("full_name")
-            .eq("id", otherId)
-            .maybeSingle();
-          if (otherProfile?.full_name) displayName = otherProfile.full_name;
-        }
-      }
-
-      return {
-        ...room,
-        name: displayName,
-        pinned_to_top: memberMeta?.pinned_to_top ?? false,
-        muted: memberMeta?.muted ?? false,
-        last_message: lastMsg,
-        unread_count: count ?? 0,
-      };
-    }),
+  const summaryByRoom = new Map(
+    ((summaries ?? []) as Array<{ room_id: string; last_body: string | null; last_sender_name: string | null; last_created_at: string | null; unread_count: number }>)
+      .map((s) => [s.room_id, s]),
   );
+
+  const enriched = (rooms ?? []).map((room) => {
+    const memberMeta = memberships?.find((m) => m.room_id === room.id);
+    const summary = summaryByRoom.get(room.id);
+    let displayName = room.name;
+    if (room.room_type === "dm" && Array.isArray(room.dm_user_ids)) {
+      const otherId = (room.dm_user_ids as string[]).find((id) => id !== user.id);
+      const otherName = otherId ? dmNames.get(otherId) : undefined;
+      if (otherName) displayName = otherName;
+    }
+    return {
+      ...room,
+      name: displayName,
+      pinned_to_top: memberMeta?.pinned_to_top ?? false,
+      muted: memberMeta?.muted ?? false,
+      last_message: summary?.last_created_at
+        ? { body: summary.last_body ?? "", sender_name: summary.last_sender_name, created_at: summary.last_created_at }
+        : null,
+      unread_count: summary?.unread_count ?? 0,
+    };
+  });
 
   enriched.sort((a, b) => {
     if (a.pinned_to_top !== b.pinned_to_top) return a.pinned_to_top ? -1 : 1;
@@ -121,7 +115,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
 
   const memberIds = new Set<string>([user.id, ...(Array.isArray(memberUserIds) ? memberUserIds : [])]);
   const rows = Array.from(memberIds).map((uid) => ({

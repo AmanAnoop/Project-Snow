@@ -14,12 +14,13 @@ import {
 import type { Announcement } from "@/types";
 import { AnnouncementFeed, COMMS_AUDIENCES } from "@/components/comms/announcement-feed";
 import { ScheduledMessagesPanel } from "@/components/comms/scheduled-messages-panel";
+import { SentMessagesPanel } from "@/components/comms/sent-messages-panel";
 import { CommsAnalyticsPanel } from "@/components/comms/comms-analytics-panel";
 import { can } from "@/lib/permissions";
 import { useOrg } from "@/hooks/use-org";
 
 export default function CommsPage() {
-  const { orgId, orgName, role, loading: orgLoading } = useOrg();
+  const { orgId, orgName, role, userId, loading: orgLoading } = useOrg();
   const canManageComms = can(role, "send_mass_texts");
   const [tab, setTab] = useState("announcements");
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -36,7 +37,13 @@ export default function CommsPage() {
     subject: "", body: "", audience: "all",
   });
   const [smsOpen, setSmsOpen] = useState(false);
-  const [smsDraft, setSmsDraft] = useState({ body: "", audience: "active" });
+  const [smsDraft, setSmsDraft] = useState({ body: "", audience: "active", emergency: false });
+  const [smsPreview, setSmsPreview] = useState<{
+    willReceive: number; total: number; noContact: number; turnedOff: number; optedOut: number; needsApproval: boolean;
+  } | null>(null);
+  const [smsSending, setSmsSending] = useState(false);
+  const [smsPreviewError, setSmsPreviewError] = useState<string | null>(null);
+  const [sentRefresh, setSentRefresh] = useState(0);
   const [scheduledMessages, setScheduledMessages] = useState<Array<Record<string, unknown>>>([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleDraft, setScheduleDraft] = useState({
@@ -51,8 +58,12 @@ export default function CommsPage() {
       const { messages } = await res.json();
       setScheduledMessages(messages ?? []);
     }
-    // Process any due messages
-    await fetch("/api/comms/process-scheduled", { method: "POST" });
+    // Push this chapter's due messages along (officers who send chapter messages only).
+    await fetch("/api/comms/process-scheduled", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId: oid }),
+    }).catch(() => undefined);
     const res2 = await fetch(`/api/comms/schedule?orgId=${oid}`);
     if (res2.ok) {
       const { messages } = await res2.json();
@@ -106,11 +117,10 @@ export default function CommsPage() {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { toast.error(data.error ?? "Failed to post"); return; }
-    const smsNote = (data as { smsSent?: number }).smsSent
-      ? ` · ${(data as { smsSent: number }).smsSent} SMS sent`
-      : "";
-    toast.success(`Announcement posted${smsNote}`);
+    if (!res.ok) { toast.error(data.error ?? "The announcement could not be posted. Try again."); return; }
+    const smsNotice = (data as { smsNotice?: string | null }).smsNotice;
+    toast.success(smsNotice ? `Announcement posted. ${smsNotice}` : "Announcement posted");
+    if (smsNotice) setSentRefresh((n) => n + 1);
     setComposeOpen(false);
     setDraft({ title: "", body: "", audience: "all", pinned: false, sendSms: false });
     loadAnnouncements(orgId);
@@ -124,7 +134,8 @@ export default function CommsPage() {
       body: JSON.stringify({ orgId, ...scheduleDraft, scheduledFor: localInputToIso(scheduleDraft.scheduledFor) }),
     });
     if (res.ok) {
-      toast.success("Message scheduled");
+      const data = await res.json().catch(() => ({}));
+      toast.success((data as { notice?: string }).notice ?? "Scheduled.");
       setScheduleOpen(false);
       setScheduleDraft({ channel: "announcement", title: "", body: "", audience: "all", scheduledFor: "" });
       loadScheduled(orgId);
@@ -132,26 +143,65 @@ export default function CommsPage() {
   }
 
   async function cancelScheduled(id: string) {
-    await fetch(`/api/comms/schedule?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/comms/schedule?id=${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      void toastResponseError(res, "The message could not be cancelled. Try again.");
+      return;
+    }
     if (orgId) loadScheduled(orgId);
-    toast.success("Cancelled");
+    setSentRefresh((n) => n + 1);
+    toast.success("Cancelled. It will not be sent.");
   }
 
+  // The exact number of people a text will reach, before it is sent.
+  useEffect(() => {
+    if (!smsOpen || !orgId) return;
+    let cancelled = false;
+    setSmsPreview(null);
+    setSmsPreviewError(null);
+    fetch("/api/comms/sms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, audience: smsDraft.audience, channel: "sms", preview: true, emergency: smsDraft.emergency }),
+    })
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (r.ok) setSmsPreview(data);
+        else setSmsPreviewError((data as { error?: string }).error ?? "We couldn't count who will get this text. Try again.");
+      })
+      .catch(() => { if (!cancelled) setSmsPreviewError("We couldn't count who will get this text. Check your connection and try again."); });
+    return () => { cancelled = true; };
+  }, [smsOpen, orgId, smsDraft.audience, smsDraft.emergency]);
+
   async function sendSmsBlast() {
-    if (!orgId || !smsDraft.body.trim()) return;
+    if (!orgId || !smsDraft.body.trim() || smsSending) return;
+    const count = smsPreview?.willReceive ?? 0;
+    const question = smsDraft.emergency
+      ? `Send this emergency text to ${count} people now? It skips approval and is recorded in the activity log.`
+      : smsPreview?.needsApproval
+        ? `Save this text for ${count} people? A second officer has to approve it before it goes out.`
+        : `Send this text to ${count} people?`;
+    if (!confirm(question)) return;
+    setSmsSending(true);
     const res = await fetch("/api/comms/sms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId, body: smsDraft.body, audience: smsDraft.audience, channel: "sms" }),
+      body: JSON.stringify({
+        orgId, body: smsDraft.body, audience: smsDraft.audience, channel: "sms", emergency: smsDraft.emergency,
+      }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    setSmsSending(false);
     if (!res.ok) {
-      toast.error(data.error ?? "Failed to send SMS");
+      toast.error((data as { error?: string }).error ?? "The text could not be sent. Try again.");
       return;
     }
-    toast.success(data.message ?? "SMS sent");
+    toast.success((data as { message?: string }).message ?? "Saved.");
     setSmsOpen(false);
-    setSmsDraft({ body: "", audience: "active" });
+    setSmsDraft({ body: "", audience: "active", emergency: false });
+    setSentRefresh((n) => n + 1);
+    setTab("sent");
   }
 
   async function sendEmailBlast() {
@@ -163,10 +213,11 @@ export default function CommsPage() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      toast.success((data as { message?: string }).message ?? "Email blast sent");
+      toast.success((data as { message?: string }).message ?? "Saved.");
       setEmailBlastOpen(false);
+      setSentRefresh((n) => n + 1);
     } else {
-      toast.error((data as { error?: string }).error ?? "Failed to send");
+      toast.error((data as { error?: string }).error ?? "The email could not be sent. Try again.");
     }
   }
 
@@ -185,9 +236,9 @@ export default function CommsPage() {
               className="officer-touch"
               onClick={() => setSmsOpen(true)}
               disabled={twilioLive === false}
-              title={twilioLive === false ? "Configure Twilio in Settings → Integrations" : undefined}
+              title={twilioLive === false ? "Texting is not set up yet" : undefined}
             >
-              SMS blast
+              Text the chapter
             </Button>
             <Button variant="secondary" size="sm" className="officer-touch" icon={<Mail size={14} />} onClick={() => setEmailBlastOpen(true)}>
               Email blast
@@ -205,7 +256,8 @@ export default function CommsPage() {
           { id: "announcements", label: "Announcements", count: announcements.length },
           { id: "templates", label: "Templates" },
           { id: "schedule", label: "Scheduled" },
-          { id: "sms", label: "SMS" },
+          ...(canManageComms ? [{ id: "sent", label: "Sent messages" }] : []),
+          { id: "sms", label: "Texts" },
         ]}
         active={tab}
         onChange={setTab}
@@ -259,6 +311,10 @@ export default function CommsPage() {
         />
       )}
 
+      {tab === "sent" && orgId && canManageComms && (
+        <SentMessagesPanel orgId={orgId} userId={userId ?? null} refreshKey={sentRefresh} />
+      )}
+
       {tab === "sms" && (
         <Card>
           {twilioLive === false && (
@@ -270,34 +326,67 @@ export default function CommsPage() {
             />
           )}
           {twilioLive === true && (
-            <Alert type="success" title="Twilio connected" description="SMS blasts will send to active members with phone numbers on file." className="mb-3" />
+            <Alert type="success" title="Texting is set up" description="Texts go to the members you pick who have a phone number on the roster." className="mb-3" />
           )}
           <p className="text-sm text-muted-foreground mb-3">
-            Quiet hours (9pm–9am) apply. Members must have a phone number on their roster profile.
+            Texts are not sent from 9 PM to 9 AM; they wait until morning. A text to the whole chapter needs a second officer to approve it, unless it is an emergency.
             {orgName ? (
               <> Messages are sent as <span className="font-medium text-foreground">{orgName}: your text</span> — edit the chapter name in Settings → Profile.</>
             ) : null}
           </p>
           <Button size="sm" onClick={() => setSmsOpen(true)} disabled={twilioLive === false}>
-            Compose SMS blast
+            Write a text
           </Button>
         </Card>
       )}
 
-      <Modal open={smsOpen} onClose={() => setSmsOpen(false)} title="SMS blast" footer={
+      <Modal open={smsOpen} onClose={() => setSmsOpen(false)} title="Text the chapter" footer={
         <>
           <Button variant="secondary" onClick={() => setSmsOpen(false)}>Cancel</Button>
-          <Button onClick={sendSmsBlast} disabled={!smsDraft.body.trim()}>Send SMS</Button>
+          <Button onClick={sendSmsBlast} disabled={!smsDraft.body.trim() || smsSending || !smsPreview || smsPreview.willReceive === 0}>
+            {smsDraft.emergency ? "Send emergency text" : smsPreview?.needsApproval ? "Save for approval" : "Send text"}
+          </Button>
         </>
       }>
         <div className="space-y-3">
-          <Textarea label="Message" value={smsDraft.body} onChange={(e) => setSmsDraft({ ...smsDraft, body: e.target.value })} placeholder="Chapter meeting tomorrow at 7pm..." />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium" htmlFor="sms-audience">Who gets it</label>
+            <select
+              id="sms-audience"
+              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              value={smsDraft.audience}
+              onChange={(e) => setSmsDraft({ ...smsDraft, audience: e.target.value })}
+            >
+              <option value="active">Everyone in the chapter</option>
+              {COMMS_AUDIENCES.filter((a) => a.value !== "all").map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+            </select>
+          </div>
+          <Textarea label="Message" value={smsDraft.body} onChange={(e) => setSmsDraft({ ...smsDraft, body: e.target.value })} placeholder="Chapter meeting tomorrow at 7 PM..." />
           {orgName && smsDraft.body.trim() && (
             <p className="text-xs text-muted-foreground rounded-lg bg-surface-1 p-2">
               Preview: <span className="text-foreground">{orgName}: {smsDraft.body.trim()} Reply STOP to opt out.</span>
             </p>
           )}
-          <Alert type="warning" title="Only members with phone numbers receive SMS. PNM texting remains on the PNM page with consent tracking." />
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" className="rounded" checked={smsDraft.emergency} onChange={(e) => setSmsDraft({ ...smsDraft, emergency: e.target.checked })} />
+            <span className="text-sm">This is an emergency (sends now, skips approval and quiet hours, and is recorded)</span>
+          </label>
+          {smsPreview ? (
+            <Alert
+              type={smsPreview.willReceive === 0 ? "warning" : "info"}
+              title={`${smsPreview.willReceive} ${smsPreview.willReceive === 1 ? "person" : "people"} will get this text`}
+              description={[
+                smsPreview.noContact > 0 ? `${smsPreview.noContact} have no phone number on the roster.` : "",
+                smsPreview.turnedOff > 0 ? `${smsPreview.turnedOff} turned off texts.` : "",
+                smsPreview.optedOut > 0 ? `${smsPreview.optedOut} replied STOP.` : "",
+                smsPreview.needsApproval ? "A second officer has to approve a text to the whole chapter." : "",
+              ].filter(Boolean).join(" ") || undefined}
+            />
+          ) : smsPreviewError ? (
+            <Alert type="error" title={smsPreviewError} />
+          ) : (
+            <p className="text-xs text-muted-foreground">Counting who will get it...</p>
+          )}
         </div>
       </Modal>
 
@@ -332,10 +421,10 @@ export default function CommsPage() {
           {twilioLive ? (
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" className="rounded" checked={draft.sendSms} onChange={(e) => setDraft({ ...draft, sendSms: e.target.checked })} />
-              <span className="text-sm">Also send as SMS to members with phone numbers</span>
+              <span className="text-sm">Also send as a text to members with phone numbers</span>
             </label>
           ) : twilioLive === false ? (
-            <p className="text-xs text-muted-foreground">Connect Twilio in Settings → Integrations to text announcements.</p>
+            <p className="text-xs text-muted-foreground">Texting is not set up yet. The chapter owner can finish setup in Settings, under Integrations.</p>
           ) : null}
         </div>
       </Modal>
@@ -345,10 +434,10 @@ export default function CommsPage() {
           <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" value={scheduleDraft.channel} onChange={(e) => setScheduleDraft({ ...scheduleDraft, channel: e.target.value })}>
             <option value="announcement">In-app announcement</option>
             <option value="email">Email blast</option>
-            <option value="sms" disabled={twilioLive === false}>SMS blast (Twilio)</option>
+            <option value="sms" disabled={twilioLive === false}>Text message</option>
           </select>
           {scheduleDraft.channel === "sms" && twilioLive === false && (
-            <Alert type="warning" title="Configure Twilio before scheduling SMS" />
+            <Alert type="warning" title="Texting is not set up yet" description="The chapter owner can finish setup in Settings, under Integrations." />
           )}
           <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" placeholder="Title / subject" value={scheduleDraft.title} onChange={(e) => setScheduleDraft({ ...scheduleDraft, title: e.target.value })} />
           <Textarea placeholder="Message body..." value={scheduleDraft.body} onChange={(e) => setScheduleDraft({ ...scheduleDraft, body: e.target.value })} />

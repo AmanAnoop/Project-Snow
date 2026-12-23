@@ -13,7 +13,7 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
 
   if (!push.checkSupport()) {
     return compact ? null : (
-      <Alert type="info" title="Push not supported" description="Your browser does not support push notifications." />
+      <Alert type="info" title="This browser can't show alerts" description="Try a different browser, or add TouseOS to your phone's home screen." />
     );
   }
 
@@ -27,7 +27,7 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
   return (
     <Card padding={compact ? "sm" : "md"}>
       <CardHeader
-        title="Browser push"
+        title="Phone and browser alerts"
         description="Get alerts even when TouseOS is in the background"
         icon={push.subscribed ? <BellRing size={16} className="text-greek-600" /> : <Bell size={16} />}
         action={<Badge label={statusLabel} color={statusColor} dot />}
@@ -36,8 +36,8 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
       {!push.vapidConfigured && (
         <Alert
           type="warning"
-          title="Push not configured"
-          description="Add NEXT_PUBLIC_VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to enable server push delivery."
+          title="Phone and browser alerts are not set up yet"
+          description="The chapter owner needs to finish setup before alerts can reach your phone or browser. You still see every alert here."
           className="mb-3"
         />
       )}
@@ -45,8 +45,8 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
       {push.permission === "denied" && (
         <Alert
           type="warning"
-          title="Notifications blocked"
-          description="Enable notifications in your browser settings for this site, then try again."
+          title="Alerts are blocked for this site"
+          description="Turn on notifications for TouseOS in your browser or phone settings, then try again."
           className="mb-3"
         />
       )}
@@ -60,7 +60,7 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
             disabled={!push.vapidConfigured || push.permission === "denied"}
             icon={<Bell size={14} />}
           >
-            Enable push
+            Turn on alerts
           </Button>
         ) : (
           <Button
@@ -70,7 +70,7 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
             loading={push.loading}
             icon={<BellOff size={14} />}
           >
-            Disable push
+            Turn off alerts
           </Button>
         )}
       </div>

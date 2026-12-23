@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { filterPendingInvites, filterRosterMembers, isPendingInvite } from "@/lib/member-filters";
+import {
+  applyProfileVisibility,
+  filterPendingInvites,
+  filterRosterMembers,
+  isPendingInvite,
+  mergePrivateDetails,
+  MEMBER_PUBLIC_COLUMNS,
+  type MemberPrivateDetails,
+} from "@/lib/member-filters";
 import { enrichMemberPhotos } from "@/lib/member-photo";
 import type { MemberProfile } from "@/types";
 
@@ -44,15 +52,30 @@ export async function GET(request: Request) {
   const scope = searchParams.get("scope") ?? "roster";
   const includePayments = searchParams.get("include_payments") === "1";
 
-  const { data, error } = await supabase
-    .from("member_profiles")
-    .select("*")
-    .eq("org_id", orgId)
-    .order("full_name");
+  // Phone, birthday, emergency contacts and notes are not readable from the
+  // table by members (migration 210); officers get them through
+  // member_private_details, and everyone gets their own.
+  const [{ data, error }, { data: isOfficer }, { data: privateRows, error: privateError }] = await Promise.all([
+    supabase
+      .from("member_profiles")
+      .select(MEMBER_PUBLIC_COLUMNS)
+      .eq("org_id", orgId)
+      .order("full_name"),
+    supabase.rpc("is_org_officer", { p_org_id: orgId }),
+    supabase.rpc("member_private_details", { p_org_id: orgId }),
+  ]);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[members] roster read failed", error.message);
+    return NextResponse.json({ error: "Could not load the roster. Try again." }, { status: 500 });
+  }
+  if (privateError) console.error("[members] private details read failed", privateError.message);
 
-  const withAvatars = await attachProfileAvatars(supabase, (data ?? []) as MemberProfile[]);
+  const visible = applyProfileVisibility(
+    mergePrivateDetails((data ?? []) as unknown as MemberProfile[], privateRows as MemberPrivateDetails[] | null),
+    { userId: user.id, isOfficer: isOfficer === true },
+  );
+  const withAvatars = await attachProfileAvatars(supabase, visible as MemberProfile[]);
   const enriched = enrichMemberPhotos(withAvatars);
 
   let members = enriched;
@@ -109,29 +132,45 @@ export async function POST(request: Request) {
   const body = await request.json();
   const { orgId, fullName, email, phone, role, classYear, major, hometown } = body;
 
+  if (!orgId || !String(fullName ?? "").trim() || !String(email ?? "").trim()) {
+    return NextResponse.json({ error: "Add a name and an email." }, { status: 400 });
+  }
+  // Roster entries start as general members; seats are given with an officer
+  // invite or in Settings.
+  if (role && !["general_member", "player"].includes(String(role))) {
+    return NextResponse.json(
+      { error: "Add them as a member first, then give them a seat in Settings." },
+      { status: 400 },
+    );
+  }
+
   const { data, error } = await supabase.from("member_profiles").insert({
     org_id: orgId,
-    full_name: fullName,
-    email,
+    full_name: String(fullName).trim(),
+    email: String(email).trim().toLowerCase(),
     phone,
     role: role ?? "general_member",
     class_year: classYear,
     major,
     hometown,
-  }).select().single();
+  }).select(MEMBER_PUBLIC_COLUMNS).single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error || !data) {
+    console.error("[members] add failed", error?.message);
+    return NextResponse.json({ error: "Could not add this member. Check that you manage the roster." }, { status: 500 });
+  }
+  const created = data as unknown as { id: string };
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
     actor_id: user.id,
     action: "member_created",
     resource_type: "member_profiles",
-    resource_id: data.id,
+    resource_id: created.id,
     metadata: { full_name: fullName, email },
   });
 
-  return NextResponse.json(data, { status: 201 });
+  return NextResponse.json(created, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -162,6 +201,9 @@ export async function DELETE(request: Request) {
     .eq("id", id)
     .eq("org_id", orgId);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[members] invite removal failed", error.message);
+    return NextResponse.json({ error: "Could not remove this invite. Try again." }, { status: 500 });
+  }
   return NextResponse.json({ success: true });
 }

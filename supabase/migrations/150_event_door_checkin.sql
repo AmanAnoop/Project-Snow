@@ -159,7 +159,7 @@ BEGIN
       RAISE EXCEPTION 'We couldn''t find that person on this event.' USING ERRCODE = 'P0002';
     END IF;
     IF v_was THEN
-      UPDATE public.event_rsvps SET checked_in = false, checked_in_at = NULL WHERE id = v_found;
+      UPDATE public.event_rsvps SET checked_in = false, checked_in_at = NULL, check_in_method = NULL WHERE id = v_found;
     END IF;
   ELSE
     RAISE EXCEPTION 'Choose whose check-in to undo.' USING ERRCODE = 'P0001';

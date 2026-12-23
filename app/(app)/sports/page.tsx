@@ -36,7 +36,8 @@ export default async function SportsPage() {
 
   if (!isOfficer) {
     const [profileRes, eventsRes, tasksRes, assigneesRes, tripsRes] = await Promise.all([
-      supabase.from("member_profiles").select("*").eq("org_id", orgId).eq("user_id", userId).maybeSingle(),
+      // Own roster row: the table no longer hands out whole rows (migration 218).
+      supabase.rpc("my_member_profile", { p_org_id: orgId }).maybeSingle(),
       supabase.from("events").select("id, title, starts_at, type").eq("org_id", orgId).gte("starts_at", new Date().toISOString()).order("starts_at").limit(5),
       supabase.from("tasks").select("id, title, status, priority, due_date, assignee_name, assigned_to").eq("org_id", orgId).neq("status", "done").neq("status", "cancelled").order("due_date").limit(12),
       supabase.from("task_assignees").select("task_id").eq("user_id", userId),

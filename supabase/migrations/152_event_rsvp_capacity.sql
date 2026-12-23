@@ -13,6 +13,10 @@
 
 ALTER TABLE public.event_rsvps ADD COLUMN IF NOT EXISTS waitlisted_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_event_rsvps_event_status ON public.event_rsvps(event_id, status);
+-- People already waiting keep their place: their line position is when they
+-- RSVP'd. (Only rows with no time yet; safe to run twice.)
+UPDATE public.event_rsvps SET waitlisted_at = created_at
+WHERE status = 'waitlist' AND waitlisted_at IS NULL;
 
 CREATE OR REPLACE FUNCTION public.event_lock(p_event_id uuid)
 RETURNS void LANGUAGE sql VOLATILE SET search_path = '' AS $$
@@ -32,10 +36,15 @@ DECLARE
   v_org uuid;
   v_going integer;
 BEGIN
-  -- clock_timestamp, not now(): the place in line follows the order in which
-  -- people got the lock, not when their request started.
-  IF NEW.status = 'waitlist' AND NEW.waitlisted_at IS NULL THEN
-    NEW.waitlisted_at := clock_timestamp();
+  -- The place in line is set here, never by the person: a member cannot move
+  -- themselves up by sending an earlier time. clock_timestamp, not now(), so
+  -- the order follows who got the lock first, not when a request started.
+  IF NEW.status = 'waitlist' THEN
+    IF TG_OP = 'UPDATE' AND OLD.status = 'waitlist' AND OLD.waitlisted_at IS NOT NULL THEN
+      NEW.waitlisted_at := OLD.waitlisted_at;
+    ELSIF NEW.waitlisted_at IS NULL OR public.is_end_user_session() THEN
+      NEW.waitlisted_at := clock_timestamp();
+    END IF;
   END IF;
 
   IF NEW.status IS DISTINCT FROM 'going' THEN
@@ -77,12 +86,13 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.trg_event_rsvps_capacity() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS event_rsvps_capacity ON public.event_rsvps;
-CREATE TRIGGER event_rsvps_capacity BEFORE INSERT OR UPDATE OF status ON public.event_rsvps
+CREATE TRIGGER event_rsvps_capacity BEFORE INSERT OR UPDATE OF status, waitlisted_at ON public.event_rsvps
   FOR EACH ROW EXECUTE FUNCTION public.trg_event_rsvps_capacity();
 
--- Someone who was going cancels: move the longest-waiting person up.
-CREATE OR REPLACE FUNCTION public.trg_event_rsvps_promote_waitlist()
-RETURNS trigger
+-- Move people up from the waitlist while there are free spots, longest
+-- waiting first, and tell each one in the app (no text or email).
+CREATE OR REPLACE FUNCTION public.event_promote_waitlist(p_event_id uuid)
+RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
@@ -92,6 +102,49 @@ DECLARE
   v_going integer;
   v_next public.event_rsvps;
   v_user uuid;
+  v_moved integer := 0;
+BEGIN
+  SELECT * INTO v_event FROM public.events WHERE id = p_event_id;
+  IF v_event.id IS NULL OR v_event.rsvp_limit IS NULL OR v_event.rsvp_limit <= 0
+     OR v_event.status IN ('cancelled', 'past') THEN
+    RETURN 0;
+  END IF;
+
+  PERFORM public.event_lock(p_event_id);
+  LOOP
+    SELECT count(*) INTO v_going FROM public.event_rsvps WHERE event_id = p_event_id AND status = 'going';
+    EXIT WHEN v_going >= v_event.rsvp_limit;
+
+    SELECT * INTO v_next FROM public.event_rsvps
+    WHERE event_id = p_event_id AND status = 'waitlist'
+    ORDER BY coalesce(waitlisted_at, created_at), created_at, id
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED;
+    EXIT WHEN v_next.id IS NULL;
+
+    UPDATE public.event_rsvps SET status = 'going', waitlisted_at = NULL WHERE id = v_next.id;
+    v_moved := v_moved + 1;
+
+    v_user := coalesce(v_next.user_id, (SELECT user_id FROM public.member_profiles WHERE id = v_next.member_id));
+    IF v_user IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, org_id, type, title, body, link)
+      VALUES (v_user, v_event.org_id, 'event_waitlist_promoted', 'A spot opened up',
+        'You''re now going to ' || v_event.title || '.', '/events/' || v_event.id::text);
+    END IF;
+    v_next := NULL;
+  END LOOP;
+  RETURN v_moved;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.event_promote_waitlist(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Someone who was going cancels (or their RSVP is removed).
+CREATE OR REPLACE FUNCTION public.trg_event_rsvps_promote_waitlist()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND (OLD.status IS DISTINCT FROM 'going' OR NEW.status = 'going') THEN
     RETURN NULL;
@@ -99,36 +152,7 @@ BEGIN
   IF TG_OP = 'DELETE' AND OLD.status IS DISTINCT FROM 'going' THEN
     RETURN NULL;
   END IF;
-
-  SELECT * INTO v_event FROM public.events WHERE id = OLD.event_id;
-  IF v_event.id IS NULL OR v_event.rsvp_limit IS NULL OR v_event.rsvp_limit <= 0
-     OR v_event.status IN ('cancelled', 'past') THEN
-    RETURN NULL;
-  END IF;
-
-  PERFORM public.event_lock(OLD.event_id);
-  SELECT count(*) INTO v_going FROM public.event_rsvps WHERE event_id = OLD.event_id AND status = 'going';
-  IF v_going >= v_event.rsvp_limit THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT * INTO v_next FROM public.event_rsvps
-  WHERE event_id = OLD.event_id AND status = 'waitlist'
-  ORDER BY coalesce(waitlisted_at, created_at), created_at, id
-  LIMIT 1
-  FOR UPDATE SKIP LOCKED;
-  IF v_next.id IS NULL THEN
-    RETURN NULL;
-  END IF;
-
-  UPDATE public.event_rsvps SET status = 'going' WHERE id = v_next.id;
-
-  v_user := coalesce(v_next.user_id, (SELECT user_id FROM public.member_profiles WHERE id = v_next.member_id));
-  IF v_user IS NOT NULL THEN
-    INSERT INTO public.notifications (user_id, org_id, type, title, body, link)
-    VALUES (v_user, v_event.org_id, 'event_waitlist_promoted', 'A spot opened up',
-      'You''re now going to ' || v_event.title || '.', '/events/' || v_event.id::text);
-  END IF;
+  PERFORM public.event_promote_waitlist(OLD.event_id);
   RETURN NULL;
 END;
 $$;
@@ -136,6 +160,35 @@ REVOKE ALL ON FUNCTION public.trg_event_rsvps_promote_waitlist() FROM PUBLIC, an
 DROP TRIGGER IF EXISTS event_rsvps_promote_waitlist ON public.event_rsvps;
 CREATE TRIGGER event_rsvps_promote_waitlist AFTER UPDATE OF status OR DELETE ON public.event_rsvps
   FOR EACH ROW EXECUTE FUNCTION public.trg_event_rsvps_promote_waitlist();
+
+-- An officer raises the limit (or removes it): the waitlist moves up into the new spots.
+CREATE OR REPLACE FUNCTION public.trg_events_limit_promote_waitlist()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.rsvp_limit IS NOT NULL AND NEW.rsvp_limit > coalesce(OLD.rsvp_limit, 0) THEN
+    PERFORM public.event_promote_waitlist(NEW.id);
+  ELSIF NEW.rsvp_limit IS NULL AND OLD.rsvp_limit IS NOT NULL THEN
+    -- No limit any more: everyone waiting is in, and each is told in the app.
+    INSERT INTO public.notifications (user_id, org_id, type, title, body, link)
+    SELECT coalesce(r.user_id, mp.user_id), NEW.org_id, 'event_waitlist_promoted', 'A spot opened up',
+      'You''re now going to ' || NEW.title || '.', '/events/' || NEW.id::text
+    FROM public.event_rsvps r
+    LEFT JOIN public.member_profiles mp ON mp.id = r.member_id
+    WHERE r.event_id = NEW.id AND r.status = 'waitlist' AND coalesce(r.user_id, mp.user_id) IS NOT NULL;
+    UPDATE public.event_rsvps SET status = 'going', waitlisted_at = NULL
+    WHERE event_id = NEW.id AND status = 'waitlist';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.trg_events_limit_promote_waitlist() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS events_limit_promote_waitlist ON public.events;
+CREATE TRIGGER events_limit_promote_waitlist AFTER UPDATE OF rsvp_limit ON public.events
+  FOR EACH ROW EXECUTE FUNCTION public.trg_events_limit_promote_waitlist();
 
 -- The member's own RSVP, in one step. Returns the status that was saved and,
 -- for the waitlist, the member's place in line.
@@ -180,6 +233,8 @@ BEGIN
   VALUES (p_event_id, v_member, v_uid, p_status)
   ON CONFLICT (event_id, member_id) DO UPDATE
     SET status = CASE
+          -- Someone already going stays going, even if the event is now over its limit.
+          WHEN public.event_rsvps.status = 'going' AND EXCLUDED.status IN ('going', 'waitlist') THEN 'going'
           WHEN EXCLUDED.status = 'going' AND public.event_rsvps.status = 'waitlist' THEN 'waitlist'
           ELSE EXCLUDED.status END,
         user_id = EXCLUDED.user_id,
