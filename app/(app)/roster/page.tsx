@@ -11,6 +11,7 @@ import {
 } from "@/components/ui";
 import { downloadCsv } from "@/lib/utils";
 import { can } from "@/lib/permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { MemberProfile } from "@/types";
 import { MemberTable } from "@/components/roster/member-table";
 import { SportsEligibilitySummary } from "@/components/roster/sports-eligibility-summary";
@@ -112,7 +113,8 @@ export default function RosterPage() {
   }, [orgId]);
 
   const showPayment = can(myRole, "view_payments") || can(myRole, "manage_payments");
-  const canEditRoster = can(myRole, "edit_roster");
+  const permissions = usePermissions();
+  const canEditRoster = !permissions.loading && permissions.can("edit_roster");
 
   const filtered = members.filter((m) => {
     const q = query.toLowerCase();

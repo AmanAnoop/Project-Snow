@@ -28,145 +28,130 @@ export type RoleName =
   | "player"
   | "campus_rec_admin";
 
-export type Permission =
-  | "view_roster"
-  | "edit_roster"
-  | "view_payments"
-  | "manage_payments"
-  | "view_recruitment"
-  | "manage_recruitment"
-  | "send_mass_texts"
-  | "manage_events"
-  | "manage_guest_lists"
-  | "view_incidents"
-  | "manage_incidents"
-  | "view_photos"
-  | "approve_photos"
-  | "view_standards"
-  | "manage_standards"
-  | "view_documents"
-  | "manage_documents"
-  | "view_reports"
-  | "manage_org_settings"
-  | "manage_budget"
-  | "manage_housing"
-  | "manage_nme"
-  | "view_injuries"
-  | "manage_injuries"
-  | "manage_waivers"
-  | "manage_tryouts"
-  | "manage_travel"
-  | "manage_equipment"
-  | "manage_vendors"
-  | "manage_alumni"
-  | "admin";
+export const PERMISSION_KEYS = [
+  "view_roster",
+  "edit_roster",
+  "view_payments",
+  "manage_payments",
+  "view_recruitment",
+  "manage_recruitment",
+  "send_mass_texts",
+  "manage_events",
+  "manage_guest_lists",
+  "view_incidents",
+  "manage_incidents",
+  "view_photos",
+  "approve_photos",
+  "view_standards",
+  "manage_standards",
+  "view_documents",
+  "manage_documents",
+  "view_reports",
+  "manage_org_settings",
+  "manage_budget",
+  "manage_housing",
+  "manage_nme",
+  "view_injuries",
+  "manage_injuries",
+  "manage_waivers",
+  "manage_tryouts",
+  "manage_travel",
+  "manage_equipment",
+  "manage_vendors",
+  "manage_alumni",
+  "admin",
+  "manage_philanthropy",
+  "manage_social",
+  "manage_governance",
+  "manage_study_hours",
+  "manage_points",
+  "manage_forms",
+  "manage_tasks",
+  "manage_club",
+  "send_announcements",
+  "scan_tickets",
+  "manage_interchapter",
+  "view_team_dues",
+] as const;
 
-const ALL: Permission[] = [
-  "view_roster","edit_roster","view_payments","manage_payments",
-  "view_recruitment","manage_recruitment","send_mass_texts",
-  "manage_events","manage_guest_lists","view_incidents","manage_incidents",
-  "view_photos","approve_photos","view_standards","manage_standards",
-  "view_documents","manage_documents","view_reports","manage_org_settings",
-  "manage_budget","manage_housing","manage_nme","view_injuries",
-  "manage_injuries","manage_waivers","manage_tryouts","manage_travel",
-  "manage_equipment","manage_vendors","manage_alumni","admin",
-];
+export type Permission = (typeof PERMISSION_KEYS)[number];
 
-const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
-  owner: ALL,
-  president: ALL,
-  vice_president: [
-    "view_roster","edit_roster","view_payments","manage_payments","manage_events",
-    "manage_guest_lists","view_incidents","manage_incidents","view_photos",
-    "approve_photos","view_standards","manage_standards","view_documents",
-    "manage_documents","view_reports","manage_org_settings","manage_budget",
-    "manage_nme","manage_vendors","manage_alumni",
-  ],
-  treasurer: [
-    "view_roster","view_payments","manage_payments","view_reports",
-    "manage_budget","view_documents","manage_documents",
-  ],
-  secretary: [
-    "view_roster","edit_roster","manage_events","view_documents",
-    "manage_documents","view_reports","manage_org_settings",
-  ],
-  social_chair: [
-    "view_roster","manage_events","manage_guest_lists","view_photos",
-    "approve_photos","view_documents","view_reports",
-  ],
-  recruitment_chair: [
-    "view_roster","manage_events","view_recruitment","manage_recruitment",
-    "send_mass_texts","view_photos","view_reports",
-  ],
-  risk_manager: [
-    "view_roster","manage_events","manage_guest_lists","view_incidents",
-    "manage_incidents","view_documents","manage_documents","view_reports",
-  ],
-  philanthropy_chair: [
-    "view_roster","manage_events","view_photos","view_documents",
-    "manage_documents","view_reports","manage_alumni",
-  ],
-  alumni_chair: [
-    "view_roster","view_reports","manage_alumni","view_documents",
-  ],
-  nme_chair: [
-    "view_roster","manage_events","manage_nme","view_documents",
-    "manage_documents","view_reports",
-  ],
-  standards_chair: [
-    "view_roster","view_standards","manage_standards","view_incidents",
-    "manage_incidents","view_reports",
-  ],
-  pr_chair: [
-    "view_roster","manage_events","view_photos","approve_photos",
-    "view_documents","view_reports",
-  ],
-  advisor: [
-    "view_roster","view_payments","view_incidents","manage_incidents",
-    "view_standards","manage_standards","view_reports","view_documents",
-    "view_injuries",
-  ],
-  general_member: [
-    "view_roster","view_photos","view_documents",
-  ],
-  alumni: ["view_roster","view_photos"],
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  view_roster: "View the roster",
+  edit_roster: "Edit the roster",
+  view_payments: "View chapter payments",
+  manage_payments: "Manage chapter payments",
+  view_recruitment: "View recruitment records",
+  manage_recruitment: "Manage recruitment",
+  send_mass_texts: "Send group texts",
+  manage_events: "Manage events",
+  manage_guest_lists: "Manage guest lists",
+  view_incidents: "View incident reports",
+  manage_incidents: "Manage incident reports",
+  view_photos: "View photos",
+  approve_photos: "Approve photos",
+  view_standards: "View standards cases",
+  manage_standards: "Manage standards cases",
+  view_documents: "View documents",
+  manage_documents: "Manage documents",
+  view_reports: "View reports",
+  manage_org_settings: "Edit chapter settings",
+  manage_budget: "Manage the budget",
+  manage_housing: "Manage rooms and housing",
+  manage_nme: "Manage new member education",
+  view_injuries: "View injury reports",
+  manage_injuries: "Manage injury reports",
+  manage_waivers: "Manage waivers",
+  manage_tryouts: "Manage tryouts",
+  manage_travel: "Manage travel",
+  manage_equipment: "Manage equipment",
+  manage_vendors: "Manage vendors",
+  manage_alumni: "Manage alumni activities",
+  admin: "Use organization administration",
+  manage_philanthropy: "Manage philanthropy campaigns",
+  manage_social: "Manage the social calendar",
+  manage_governance: "Manage meetings and votes",
+  manage_study_hours: "Manage study hours",
+  manage_points: "Manage points",
+  manage_forms: "Manage forms",
+  manage_tasks: "Manage chapter tasks",
+  manage_club: "Manage club settings",
+  send_announcements: "Send announcements",
+  scan_tickets: "Scan event tickets",
+  manage_interchapter: "Manage interchapter activities",
+  view_team_dues: "View team dues",
+};
+
+export const NON_DELEGABLE_PERMISSIONS: readonly Permission[] = ["admin", "manage_budget", "manage_payments", "view_payments", "view_team_dues"];
+
+const ROLE_PERMISSIONS: Record<RoleName, readonly Permission[]> = {
+  owner: PERMISSION_KEYS,
+  president: PERMISSION_KEYS,
+  vice_president: ["view_roster", "edit_roster", "view_payments", "manage_payments", "manage_events", "manage_guest_lists", "view_incidents", "manage_incidents", "view_photos", "approve_photos", "view_standards", "manage_standards", "view_documents", "manage_documents", "view_reports", "manage_org_settings", "manage_budget", "manage_housing", "manage_nme", "manage_tryouts", "manage_vendors", "manage_alumni", "manage_philanthropy", "manage_social", "manage_governance", "manage_study_hours", "manage_points", "manage_forms", "manage_tasks", "manage_club", "send_announcements", "scan_tickets", "manage_interchapter"],
+  treasurer: ["view_roster", "view_payments", "manage_payments", "view_documents", "manage_documents", "view_reports", "manage_budget", "manage_housing", "manage_philanthropy", "manage_social", "manage_forms", "manage_tasks", "manage_interchapter", "view_team_dues"],
+  secretary: ["view_roster", "edit_roster", "manage_events", "view_documents", "manage_documents", "view_reports", "manage_tryouts", "manage_philanthropy", "manage_social", "manage_governance", "manage_study_hours", "manage_points", "manage_forms", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  social_chair: ["view_roster", "manage_events", "manage_guest_lists", "view_photos", "approve_photos", "view_documents", "view_reports", "manage_philanthropy", "manage_social", "manage_points", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  recruitment_chair: ["view_roster", "view_recruitment", "manage_recruitment", "send_mass_texts", "manage_events", "view_photos", "view_reports", "manage_philanthropy", "manage_social", "manage_points", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  risk_manager: ["view_roster", "manage_events", "manage_guest_lists", "view_incidents", "manage_incidents", "view_documents", "manage_documents", "view_reports", "manage_philanthropy", "manage_social", "manage_points", "manage_forms", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  philanthropy_chair: ["view_roster", "manage_events", "view_photos", "view_documents", "manage_documents", "view_reports", "manage_alumni", "manage_philanthropy", "manage_social", "manage_points", "manage_forms", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  alumni_chair: ["view_roster", "view_documents", "view_reports", "manage_alumni", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter"],
+  nme_chair: ["view_roster", "manage_events", "view_documents", "manage_documents", "view_reports", "manage_nme", "manage_philanthropy", "manage_social", "manage_points", "manage_forms", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  standards_chair: ["view_roster", "view_incidents", "manage_incidents", "view_standards", "manage_standards", "view_reports", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter"],
+  pr_chair: ["view_roster", "manage_events", "view_photos", "approve_photos", "view_documents", "view_reports", "manage_philanthropy", "manage_social", "manage_points", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  advisor: ["view_roster", "view_payments", "view_incidents", "manage_incidents", "view_standards", "manage_standards", "view_documents", "view_reports", "manage_org_settings", "view_injuries", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter", "view_team_dues"],
+  general_member: ["view_roster", "view_photos", "view_documents"],
+  alumni: ["view_roster", "view_photos"],
   parent: [],
-  university_admin: [
-    "view_roster","view_reports","view_incidents","view_standards",
-  ],
-  // Sports
-  captain: [
-    "view_roster","edit_roster","manage_events","manage_guest_lists",
-    "view_photos","approve_photos","view_documents","manage_documents",
-    "view_reports","manage_travel","manage_tryouts","view_injuries",
-    "manage_injuries","manage_waivers","manage_equipment",
-  ],
-  co_captain: [
-    "view_roster","edit_roster","manage_events","view_photos",
-    "view_documents","view_reports","manage_travel","view_injuries",
-  ],
-  coach: [
-    "view_roster","edit_roster","manage_events","view_reports",
-    "view_injuries","manage_injuries","manage_tryouts",
-  ],
-  travel_coordinator: [
-    "view_roster","manage_travel","view_payments","view_reports",
-    "manage_waivers",
-  ],
-  equipment_manager: [
-    "view_roster","manage_equipment","view_reports",
-  ],
-  safety_officer: [
-    "view_roster","view_incidents","manage_incidents","view_injuries",
-    "manage_injuries","manage_waivers","view_reports",
-  ],
-  tryout_coordinator: [
-    "view_roster","manage_tryouts","manage_events","view_reports",
-  ],
-  player: ["view_roster","view_photos","view_documents"],
-  campus_rec_admin: [
-    "view_roster","view_reports","view_incidents","manage_waivers",
-  ],
+  university_admin: ["view_roster", "view_incidents", "view_standards", "view_reports"],
+  captain: ["view_roster", "edit_roster", "manage_events", "manage_guest_lists", "view_photos", "approve_photos", "view_documents", "manage_documents", "view_reports", "view_injuries", "manage_injuries", "manage_waivers", "manage_tryouts", "manage_travel", "manage_equipment", "manage_philanthropy", "manage_social", "manage_study_hours", "manage_points", "manage_forms", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter", "view_team_dues"],
+  co_captain: ["view_roster", "edit_roster", "manage_events", "view_photos", "view_documents", "view_reports", "view_injuries", "manage_tryouts", "manage_travel", "manage_philanthropy", "manage_social", "manage_study_hours", "manage_points", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter"],
+  coach: ["view_roster", "edit_roster", "manage_events", "view_reports", "view_injuries", "manage_injuries", "manage_tryouts", "manage_philanthropy", "manage_social", "manage_study_hours", "manage_points", "manage_tasks", "send_announcements", "scan_tickets", "manage_interchapter", "view_team_dues"],
+  travel_coordinator: ["view_roster", "view_reports", "manage_waivers", "manage_travel", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter"],
+  equipment_manager: ["view_roster", "view_reports", "manage_equipment", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter"],
+  safety_officer: ["view_roster", "view_incidents", "manage_incidents", "view_reports", "view_injuries", "manage_injuries", "manage_waivers", "manage_philanthropy", "manage_social", "manage_tasks", "manage_interchapter"],
+  tryout_coordinator: ["view_roster", "view_reports", "manage_tryouts"],
+  player: ["view_roster", "view_photos", "view_documents"],
+  campus_rec_admin: ["view_roster", "view_incidents", "view_reports", "manage_waivers"],
 };
 
 export function can(role: RoleName, permission: Permission): boolean {
@@ -174,7 +159,7 @@ export function can(role: RoleName, permission: Permission): boolean {
 }
 
 export function getRolePermissions(role: RoleName): Permission[] {
-  return ROLE_PERMISSIONS[role] ?? [];
+  return [...(ROLE_PERMISSIONS[role] ?? [])];
 }
 
 export const GREEK_ROLES: RoleName[] = [

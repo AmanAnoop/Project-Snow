@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { PERMISSION_KEYS } from "@/lib/permissions";
 import { loadPositions } from "@/lib/positions-db";
-import { POSITION_ADMIN_ROLES, uniquePositionKey } from "@/lib/positions";
+import { POSITION_EDITOR_ROLES, uniquePositionKey } from "@/lib/positions";
 
-/** Positions with their current holders. Any member can read. */
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid }) },
   async ({ supabase, orgId }) => NextResponse.json({ positions: await loadPositions(supabase, orgId) }),
@@ -12,46 +13,54 @@ export const GET = orgRoute(
 
 const title = z.string().trim().min(2, "Give the position a name").max(80);
 const description = z.string().trim().max(300).nullable().optional();
+const permissions = z.array(z.enum(PERMISSION_KEYS)).max(PERMISSION_KEYS.length).optional();
 
-/** Add a position (e.g. "House Manager"). */
+function saveError(error: PostgrestError) {
+  if (["42501", "22023"].includes(error.code)) return jsonError(error.message, error.code === "42501" ? 403 : 400);
+  if (error.code === "P0002") return jsonError("Position not found.", 404);
+  if (error.code === "23505") return jsonError("There is already a position with that name.", 409);
+  throw error;
+}
+
+async function save(
+  supabase: SupabaseClient,
+  orgId: string,
+  positionId: string | null,
+  key: string | null,
+  body: { title?: string; description?: string | null; permissions?: readonly string[] },
+) {
+  const { data, error } = await supabase.rpc("save_org_position", {
+    p_org_id: orgId,
+    p_position_id: positionId,
+    p_key: key,
+    p_title: body.title ?? null,
+    p_description: body.description ?? null,
+    p_set_description: body.description !== undefined,
+    p_permissions: body.permissions ?? null,
+  });
+  if (error) return saveError(error);
+  return NextResponse.json({ position: data }, { status: positionId ? 200 : 201 });
+}
+
 export const POST = orgRoute(
-  { body: z.object({ orgId: uuid, title, description }), roles: POSITION_ADMIN_ROLES },
+  { body: z.object({ orgId: uuid, title, description, permissions }), roles: POSITION_EDITOR_ROLES },
   async ({ supabase, orgId, body }) => {
-    const { data: existing } = await supabase.from("org_positions").select("key, title").eq("org_id", orgId);
-    if ((existing ?? []).some((p) => String(p.title).toLowerCase() === body.title.toLowerCase())) {
-      return jsonError(`There is already a position called "${body.title}"`, 409);
-    }
-    const key = uniquePositionKey(body.title, (existing ?? []).map((p) => String(p.key)));
-    const { data, error } = await supabase
-      .from("org_positions")
-      .insert({ org_id: orgId, key, title: body.title, description: body.description ?? null, sort_order: 20 })
-      .select("id, key, title")
-      .single();
-    if (error) return jsonError("Couldn't add the position", 500);
-    return NextResponse.json({ position: data }, { status: 201 });
+    const { data, error } = await supabase.from("org_positions").select("key").eq("org_id", orgId);
+    if (error) throw error;
+    const key = uniquePositionKey(body.title, (data ?? []).map((p) => String(p.key)));
+    return save(supabase, orgId, null, key, body);
   },
 );
 
-/** Rename a position or change its description. The key never changes, so tasks keep pointing at it. */
 export const PATCH = orgRoute(
   {
-    body: z.object({ orgId: uuid, positionId: uuid, title: title.optional(), description }),
-    roles: POSITION_ADMIN_ROLES,
+    body: z.object({ orgId: uuid, positionId: uuid, title: title.optional(), description, permissions }),
+    roles: POSITION_EDITOR_ROLES,
   },
   async ({ supabase, orgId, body }) => {
-    const updates: Record<string, unknown> = {};
-    if (body.title !== undefined) updates.title = body.title;
-    if (body.description !== undefined) updates.description = body.description;
-    if (Object.keys(updates).length === 0) return jsonError("Nothing to change", 400);
-    const { data, error } = await supabase
-      .from("org_positions")
-      .update(updates)
-      .eq("id", body.positionId)
-      .eq("org_id", orgId)
-      .select("id, key, title")
-      .maybeSingle();
-    if (error) return jsonError("Couldn't rename the position", 500);
-    if (!data) return jsonError("Position not found", 404);
-    return NextResponse.json({ position: data });
+    if (body.title === undefined && body.description === undefined && body.permissions === undefined) {
+      return jsonError("Nothing to change.", 400);
+    }
+    return save(supabase, orgId, body.positionId, null, body);
   },
 );
