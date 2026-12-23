@@ -20,15 +20,15 @@ Times are UTC. No sensitive details here.
 <!-- agent-14:start -->
 ## Agent 14: People, home and settings
 
-- **Assignment:** Agent 14 permission step (settings, admin, roster), then combine the 05, 08 and 14 permission branches into one PR to `integration`.
-- **Branches:** `duet/agent-14-permissions` (from `integration` at 85d7cea, pushed, no PR). Earlier: `duet/agent-14-people-home-settings` and `duet/agent-14-private-columns` (both merged).
+- **Assignment:** Agent 14 permission step (settings, admin, roster); integrator for the combined 05, 08 and 14 permission PR.
+- **Branches:** `duet/permissions-combined` (from `integration` at d2b5f05) with `duet/agent-14-permissions`, `duet/agent-08-permissions`, `duet/agent-05-permissions`.
 - **Started:** 2026-12-23T01:43Z (permission step)
-- **Updated:** 2026-12-23T01:54Z
-- **State:** 14 permission step done and checked locally (typecheck, lint, 548 unit tests, build, 19 database test files). Migration 219. Waiting for the 05 and 08 permission branches to combine.
-- **Access changes:** no role gains or loses access. A custom seat that holds `manage_org_settings` or `edit_roster` now counts for chapter settings, the admin dashboard, roster edits, invites, import and join night. A suspended member no longer edits the roster. The invite code (owner, president, advisor) and the reimbursement limit (owner, president) keep their own checks.
+- **Updated:** 2026-12-23T02:23Z
+- **State:** PR #198 open to `integration`. No merge conflicts. Agent 08's migration renumbered 158 to 220 (main already has 219). Only failures are the 5 already on `integration` from #197.
+- **Access changes:** listed in #198 for 05, 08 and 14. No Agent 14 role gains or loses access; seats with `manage_org_settings` or `edit_roster` now count.
 - **Claims check:** `docs/agents/claims.md` not on `integration`; nothing yielded.
-- **Blockers:** none for 14. Combined PR waits on the 05 and 08 branches.
-- **PRs:** #179 merged, #181 merged, #189 closed (superseded by #190)
+- **Blockers:** `integration` itself is red after #197 (4 unit tests in 04-semester, 1 database test in 01_tenant_isolation). Migrations 130 and 131 on `integration` are below 219 and need renumbering before `main`.
+- **PRs:** #198 open (combined permissions); #179, #181, #194 merged; #189 closed
 <!-- agent-14:end -->
 
 <!-- agent-05:start -->
