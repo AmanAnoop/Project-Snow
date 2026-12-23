@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -24,54 +26,50 @@ export async function GET(request: Request) {
 
   const { data: rsvp } = await supabase
     .from("event_rsvps")
-    .select("status")
+    .select("id, status, waitlisted_at, created_at")
     .eq("event_id", eventId)
     .eq("member_id", profile.id)
     .maybeSingle();
 
-  return NextResponse.json({ status: rsvp?.status ?? null, memberId: profile.id });
+  // Place in line for someone on the waitlist (earliest to join goes first).
+  let place: number | null = null;
+  if (rsvp?.status === "waitlist") {
+    const since = String(rsvp.waitlisted_at ?? rsvp.created_at);
+    const { count } = await supabase
+      .from("event_rsvps")
+      .select("id", { count: "exact", head: true })
+      .eq("event_id", eventId)
+      .eq("status", "waitlist")
+      .lt("waitlisted_at", since);
+    place = (count ?? 0) + 1;
+  }
+
+  return NextResponse.json({ status: rsvp?.status ?? null, memberId: profile.id, place });
 }
+
+const rsvpBody = z.object({
+  eventId: z.string().uuid(),
+  status: z.enum(["going", "maybe", "not_going"]),
+});
 
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "Your session has ended. Sign in again." }, { status: 401 });
 
-  const { eventId, orgId, status, capacity, goingCount } = await request.json();
-  if (!eventId || !orgId || !status) {
-    return NextResponse.json({ error: "eventId, orgId, and status required" }, { status: 400 });
+  const parsed = rsvpBody.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Choose going, maybe or can't go." }, { status: 400 });
   }
 
-  const { data: profile } = await supabase
-    .from("member_profiles")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .maybeSingle();
-
-  if (!profile) {
-    return NextResponse.json({ error: "Profile not found for this organization" }, { status: 404 });
-  }
-
-  let finalStatus = status;
-  if (capacity && status === "going" && typeof goingCount === "number" && goingCount >= capacity) {
-    finalStatus = "waitlist";
-  }
-
-  const { data, error } = await supabase
-    .from("event_rsvps")
-    .upsert(
-      {
-        event_id: eventId,
-        member_id: profile.id,
-        user_id: user.id,
-        status: finalStatus,
-      },
-      { onConflict: "event_id,member_id" },
-    )
-    .select("status")
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ status: data.status, waitlisted: finalStatus === "waitlist" && status === "going" });
+  // Capacity and the waitlist are decided by the database while the event is
+  // locked (migration 152). Anything the browser says about capacity or how
+  // many are going is ignored.
+  const { data, error } = await supabase.rpc("event_rsvp_set", {
+    p_event_id: parsed.data.eventId,
+    p_status: parsed.data.status,
+  });
+  if (error) return dbError(error, { where: "events.rsvp", fallback: "Couldn't save your RSVP. Try again." });
+  const saved = data as { status: string; waitlisted: boolean; place: number | null };
+  return NextResponse.json({ status: saved.status, waitlisted: saved.waitlisted, place: saved.place });
 }

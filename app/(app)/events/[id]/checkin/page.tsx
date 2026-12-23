@@ -13,6 +13,22 @@ import { createClient } from "@/lib/supabase/client";
 import {
   Avatar, Button, Card, Input, Skeleton,
 } from "@/components/ui";
+import { walkInMatches } from "./walk-in-match";
+
+/** What the door's server route answers. */
+interface DoorAnswer {
+  result?: "checked_in" | "already" | "undone" | "not_checked_in";
+  kind?: "rsvp" | "pnm";
+  id?: string;
+  name?: string | null;
+  checkedInAt?: string | null;
+  pointsAwarded?: number;
+  row?: Attendee;
+  error?: string;
+}
+
+/** How often the door screen refreshes, so several phones see the same numbers. */
+const LIVE_REFRESH_MS = 5000;
 
 interface Attendee {
   id: string;
@@ -104,121 +120,135 @@ export default function CheckInPage() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  async function checkIn(rsvpId: string, method: "manual" | "qr" | "rotating_ticket" = "manual") {
-    const now = new Date().toISOString();
-    const attendee = attendees.find((a) => a.id === rsvpId);
-    const { error } = await supabase.from("event_rsvps").update({
-      checked_in: true,
-      checked_in_at: now,
-      check_in_method: method,
-    }).eq("id", rsvpId);
+  // Live door count: every phone at the door refreshes on its own, so two
+  // officers see the same numbers without reloading.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void loadData();
+    }, LIVE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [loadData]);
 
-    if (error) { toast.error(error.message); return; }
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const inFlight = useRef<Set<string>>(new Set());
+  const [walkInChoice, setWalkInChoice] = useState<{ name: string; matches: PnmInviteAttendee[] } | null>(null);
 
-    setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: true, checked_in_at: now } : a));
+  function timeOf(iso: string | null | undefined): string {
+    return iso ? formatDate(iso, "h:mm a", orgTimeZone) : "";
+  }
 
-    if (orgId && attendee?.member_id && event?.type) {
-      const res = await fetch("/api/attendance-points/award", {
+  /** Sends one door action to the server. Shows the reason when it fails. */
+  async function door(body: Record<string, unknown>, busyKey: string, failure: string): Promise<DoorAnswer | null> {
+    // A ref, not state: a quick double tap must not send the same request twice.
+    if (inFlight.current.has(busyKey)) return null;
+    inFlight.current.add(busyKey);
+    setPending((prev) => new Set(prev).add(busyKey));
+    try {
+      const res = await fetch(`/api/events/${eventId}/checkin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orgId,
-          memberId: attendee.member_id,
-          eventId,
-          eventType: String(event.type),
-        }),
+        body: JSON.stringify(body),
       });
-      if (res.ok) {
-        const { awarded, points } = await res.json();
-        if (awarded) toast.success(`Checked in ✓ +${points} points`);
-        else toast.success("Checked in ✓");
-      } else {
-        toast.success("Checked in ✓");
+      const data = (await res.json().catch(() => ({}))) as DoorAnswer;
+      if (!res.ok) {
+        toast.error(data.error ?? failure);
+        return null;
       }
-    } else {
-      toast.success("Checked in ✓");
+      return data;
+    } catch {
+      toast.error(`${failure} Check your connection.`);
+      return null;
+    } finally {
+      inFlight.current.delete(busyKey);
+      setPending((prev) => {
+        const next = new Set(prev);
+        next.delete(busyKey);
+        return next;
+      });
     }
+  }
+
+  /** Tells the officer what happened: checked in now, or already in earlier. */
+  function announce(answer: DoorAnswer, fallbackName: string) {
+    const name = answer.name || fallbackName;
+    if (answer.result === "already") {
+      toast(`${name} was already checked in at ${timeOf(answer.checkedInAt)}`, { icon: "ℹ️" });
+    } else if (answer.pointsAwarded) {
+      toast.success(`${name} checked in, +${answer.pointsAwarded} points`);
+    } else {
+      toast.success(`${name} checked in`);
+    }
+  }
+
+  async function checkIn(rsvpId: string, method: "manual" | "qr" = "manual") {
+    const attendee = attendees.find((a) => a.id === rsvpId);
+    const answer = await door({ action: "check_in", kind: "rsvp", id: rsvpId, method }, `rsvp:${rsvpId}`, "The check-in didn't save.");
+    if (!answer) return;
+    const at = answer.checkedInAt ?? new Date().toISOString();
+    setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: true, checked_in_at: at } : a));
+    announce(answer, attendee?.member_profiles?.full_name ?? attendee?.guest_name ?? "They");
   }
 
   /** Check in a member who has no RSVP for this event. */
   async function checkInMember(member: RosterMember) {
-    const now = new Date().toISOString();
-    const { data, error } = await supabase
-      .from("event_rsvps")
-      .insert({
-        event_id: eventId,
-        member_id: member.id,
-        status: "going",
-        checked_in: true,
-        checked_in_at: now,
-        check_in_method: "manual",
-      })
-      .select("*, member_profiles(full_name, profile_photo_url)")
-      .single();
-    if (error) { toast.error(error.message); return; }
-    setAttendees((prev) => [data as Attendee, ...prev]);
-
-    if (orgId && event?.type) {
-      const res = await fetch("/api/attendance-points/award", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, memberId: member.id, eventId, eventType: String(event.type) }),
-      });
-      const result = res.ok ? await res.json().catch(() => null) : null;
-      toast.success(result?.awarded ? `${member.full_name} checked in, +${result.points} points` : `${member.full_name} checked in`);
-    } else {
-      toast.success(`${member.full_name} checked in`);
-    }
+    const answer = await door({ action: "check_in", kind: "member", id: member.id }, `member:${member.id}`, `${member.full_name}'s check-in didn't save.`);
+    if (!answer) return;
+    announce(answer, member.full_name);
+    await loadData();
   }
 
   async function undoCheckIn(rsvpId: string) {
-    await supabase.from("event_rsvps").update({ checked_in: false, checked_in_at: null }).eq("id", rsvpId);
+    const answer = await door({ action: "undo", kind: "rsvp", id: rsvpId }, `rsvp:${rsvpId}`, "Couldn't undo the check-in.");
+    if (!answer) return;
     setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: false, checked_in_at: null } : a));
+    toast.success(answer.result === "undone" ? "Check-in undone" : "They weren't checked in");
   }
 
-  async function checkInPnm(inviteId: string, successMessage = "PNM checked in ✓") {
-    const now = new Date().toISOString();
+  async function checkInPnm(inviteId: string) {
     const invite = pnmInvites.find((p) => p.id === inviteId);
-    const { error } = await supabase.from("event_pnm_invites").update({
-      checked_in: true,
-      checked_in_at: now,
-      rsvp_status: invite?.rsvp_status === "pending" ? "going" : invite?.rsvp_status,
-    }).eq("id", inviteId);
-
-    if (error) { toast.error(error.message); return; }
-    setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: true, checked_in_at: now, rsvp_status: p.rsvp_status === "pending" ? "going" : p.rsvp_status } : p));
-    toast.success(successMessage);
+    const answer = await door({ action: "check_in", kind: "pnm", id: inviteId }, `pnm:${inviteId}`, "The recruit's check-in didn't save.");
+    if (!answer) return;
+    const at = answer.checkedInAt ?? new Date().toISOString();
+    setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: true, checked_in_at: at, rsvp_status: p.rsvp_status === "pending" ? "going" : p.rsvp_status } : p));
+    announce(answer, invite?.pnm_leads?.full_name ?? "The recruit");
   }
 
   async function undoPnmCheckIn(inviteId: string) {
-    await supabase.from("event_pnm_invites").update({ checked_in: false, checked_in_at: null }).eq("id", inviteId);
+    const answer = await door({ action: "undo", kind: "pnm", id: inviteId }, `pnm:${inviteId}`, "Couldn't undo the recruit's check-in.");
+    if (!answer) return;
     setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: false, checked_in_at: null } : p));
+    toast.success(answer.result === "undone" ? "Check-in undone" : "They weren't checked in");
   }
 
-  async function addWalkIn(name: string) {
-    if (!name.trim()) return;
-    const normalized = name.trim().toLowerCase();
-    const matchedInvite = pnmInvites.find((p) => {
-      const pnmName = (p.pnm_leads?.full_name ?? "").toLowerCase();
-      return pnmName === normalized || pnmName.startsWith(normalized) || normalized.startsWith(pnmName.split(" ")[0] ?? "");
-    });
-
-    if (matchedInvite && !matchedInvite.checked_in) {
-      await checkInPnm(matchedInvite.id, `${name} matched invite list — checked in`);
+  /**
+   * A walk-in. When the name could be an invited recruit, show the possible
+   * matches and let the officer choose; never check someone in by first name.
+   */
+  function addWalkIn(name: string) {
+    const typed = name.trim();
+    if (!typed) return;
+    const matches = walkInMatches(
+      typed,
+      pnmInvites.map((p) => ({ ...p, name: p.pnm_leads?.full_name ?? null })),
+    );
+    if (matches.length > 0) {
+      setWalkInChoice({ name: typed, matches });
       return;
     }
+    void addGuest(typed);
+  }
 
-    const { data, error } = await supabase.from("event_rsvps").insert({
-      event_id: eventId,
-      guest_name: name.trim(),
-      status: "going",
-      checked_in: true,
-      checked_in_at: new Date().toISOString(),
-      check_in_method: "manual",
-    }).select().single();
-    if (error) { toast.error(error.message); return; }
-    setAttendees((prev) => [data as Attendee, ...prev]);
-    toast.success(`${name} checked in as walk-in`);
+  async function addGuest(name: string) {
+    setWalkInChoice(null);
+    const answer = await door({ action: "walk_in", name }, `walkin:${name.toLowerCase()}`, `Couldn't add ${name}.`);
+    if (!answer?.row) return;
+    setAttendees((prev) => [answer.row as Attendee, ...prev]);
+    toast.success(`${name} checked in as a walk-in`);
+  }
+
+  async function chooseWalkInMatch(inviteId: string) {
+    setWalkInChoice(null);
+    await checkInPnm(inviteId);
   }
 
   async function startCamera() {
@@ -256,22 +286,24 @@ export default function CheckInPage() {
                 memberPhotoUrl: data.memberPhotoUrl,
                 pointsAwarded: data.pointsAwarded,
               });
-              toast.success(data.alreadyCheckedIn
-                ? `${data.memberName} already checked in`
-                : `${data.memberName} checked in ✓`);
+              if (data.alreadyCheckedIn) {
+                toast(`${data.memberName} was already checked in at ${timeOf(data.checkedInAt)}`, { icon: "ℹ️" });
+              } else {
+                toast.success(`${data.memberName} checked in`);
+              }
               loadData();
             } else {
-              setScanResult({ success: false, message: data.message });
+              setScanResult({ success: false, message: data.message ?? data.error ?? "That ticket didn't check in. Try again or check them in by name." });
             }
             setTimeout(() => { lastScanRef.current = ""; setScanResult(null); }, 2500);
           } else {
+            lastScanRef.current = code;
             const match = attendees.find((a) => a.id === code || a.member_id === code);
-            if (match && !match.checked_in) {
-              await checkIn(match.id, "qr");
-            } else {
-              const pnmMatch = pnmInvites.find((p) => p.invite_token === code || p.id === code);
-              if (pnmMatch && !pnmMatch.checked_in) await checkInPnm(pnmMatch.id);
-            }
+            const pnmMatch = match ? null : pnmInvites.find((p) => p.invite_token === code || p.id === code);
+            if (match) await checkIn(match.id, "qr");
+            else if (pnmMatch) await checkInPnm(pnmMatch.id);
+            else setScanResult({ success: false, message: "That code isn't on this event's list. Check them in by name." });
+            setTimeout(() => { lastScanRef.current = ""; setScanResult(null); }, 2500);
           }
         } catch {
           // continue scanning
@@ -451,6 +483,32 @@ export default function CheckInPage() {
                 Check in
               </Button>
             </div>
+            {walkInChoice && (
+              <div role="group" aria-label="Possible matches" className="mt-2 rounded-md border border-border p-3">
+                <p className="m-0 mb-2 text-sm text-foreground">
+                  Is &ldquo;{walkInChoice.name}&rdquo; one of these invited recruits?
+                </p>
+                {walkInChoice.matches.map((m) => (
+                  <div key={m.id} className="flex min-h-11 items-center justify-between gap-3 border-b border-border py-1.5 last:border-b-0">
+                    <p className="m-0 min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                      {m.pnm_leads?.full_name}
+                      {m.checked_in && <span className="ml-2 text-xs font-normal text-muted">In at {timeOf(m.checked_in_at)}</span>}
+                    </p>
+                    <Button size="sm" variant="secondary" disabled={m.checked_in || pending.has(`pnm:${m.id}`)} onClick={() => chooseWalkInMatch(m.id)}>
+                      This person
+                    </Button>
+                  </div>
+                ))}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => addGuest(walkInChoice.name)}>
+                    None of these, add as a guest
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setWalkInChoice(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Attendee list */}
@@ -469,7 +527,7 @@ export default function CheckInPage() {
                       <p className="font-medium text-sm text-foreground">{a.member_profiles?.full_name ?? a.guest_name ?? "Unknown"}</p>
                       <p className="text-xs text-muted-foreground">{a.guest_name ? "Walk-in" : (a.status === "going" ? "Said going" : a.status === "maybe" ? "Said maybe" : a.status === "not_going" ? "Said can't go" : "No RSVP")}</p>
                     </div>
-                    <Button size="sm" icon={<Check size={14} />} onClick={() => checkIn(a.id)}>
+                    <Button size="sm" icon={<Check size={14} />} disabled={pending.has(`rsvp:${a.id}`)} onClick={() => checkIn(a.id)}>
                       Check in
                     </Button>
                   </div>
@@ -505,7 +563,7 @@ export default function CheckInPage() {
                   <div key={m.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
                     <Avatar name={m.full_name} src={m.profile_photo_url} size="sm" />
                     <p className="m-0 min-w-0 flex-1 truncate text-sm font-medium text-foreground">{m.full_name}</p>
-                    <Button size="sm" variant="secondary" icon={<Check size={14} />} onClick={() => checkInMember(m)}>
+                    <Button size="sm" variant="secondary" icon={<Check size={14} />} disabled={pending.has(`member:${m.id}`)} onClick={() => checkInMember(m)}>
                       Check in
                     </Button>
                   </div>
@@ -521,7 +579,7 @@ export default function CheckInPage() {
                       <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
                       <p className="text-xs text-muted">Recruit</p>
                     </div>
-                    <Button size="sm" icon={<Check size={14} />} onClick={() => checkInPnm(p.id)}>
+                    <Button size="sm" icon={<Check size={14} />} disabled={pending.has(`pnm:${p.id}`)} onClick={() => checkInPnm(p.id)}>
                       Check in
                     </Button>
                   </div>

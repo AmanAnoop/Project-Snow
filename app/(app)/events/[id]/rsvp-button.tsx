@@ -9,17 +9,14 @@ import { cn } from "@/lib/utils";
 export default function EventRsvpButton({
   eventId,
   orgId,
-  capacity,
-  goingCount,
 }: {
   eventId: string;
   orgId: string;
-  capacity: number | null;
-  goingCount: number;
 }) {
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [place, setPlace] = useState<number | null>(null);
 
   useEffect(() => {
     async function loadRsvp() {
@@ -29,6 +26,7 @@ export default function EventRsvpButton({
       if (res.ok) {
         const data = await res.json();
         setStatus(data.status ?? null);
+        setPlace(typeof data.place === "number" ? data.place : null);
       }
       setLoading(false);
     }
@@ -40,13 +38,7 @@ export default function EventRsvpButton({
     const res = await fetch("/api/events/rsvp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        eventId,
-        orgId,
-        status: newStatus,
-        capacity,
-        goingCount,
-      }),
+      body: JSON.stringify({ eventId, status: newStatus }),
     });
     setSaving(false);
     if (!res.ok) {
@@ -56,7 +48,8 @@ export default function EventRsvpButton({
     const data = await res.json();
     setStatus(data.status);
     if (data.waitlisted) {
-      toast.success("Added to waitlist");
+      setPlace(typeof data.place === "number" ? data.place : null);
+      toast.success(typeof data.place === "number" ? `The event is full. You're number ${data.place} on the waitlist.` : "The event is full. You're on the waitlist.");
       return;
     }
     const label = data.status === "going"
@@ -71,9 +64,20 @@ export default function EventRsvpButton({
 
   if (status === "waitlist") {
     return (
-      <p className="m-0 flex min-h-11 items-center justify-center rounded-control bg-bg-subtle text-sm font-medium text-foreground">
-        You are on the waitlist
-      </p>
+      <div className="space-y-1.5">
+        <p className="m-0 flex min-h-11 items-center justify-center rounded-control bg-bg-subtle text-sm font-medium text-foreground">
+          {place ? `You're number ${place} on the waitlist` : "You are on the waitlist"}
+        </p>
+        <p className="m-0 text-center text-xs text-muted">We&apos;ll let you know here if a spot opens up.</p>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => rsvp("not_going")}
+          className="flex min-h-10 w-full items-center justify-center rounded-control border-0 bg-transparent text-sm font-medium text-muted hover:text-foreground disabled:opacity-60"
+        >
+          Leave the waitlist
+        </button>
+      </div>
     );
   }
 

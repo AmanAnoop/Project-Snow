@@ -38,6 +38,8 @@ export default function NewEventPage() {
     } as LocationFieldValues,
     startsAt: "",
     endsAt: "",
+    repeatWeekly: false,
+    repeatWeeks: "8",
     rsvpEnabled: true,
     rsvpLimit: "",
     waitlistEnabled: false,
@@ -158,6 +160,7 @@ export default function NewEventPage() {
         address: form.locationValues.address || null,
         startsAt: localInputToIso(form.startsAt),
         endsAt: localInputToIso(form.endsAt),
+        repeatWeeks: form.repeatWeekly ? parseInt(form.repeatWeeks, 10) || null : null,
         rsvpEnabled: form.rsvpEnabled,
         rsvpLimit: form.rsvpLimit ? parseInt(form.rsvpLimit) : null,
         waitlistEnabled: form.waitlistEnabled,
@@ -187,6 +190,13 @@ export default function NewEventPage() {
 
     const data = await res.json();
     const made = data.blueprint?.created;
+    if (data.series) {
+      if (data.series.failed > 0) {
+        toast.error(`Created ${data.series.created} of ${data.series.weeks} weekly events. The rest didn't save, so add them again from the first one.`, { duration: 8000 });
+      } else {
+        toast.success(`Created ${data.series.created} weekly events`, { duration: 5000 });
+      }
+    }
     if (data.heldForApproval) {
       toast.success("Event created as a draft. It goes live once its risk checklist is approved by the President.", { duration: 6000 });
     } else toast.success(
@@ -259,6 +269,28 @@ export default function NewEventPage() {
         <div className="grid sm:grid-cols-2 gap-3">
           <Input label="Start date & time" type="datetime-local" required value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
           <Input label="End date & time" type="datetime-local" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} />
+          <label className="flex items-start gap-3 cursor-pointer sm:col-span-2">
+            <input
+              type="checkbox"
+              className="rounded mt-0.5"
+              checked={form.repeatWeekly}
+              onChange={(e) => setForm({ ...form, repeatWeekly: e.target.checked })}
+            />
+            <div>
+              <p className="text-sm font-medium">Repeats every week</p>
+              <p className="text-xs text-muted-foreground">Makes one event for each week, such as a weekly chapter meeting. Each one has its own RSVPs and check-in.</p>
+            </div>
+          </label>
+          {form.repeatWeekly && (
+            <Input
+              label="Number of weeks, counting this one"
+              type="number"
+              min={2}
+              max={26}
+              value={form.repeatWeeks}
+              onChange={(e) => setForm({ ...form, repeatWeeks: e.target.value })}
+            />
+          )}
         </div>
         <LocationFields
           variant="event"

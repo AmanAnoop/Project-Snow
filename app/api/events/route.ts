@@ -4,6 +4,7 @@ import { resolveEventCoverUrl } from "@/lib/event-cover";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { riskTier } from "@/lib/risk-model";
+import { MAX_WEEKLY_REPEATS, weeklyOccurrences } from "@/lib/event-time";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -35,8 +36,12 @@ export async function POST(request: Request) {
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
     riskLevel, budgetAmount, dresscode, playlistUrl, theme, isPrivate,
     coverImageUrl, isPointOpportunity, pointValue, pointCategory,
-    expectedAttendance, offCampus,
+    expectedAttendance, offCampus, repeatWeeks,
   } = body;
+  // Weekly repeats: the number of weeks including the first (2 to 26).
+  const weeks = Number.isInteger(repeatWeeks) && repeatWeeks >= 2
+    ? Math.min(MAX_WEEKLY_REPEATS, repeatWeeks as number)
+    : 1;
 
   const attendance = expectedAttendance != null && expectedAttendance !== "" ? Math.max(0, Math.round(Number(expectedAttendance) || 0)) : null;
   // The risk tier comes from what the event involves, not a hand-picked level.
@@ -52,7 +57,7 @@ export async function POST(request: Request) {
     resolvedCover = await resolveEventCoverUrl({ venue: location, address });
   }
 
-  const { data, error } = await supabase.from("events").insert({
+  const row = {
     org_id: orgId,
     created_by: user.id,
     title,
@@ -80,7 +85,8 @@ export async function POST(request: Request) {
     is_point_opportunity: Boolean(isPointOpportunity),
     point_value: pointValue != null ? Number(pointValue) : null,
     point_category: pointCategory ?? null,
-  }).select().single();
+  };
+  const { data, error } = await supabase.from("events").insert(row).select().single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -103,9 +109,31 @@ export async function POST(request: Request) {
     });
   }
 
+  // A weekly event: one event per week sharing series_id, each with its own
+  // RSVPs and plan. The first one is already saved; say if any of the rest fail.
+  let series: { weeks: number; created: number; failed: number } | null = null;
+  if (weeks > 1 && startsAt) {
+    const timeZone = await loadOrgTimeZone(supabase, orgId);
+    const times = weeklyOccurrences(String(startsAt), endsAt ? String(endsAt) : null, weeks, timeZone).slice(1);
+    const { error: linkError } = await supabase.from("events").update({ series_id: data.id }).eq("id", data.id);
+    const { data: copies, error: copyError } = linkError
+      ? { data: null, error: linkError }
+      : await supabase.from("events")
+        .insert(times.map((t) => ({ ...row, starts_at: t.starts_at, ends_at: t.ends_at, series_id: data.id })))
+        .select();
+    if (copyError) console.error("[events] weekly repeats not created", copyError.code, copyError.message);
+    for (const copy of copies ?? []) {
+      if (copy.status !== "draft" || copy.awaiting_risk_approval) {
+        await applyEventBlueprint(supabase, copy, { actorId: user.id, timeZone });
+      }
+    }
+    series = { weeks, created: 1 + (copies?.length ?? 0), failed: times.length - (copies?.length ?? 0) };
+  }
+
   return NextResponse.json(
     {
       ...data,
+      series,
       heldForApproval: Boolean(data.awaiting_risk_approval),
       blueprint: blueprint ? { tier: blueprint.blueprint.tier, created: blueprint.created, errors: blueprint.errors } : null,
     },

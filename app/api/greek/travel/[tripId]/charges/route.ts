@@ -22,7 +22,7 @@ export async function POST(
     .select("role")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
-    .neq("status", "removed")
+    .not("status", "in", "(removed,pending_invite,suspended)")
     .single();
 
   const role = String(m?.role ?? "general_member") as RoleName;
@@ -76,12 +76,17 @@ export async function POST(
 
   const service = await getServiceDb();
 
-  const { data: existingItem } = await service
+  // A failed lookup must stop here: read as "none yet", it charges everyone twice.
+  const { data: existingItem, error: itemLookupErr } = await service
     .from("payment_items")
     .select("id")
     .eq("org_id", orgId)
     .eq("greek_trip_id", tripId)
     .maybeSingle();
+
+  if (itemLookupErr) {
+    return NextResponse.json({ error: "Couldn't check who was already charged, so nobody was charged. Try again." }, { status: 500 });
+  }
 
   let paymentItemId = existingItem?.id as string | undefined;
   if (!paymentItemId) {
@@ -98,18 +103,25 @@ export async function POST(
     }
     paymentItemId = item.id;
   } else {
-    await service.from("payment_items").update({
+    const { error: itemErr } = await service.from("payment_items").update({
       amount: amountPerMember,
       due_date: dueDate,
       title,
     }).eq("id", paymentItemId);
+    if (itemErr) {
+      return NextResponse.json({ error: "Couldn't update the trip charge, so nobody was charged. Try again." }, { status: 500 });
+    }
   }
 
-  const { data: existingPayments } = await service
+  const { data: existingPayments, error: chargedErr } = await service
     .from("payments")
     .select("member_id")
     .eq("org_id", orgId)
     .eq("payment_item_id", paymentItemId);
+
+  if (chargedErr) {
+    return NextResponse.json({ error: "Couldn't check who was already charged, so nobody was charged. Try again." }, { status: 500 });
+  }
 
   const alreadyCharged = new Set((existingPayments ?? []).map((p) => String(p.member_id)));
   const toCharge = memberIds.filter((id) => !alreadyCharged.has(id));

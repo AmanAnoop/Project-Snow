@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
+import { canManageHousing } from "@/lib/housing-access";
+import { createServiceClient } from "@/lib/supabase/server";
 import {
   planRentCharges,
   type AssignmentForRent,
@@ -74,12 +76,36 @@ async function findOrCreateRentItem(supabase: SupabaseClient, orgId: string): Pr
   return String(created.id);
 }
 
+/** A current member whose role may post rent. */
+async function mayPostRent(supabase: SupabaseClient, orgId: string, userId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("org_members")
+    .select("role")
+    .eq("org_id", orgId)
+    .eq("user_id", userId)
+    .not("status", "in", "(removed,pending_invite,suspended)")
+    .maybeSingle();
+  return Boolean(data?.role) && canManageHousing(String(data?.role));
+}
+
+/**
+ * `supabase` is the caller's own session, or the service client for the
+ * scheduled run. With an `actorId` the person's role is checked here and the
+ * charges are then written by the server, because only finance officers may
+ * write charges from their own session (migration 096).
+ */
 export async function createHousingRentCharges(
   supabase: SupabaseClient,
   orgId: string,
   options: RentChargeOptions,
 ): Promise<RentChargeResult> {
   const { term } = options;
+  const empty = { created: 0, skipped: 0, failed: 0, planned: [], notCharged: [] };
+  if (options.actorId && !(await mayPostRent(supabase, orgId, options.actorId))) {
+    return { ...empty, failed: 1, message: "Only housing and finance officers can post rent." };
+  }
+  const charges: SupabaseClient = options.actorId ? await createServiceClient() : supabase;
+
   const { data: org } = await supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle();
   const settings = (org?.settings ?? {}) as Record<string, unknown>;
   const rentCfg = (settings.housing_rent ?? {}) as Record<string, unknown>;
@@ -91,7 +117,6 @@ export async function createHousingRentCharges(
     .eq("housing_rooms.org_id", orgId)
     .or(`move_out.is.null,move_out.gte.${term.start}`);
 
-  const empty = { created: 0, skipped: 0, failed: 0, planned: [], notCharged: [] };
   if (error) return { ...empty, failed: 1, message: "Couldn't load room assignments" };
 
   let assignments: AssignmentForRent[] = ((rows ?? []) as AssignmentRow[]).map((a) => {
@@ -117,7 +142,7 @@ export async function createHousingRentCharges(
     return { ...empty, message: "No room assignments to charge for this period." };
   }
 
-  const { data: existingRows } = await supabase
+  const { data: existingRows } = await charges
     .from("payments")
     .select("housing_assignment_id, rent_period")
     .eq("org_id", orgId)
@@ -146,10 +171,10 @@ export async function createHousingRentCharges(
     };
   }
 
-  const itemId = await findOrCreateRentItem(supabase, orgId);
+  const itemId = await findOrCreateRentItem(charges, orgId);
   if (!itemId) return { ...empty, failed: plan.charges.length, message: "Couldn't create the Housing rent payment item." };
 
-  const { data: inserted, error: insertError } = await supabase
+  const { data: inserted, error: insertError } = await charges
     .from("payments")
     .upsert(
       plan.charges.map((c) => ({

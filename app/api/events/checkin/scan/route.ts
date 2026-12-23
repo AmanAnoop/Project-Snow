@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 import { verifyRotatingTicketToken } from "@/lib/event-ticket-token";
-import { awardCheckInPoints } from "@/lib/attendance-points";
+import { doorCheckIn } from "@/app/api/events/checkin/door-check-in";
+import { logError } from "@/lib/api/errors";
+import { plainError } from "@/lib/api/plain-error";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -60,52 +62,33 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, message: "Member not found in this chapter." });
   }
 
-  const now = new Date().toISOString();
-
-  let { data: rsvp } = await supabase
-    .from("event_rsvps")
-    .select("id, checked_in")
-    .eq("event_id", verified.eventId)
-    .eq("member_id", member.id)
-    .maybeSingle();
-
-  if (!rsvp) {
-    const { data: created } = await supabase
-      .from("event_rsvps")
-      .insert({
-        event_id: verified.eventId,
-        member_id: member.id,
-        user_id: member.user_id,
-        status: "going",
-        checked_in: true,
-        checked_in_at: now,
-        check_in_method: "rotating_ticket",
-      })
-      .select("id, checked_in")
-      .single();
-    rsvp = created;
-  } else if (!rsvp.checked_in) {
-    await supabase
-      .from("event_rsvps")
-      .update({ checked_in: true, checked_in_at: now, check_in_method: "rotating_ticket" })
-      .eq("id", rsvp.id);
+  // One locked database step (migration 150): a second phone scanning the
+  // same ticket is told when the member was checked in, and every failure is
+  // reported instead of showing a green screen.
+  let result;
+  try {
+    result = await doorCheckIn(supabase, {
+      orgId,
+      eventId: verified.eventId,
+      eventType: String(event.type),
+      kind: "member",
+      target: member.id,
+      method: "rotating_ticket",
+      actorId: user.id,
+    });
+  } catch (error) {
+    logError("events.checkin.scan", error);
+    const plain = plainError(error, "The check-in didn't save. Try again or check them in by name.");
+    return NextResponse.json({ success: false, message: plain.message }, { status: plain.status });
   }
-
-  const pointsResult = await awardCheckInPoints({
-    supabase,
-    orgId,
-    memberId: member.id,
-    eventId: verified.eventId,
-    eventType: String(event.type),
-    createdBy: user.id,
-  });
 
   return NextResponse.json({
     success: true,
-    alreadyCheckedIn: Boolean(rsvp?.checked_in),
+    alreadyCheckedIn: result.result === "already",
+    checkedInAt: result.checkedInAt,
     memberName: member.full_name,
     memberPhotoUrl: member.profile_photo_url,
-    pointsAwarded: pointsResult.awarded ? pointsResult.points : 0,
+    pointsAwarded: result.pointsAwarded,
     eventTitle: event.title,
   });
 }
