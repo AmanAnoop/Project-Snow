@@ -31,17 +31,21 @@ export async function DELETE(
       return NextResponse.json({ error: "You can only delete your own messages." }, { status: 403 });
     }
     // Officers hide; they never delete someone else's words.
-    const { error } = await supabase
+    const { data: hidden, error } = await supabase
       .from("chat_messages")
       .update({ hidden_at: new Date().toISOString() })
-      .eq("id", messageId);
-    if (error) return NextResponse.json({ error: "The message could not be hidden. Try again." }, { status: 500 });
+      .eq("id", messageId)
+      .select("id");
+    if (error || !hidden?.length) {
+      return NextResponse.json({ error: "The message could not be hidden. Try again." }, { status: error ? 500 : 403 });
+    }
     return NextResponse.json({ hidden: true });
   }
 
   const { data: deleted, error } = await supabase.from("chat_messages").delete().eq("id", messageId).select("id");
-  if (error || !deleted?.length) {
-    return NextResponse.json({ error: "The message could not be deleted. Try again." }, { status: 500 });
+  if (error) return NextResponse.json({ error: "The message could not be deleted. Try again." }, { status: 500 });
+  if (!deleted?.length) {
+    return NextResponse.json({ error: "This message can't be deleted. An officer may have hidden it." }, { status: 403 });
   }
   return NextResponse.json({ deleted: true });
 }
@@ -127,7 +131,6 @@ export async function PATCH(
       error: error.code === "42501" ? "You can't change this message." : "The change could not be saved. Try again.",
     }, { status: error.code === "42501" ? 403 : 500 });
   }
-  // After hiding, the officer can still read the row; a non-officer could not.
-  if (!data) return NextResponse.json({ hidden: true });
+  if (!data) return NextResponse.json({ error: "That change could not be saved. You may no longer be in this chat." }, { status: 403 });
   return NextResponse.json(data);
 }

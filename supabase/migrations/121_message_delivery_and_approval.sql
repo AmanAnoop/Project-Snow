@@ -48,7 +48,9 @@ ALTER TABLE public.scheduled_messages
   ADD COLUMN IF NOT EXISTS finished_at timestamptz,
   -- Set once the job has written every recipient; until then no run treats
   -- the message as finished.
-  ADD COLUMN IF NOT EXISTS recipients_ready_at timestamptz;
+  ADD COLUMN IF NOT EXISTS recipients_ready_at timestamptz,
+  -- When the sending job took the message (to pick up a run that died).
+  ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
 
 CREATE INDEX IF NOT EXISTS idx_fk_scheduled_messages_approved_by ON public.scheduled_messages (approved_by);
 CREATE INDEX IF NOT EXISTS idx_scheduled_messages_due ON public.scheduled_messages (status, scheduled_for);
@@ -58,14 +60,29 @@ ALTER TABLE public.scheduled_messages DROP CONSTRAINT IF EXISTS scheduled_messag
 ALTER TABLE public.scheduled_messages ADD CONSTRAINT scheduled_messages_status_check
   CHECK (status = ANY (ARRAY['scheduled', 'sending', 'sent', 'cancelled', 'failed', 'pending_approval', 'rejected']));
 
--- True for a text to everyone in the chapter.
+-- The audiences a chapter message may name. Anything else is refused.
+CREATE OR REPLACE FUNCTION public.is_known_message_audience(p_audience text[])
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT COALESCE(array_length(p_audience, 1), 0) = 1
+     AND p_audience[1] IN ('all', 'active', 'officers', 'new_members', 'unpaid', 'alumni');
+$$;
+
+-- True for a text to everyone in the chapter. Fails closed: only a text to
+-- one known smaller group is not chapter-wide.
 CREATE OR REPLACE FUNCTION public.is_chapter_wide_text(p_channel text, p_audience text[])
 RETURNS boolean
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $$
-  SELECT p_channel = 'sms' AND COALESCE(p_audience, ARRAY['all']::text[]) && ARRAY['all', 'active']::text[];
+  SELECT p_channel = 'sms' AND NOT (
+    COALESCE(array_length(p_audience, 1), 0) = 1
+    AND p_audience[1] IN ('officers', 'new_members', 'unpaid', 'alumni')
+  );
 $$;
 
 CREATE OR REPLACE FUNCTION public.scheduled_message_rules()
@@ -76,6 +93,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_uid uuid := auth.uid();
+  v_content_changed boolean;
 BEGIN
   -- Server jobs (no signed-in person) record progress freely.
   IF v_uid IS NULL THEN
@@ -88,7 +106,12 @@ BEGIN
     NEW.approved_at := NULL;
     NEW.finished_at := NULL;
     NEW.recipients_ready_at := NULL;
+    NEW.claimed_at := NULL;
     NEW.sent_at := NULL;
+
+    IF NEW.channel IN ('sms', 'email') AND NOT public.is_known_message_audience(NEW.audience) THEN
+      RAISE EXCEPTION 'Pick who the message goes to.' USING ERRCODE = '22023';
+    END IF;
 
     IF NEW.channel IN ('sms', 'email') AND NOT public.can_send_org_messages(NEW.org_id) THEN
       RAISE EXCEPTION 'You do not have permission to send chapter texts or emails.' USING ERRCODE = '42501';
@@ -117,18 +140,40 @@ BEGIN
   IF NEW.created_by IS DISTINCT FROM OLD.created_by
      OR NEW.is_emergency IS DISTINCT FROM OLD.is_emergency
      OR NEW.approval_required IS DISTINCT FROM OLD.approval_required
-     OR NEW.org_id IS DISTINCT FROM OLD.org_id THEN
+     OR NEW.org_id IS DISTINCT FROM OLD.org_id
+     OR NEW.channel IS DISTINCT FROM OLD.channel
+     OR NEW.recipients_ready_at IS DISTINCT FROM OLD.recipients_ready_at
+     OR NEW.claimed_at IS DISTINCT FROM OLD.claimed_at THEN
     RAISE EXCEPTION 'This part of a scheduled message cannot be changed.' USING ERRCODE = '42501';
   END IF;
 
-  IF OLD.status IN ('sending', 'sent', 'failed') AND (
-       NEW.body IS DISTINCT FROM OLD.body OR NEW.audience IS DISTINCT FROM OLD.audience
-       OR NEW.channel IS DISTINCT FROM OLD.channel OR NEW.status IS DISTINCT FROM OLD.status) THEN
+  v_content_changed := NEW.body IS DISTINCT FROM OLD.body
+    OR NEW.audience IS DISTINCT FROM OLD.audience
+    OR NEW.title IS DISTINCT FROM OLD.title;
+
+  IF OLD.status IN ('sending', 'sent', 'failed') AND (v_content_changed OR NEW.status IS DISTINCT FROM OLD.status) THEN
     RAISE EXCEPTION 'This message has already gone out.' USING ERRCODE = '42501';
   END IF;
 
-  -- Approving: a second person who may send texts.
+  -- Texts and emails: only those who may send them change what they say.
+  IF OLD.channel IN ('sms', 'email') AND v_content_changed THEN
+    IF NOT public.can_send_org_messages(OLD.org_id) THEN
+      RAISE EXCEPTION 'You do not have permission to change chapter texts or emails.' USING ERRCODE = '42501';
+    END IF;
+    IF NOT public.is_known_message_audience(NEW.audience) THEN
+      RAISE EXCEPTION 'Pick who the message goes to.' USING ERRCODE = '22023';
+    END IF;
+    IF OLD.is_emergency THEN
+      RAISE EXCEPTION 'An emergency text cannot be changed. Cancel it and write a new one.' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- Approving: a second person who may send texts, approving exactly what
+  -- was written (no changes in the same step).
   IF OLD.status = 'pending_approval' AND NEW.status = 'scheduled' THEN
+    IF v_content_changed THEN
+      RAISE EXCEPTION 'A text cannot be changed and approved in one step.' USING ERRCODE = '42501';
+    END IF;
     IF NEW.approved_by IS DISTINCT FROM v_uid THEN
       RAISE EXCEPTION 'A second officer has to approve this text.' USING ERRCODE = '42501';
     END IF;
@@ -159,17 +204,16 @@ BEGIN
   END IF;
 
   -- Changing an approved text sends it back for approval.
-  IF OLD.approval_required AND OLD.status = 'scheduled' AND (
-       NEW.body IS DISTINCT FROM OLD.body OR NEW.audience IS DISTINCT FROM OLD.audience
-       OR NEW.channel IS DISTINCT FROM OLD.channel) THEN
+  IF OLD.approval_required AND OLD.status = 'scheduled' AND v_content_changed THEN
     NEW.status := 'pending_approval';
     NEW.approved_by := NULL;
     NEW.approved_at := NULL;
   END IF;
 
   -- A text cannot become chapter-wide by editing its audience.
-  IF NOT OLD.approval_required AND NOT OLD.is_emergency
-     AND public.is_chapter_wide_text(NEW.channel, NEW.audience) THEN
+  IF NEW.audience IS DISTINCT FROM OLD.audience
+     AND NOT OLD.approval_required AND NOT OLD.is_emergency
+     AND public.is_chapter_wide_text(OLD.channel, NEW.audience) THEN
     RAISE EXCEPTION 'To text the whole chapter, write a new message so a second officer can approve it.' USING ERRCODE = '42501';
   END IF;
 
@@ -225,7 +269,12 @@ CREATE POLICY message_deliveries_select ON public.message_deliveries
   FOR SELECT TO authenticated
   USING (org_id IS NOT NULL AND (SELECT public.can_send_org_messages(org_id)));
 
-REVOKE INSERT, UPDATE, DELETE ON public.message_deliveries FROM anon, authenticated;
+-- Officers see who a message reached and why it failed, not the phone
+-- numbers or email addresses it went to.
+REVOKE ALL ON public.message_deliveries FROM anon, authenticated;
+GRANT SELECT (id, org_id, scheduled_message_id, user_id, member_id, recipient_name, channel, status,
+              error_code, error_message, created_at, updated_at)
+  ON public.message_deliveries TO authenticated;
 
 -- Takes the next batch of waiting deliveries for one message. Two jobs running
 -- at once get different rows, so nobody is sent the message twice.
@@ -249,9 +298,15 @@ $$;
 REVOKE ALL ON FUNCTION public.claim_message_deliveries(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_message_deliveries(uuid, integer) TO service_role;
 
--- The approval and the delivery list are plain to read for the browser: give
--- the sending officers a way to approve without writing UPDATE by hand.
-CREATE OR REPLACE FUNCTION public.review_scheduled_message(p_id uuid, p_approve boolean)
+-- Approve or turn down a text. The approver passes the words and audience
+-- they were shown; if the text changed since, nothing is approved.
+DROP FUNCTION IF EXISTS public.review_scheduled_message(uuid, boolean);
+CREATE OR REPLACE FUNCTION public.review_scheduled_message(
+  p_id uuid,
+  p_approve boolean,
+  p_expected_body text DEFAULT NULL,
+  p_expected_audience text[] DEFAULT NULL
+)
 RETURNS text
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -261,9 +316,13 @@ DECLARE
   v_status text;
 BEGIN
   IF p_approve THEN
+    IF p_expected_body IS NULL OR p_expected_audience IS NULL THEN
+      RAISE EXCEPTION 'Approve the text you were shown.' USING ERRCODE = '22023';
+    END IF;
     UPDATE public.scheduled_messages
     SET status = 'scheduled', approved_by = auth.uid()
     WHERE id = p_id AND status = 'pending_approval'
+      AND body = p_expected_body AND audience = p_expected_audience
     RETURNING status INTO v_status;
   ELSE
     UPDATE public.scheduled_messages
@@ -275,5 +334,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.review_scheduled_message(uuid, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.review_scheduled_message(uuid, boolean) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.review_scheduled_message(uuid, boolean, text, text[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.review_scheduled_message(uuid, boolean, text, text[]) TO authenticated, service_role;

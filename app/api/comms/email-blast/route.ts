@@ -25,20 +25,23 @@ export const POST = orgRoute(
     const service = await createServiceClient();
     const counts = await previewAudience(service, orgId, audienceKey, "email");
 
-    const { error: announcementError } = await supabase.from("announcements").insert({
-      org_id: orgId,
-      author_id: user.id,
-      author_name: String(profile?.full_name ?? "Officer"),
-      title: `📧 Email blast: ${subject}`,
-      body,
-      audience: [audienceKey],
-      pinned: false,
-    });
-    if (announcementError) {
-      return NextResponse.json({ error: "The email could not be saved. Try again." }, { status: 500 });
-    }
+    const saveAnnouncement = async () => {
+      const { error } = await supabase.from("announcements").insert({
+        org_id: orgId,
+        author_id: user.id,
+        author_name: String(profile?.full_name ?? "Officer"),
+        title: `📧 Email blast: ${subject}`,
+        body,
+        audience: [audienceKey],
+        pinned: false,
+      });
+      return !error;
+    };
 
     if (!isResendConfigured()) {
+      if (!(await saveAnnouncement())) {
+        return NextResponse.json({ error: "The email could not be saved. Try again." }, { status: 500 });
+      }
       return NextResponse.json({
         success: true,
         recipientCount: counts.willReceive,
@@ -49,6 +52,9 @@ export const POST = orgRoute(
     }
 
     if (counts.willReceive === 0) {
+      if (!(await saveAnnouncement())) {
+        return NextResponse.json({ error: "The email could not be saved. Try again." }, { status: 500 });
+      }
       return NextResponse.json({
         success: true,
         recipientCount: 0,
@@ -67,6 +73,8 @@ export const POST = orgRoute(
       recipientCount: counts.willReceive,
     });
     if (!queued.ok) return NextResponse.json({ error: queued.error }, { status: 403 });
+    // The announcement copy is saved only once the email itself is queued.
+    const announced = await saveAnnouncement();
 
     const result = await processDueScheduledMessages(service, { onlyId: queued.id, timeBudgetMs: 15_000 });
 
@@ -75,9 +83,10 @@ export const POST = orgRoute(
       id: queued.id,
       recipientCount: counts.willReceive,
       mode: "live",
-      message: result.processed > 0
+      message: (result.processed > 0
         ? `Your email went out to ${counts.willReceive} people. Delivery results show under Sent messages.`
-        : `Your email to ${counts.willReceive} people is going out now. Delivery results show under Sent messages.`,
+        : `Your email to ${counts.willReceive} people is going out now. Delivery results show under Sent messages.`)
+        + (announced ? "" : " The announcement copy could not be saved."),
     });
   },
 );

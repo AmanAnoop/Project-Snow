@@ -70,7 +70,7 @@ export interface NotifyDeps {
   textConfigured?: () => boolean;
   sendPush?: (service: SupabaseClient, userId: string, payload: { title: string; body: string; url: string; type: string }) => Promise<{ sent: number; failed: number }>;
   sendEmail?: (to: string, subject: string, html: string) => Promise<{ ok: boolean; error?: string }>;
-  sendText?: (to: string, body: string, opts: { orgId?: string; orgName?: string }) => Promise<{ sid: string; status: string; error?: string }>;
+  sendText?: (to: string, body: string, opts: { orgId?: string; orgName?: string; deliveryId?: string }) => Promise<{ sid: string; status: string; error?: string }>;
   inQuietHours?: (orgId: string | null) => Promise<boolean>;
   appUrl?: (path: string) => string | null;
 }
@@ -323,7 +323,12 @@ export async function notify(input: NotifyInput, overrides: NotifyDeps = {}): Pr
     }
   }
 
-  const toSend = planned.filter((p) => !isRecorded(p.channel, input.dedupeKey) || deliveryIds.has(`${p.userId}:${p.channel}`));
+  const recordFailed = Boolean(result.error);
+  const toSend = planned.filter((p) =>
+    !isRecorded(p.channel, input.dedupeKey)
+    || deliveryIds.has(`${p.userId}:${p.channel}`)
+    // In-app alerts the person can see and clear still go when the record failed.
+    || (recordFailed && p.channel === "in_app"));
   result.skipped += planned.length - toSend.length;
 
   const finish = async (
@@ -396,7 +401,9 @@ export async function notify(input: NotifyInput, overrides: NotifyDeps = {}): Pr
       orgName = data?.name ? String(data.name) : undefined;
     }
     for (const p of texts) {
-      const r = await deps.sendText(p.address as string, outsideLine, { orgId: orgId ?? undefined, orgName });
+      const r = await deps.sendText(p.address as string, outsideLine, {
+        orgId: orgId ?? undefined, orgName, deliveryId: deliveryIds.get(`${p.userId}:sms`),
+      });
       if (r.sid) await finish(p, "sent", { provider_id: r.sid });
       else await finish(p, r.status === "opted_out" ? "skipped" : "failed", { error_message: plainTextError(r.status, r.error) });
     }

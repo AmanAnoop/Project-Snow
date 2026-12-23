@@ -60,6 +60,8 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
 SELECT throws_ok($$UPDATE scheduled_messages SET status = 'scheduled', approved_by = 'c5000000-0000-0000-0000-000000000003' WHERE id = 'c5100000-0000-0000-0000-000000000001'$$,
   '42501', NULL, 'an officer who may not send texts cannot approve');
+SELECT throws_ok($$UPDATE scheduled_messages SET body = 'rewritten by a chair' WHERE id = 'c5100000-0000-0000-0000-000000000001'$$,
+  '42501', NULL, 'or rewrite a waiting text');
 SELECT throws_ok($$INSERT INTO scheduled_messages (org_id, channel, body, audience, scheduled_for) VALUES ('c5cccccc-0000-0000-0000-000000000000', 'sms', 'x', '{officers}', now())$$,
   '42501', NULL, 'an officer who may not send texts cannot queue one');
 SELECT throws_ok($$INSERT INTO scheduled_messages (org_id, channel, body, audience, scheduled_for, is_emergency) VALUES ('c5cccccc-0000-0000-0000-000000000000', 'sms', 'x', '{active}', now(), true)$$,
@@ -72,20 +74,26 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
 SELECT is((SELECT count(*) FROM scheduled_messages WHERE org_id = 'c5cccccc-0000-0000-0000-000000000000'), 0::bigint, 'a member cannot see scheduled messages');
-SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true), NULL, 'a member cannot approve through the approval function');
+SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true, 'Meeting at 7', '{active}'), NULL, 'a member cannot approve through the approval function');
 RESET ROLE;
 
 -- The president approves (second officer with the permission).
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000002","role":"authenticated"}', true);
-SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true), 'scheduled', 'a second officer who may send texts approves');
+SELECT throws_ok($$UPDATE scheduled_messages SET status = 'scheduled', approved_by = 'c5000000-0000-0000-0000-000000000002', body = 'my own words' WHERE id = 'c5100000-0000-0000-0000-000000000001'$$,
+  '42501', NULL, 'the approver cannot change the text and approve it in one step');
+SELECT throws_ok($$SELECT review_scheduled_message('c5100000-0000-0000-0000-000000000001', true)$$,
+  '22023', NULL, 'an approval must name the text that was shown');
+SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true, 'Meeting at 6', '{active}'), NULL,
+  'an approval of words that have since changed approves nothing');
+SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true, 'Meeting at 7', '{active}'), 'scheduled', 'a second officer who may send texts approves');
 SELECT is((SELECT approved_by FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000001'), 'c5000000-0000-0000-0000-000000000002'::uuid, 'the approver is recorded');
 SELECT isnt((SELECT approved_at FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000001'), NULL, 'with the time');
 -- Changing the words after approval sends it back.
 UPDATE scheduled_messages SET body = 'Meeting at 8' WHERE id = 'c5100000-0000-0000-0000-000000000001';
 SELECT is((SELECT status FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000001'), 'pending_approval', 'changing an approved text needs a new approval');
 SELECT is((SELECT approved_by FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000001'), NULL, 'and clears the old one');
-SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true), 'scheduled', 'approved again');
+SELECT is(review_scheduled_message('c5100000-0000-0000-0000-000000000001', true, 'Meeting at 8', '{active}'), 'scheduled', 'approved again');
 SELECT throws_ok($$UPDATE scheduled_messages SET approval_required = false WHERE id = 'c5100000-0000-0000-0000-000000000001'$$,
   '42501', NULL, 'the approval rule cannot be switched off on a message');
 
@@ -95,11 +103,31 @@ INSERT INTO scheduled_messages (id, org_id, channel, body, audience, scheduled_f
 SELECT is((SELECT status FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000002'), 'scheduled', 'a text to officers goes without approval');
 SELECT throws_ok($$UPDATE scheduled_messages SET audience = '{all}' WHERE id = 'c5100000-0000-0000-0000-000000000002'$$,
   '42501', NULL, 'and cannot be turned into a text to the whole chapter');
+SELECT throws_ok($$UPDATE scheduled_messages SET audience = '{everyone}' WHERE id = 'c5100000-0000-0000-0000-000000000002'$$,
+  '22023', NULL, 'or given an audience the system does not know');
+SELECT throws_ok($$INSERT INTO scheduled_messages (org_id, channel, body, audience, scheduled_for) VALUES ('c5cccccc-0000-0000-0000-000000000000', 'sms', 'x', '{}', now())$$,
+  '22023', NULL, 'a text with no audience is refused');
+SELECT throws_ok($$INSERT INTO scheduled_messages (org_id, channel, body, audience, scheduled_for) VALUES ('c5cccccc-0000-0000-0000-000000000000', 'sms', 'x', '{officers,all}', now())$$,
+  '22023', NULL, 'and so is a text with two audiences');
+SELECT ok(is_chapter_wide_text('sms', '{ALL}'), 'an unknown audience counts as the whole chapter');
+SELECT throws_ok($$UPDATE scheduled_messages SET channel = 'email' WHERE id = 'c5100000-0000-0000-0000-000000000002'$$,
+  '42501', NULL, 'a message cannot switch between text, email and announcement');
 
 -- Emergency: no approval, always logged.
 INSERT INTO scheduled_messages (id, org_id, channel, body, audience, scheduled_for, is_emergency) VALUES
   ('c5100000-0000-0000-0000-000000000003', 'c5cccccc-0000-0000-0000-000000000000', 'sms', 'Shelter in place', '{active}', now(), true);
 SELECT is((SELECT status FROM scheduled_messages WHERE id = 'c5100000-0000-0000-0000-000000000003'), 'scheduled', 'an emergency text goes without approval');
+SELECT throws_ok($$UPDATE scheduled_messages SET body = 'something else' WHERE id = 'c5100000-0000-0000-0000-000000000003'$$,
+  '42501', NULL, 'an emergency text cannot be changed after it is logged');
+RESET ROLE;
+-- A text to the whole chapter saved before approval existed can still be cancelled.
+SELECT set_config('request.jwt.claims', '', true);
+INSERT INTO scheduled_messages (id, org_id, channel, body, audience, scheduled_for, status, created_by) VALUES
+  ('c5100000-0000-0000-0000-000000000004', 'c5cccccc-0000-0000-0000-000000000000', 'sms', 'Old', '{all}', now() + interval '1 day', 'scheduled', 'c5000000-0000-0000-0000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
+SELECT lives_ok($$UPDATE scheduled_messages SET status = 'cancelled' WHERE id = 'c5100000-0000-0000-0000-000000000004'$$,
+  'an officer can cancel an older text to the whole chapter');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM audit_logs WHERE action = 'emergency_text' AND resource_id = 'c5100000-0000-0000-0000-000000000003'), 1::bigint,
   'an emergency text is written to the activity log');
@@ -122,17 +150,18 @@ SELECT is((SELECT count(*) FROM claim_message_deliveries('c5100000-0000-0000-000
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM message_deliveries), 0::bigint, 'a member cannot read delivery records');
+SELECT is((SELECT count(id) FROM message_deliveries), 0::bigint, 'a member cannot read delivery records');
 SELECT throws_ok($$INSERT INTO message_deliveries (org_id, dedupe_key, user_id, channel) VALUES ('c5cccccc-0000-0000-0000-000000000000', 'x', 'c5000000-0000-0000-0000-000000000004', 'sms')$$,
   '42501', NULL, 'or write them');
 SELECT throws_ok($$SELECT * FROM claim_message_deliveries('c5100000-0000-0000-0000-000000000002', 5)$$, '42501', NULL, 'or run the sending job''s claim');
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM message_deliveries), 0::bigint, 'an officer who does not send texts cannot read phone numbers in delivery records');
+SELECT is((SELECT count(id) FROM message_deliveries), 0::bigint, 'an officer who does not send texts cannot read delivery records');
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000002","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM message_deliveries), 3::bigint, 'an officer who sends texts sees what happened');
+SELECT is((SELECT count(id) FROM message_deliveries), 3::bigint, 'an officer who sends texts sees what happened');
+SELECT throws_ok($$SELECT address FROM message_deliveries$$, '42501', NULL, 'but not the phone numbers or email addresses');
 SELECT throws_ok($$UPDATE message_deliveries SET status = 'delivered'$$, '42501', NULL, 'but cannot change a delivery record');
 SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000009","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM message_deliveries), 0::bigint, 'another chapter sees none');
+SELECT is((SELECT count(id) FROM message_deliveries), 0::bigint, 'another chapter sees none');
 RESET ROLE;
 
 -- ---------------------------------------------------------------- 4. chat: hide, not edit; clear hides and logs
@@ -181,7 +210,9 @@ SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-0000000
 SELECT is((SELECT count(*) FROM chat_messages WHERE id = 'c5700000-0000-0000-0000-000000000001'), 1::bigint, 'the sender still sees their hidden message');
 SELECT throws_ok($$UPDATE chat_messages SET body = 'changed' WHERE id = 'c5700000-0000-0000-0000-000000000001'$$, '42501', NULL, 'a hidden message cannot be changed');
 SELECT throws_ok($$UPDATE chat_messages SET hidden_at = NULL WHERE id = 'c5700000-0000-0000-0000-000000000001'$$, '42501', NULL, 'and the sender cannot show it again');
+DELETE FROM chat_messages WHERE id = 'c5700000-0000-0000-0000-000000000001';
 RESET ROLE;
+SELECT is((SELECT count(*) FROM chat_messages WHERE id = 'c5700000-0000-0000-0000-000000000001'), 1::bigint, 'or delete it to remove what an officer hid');
 
 -- The sender edits their own visible message; it is marked.
 SELECT set_config('request.jwt.claims', '', true);
@@ -205,6 +236,11 @@ RESET ROLE;
 SELECT is((SELECT count(*) FROM chat_messages WHERE room_id = 'c5600000-0000-0000-0000-000000000001'), 3::bigint, 'nothing was deleted');
 SELECT is((SELECT count(*) FROM audit_logs WHERE action = 'chat_cleared' AND resource_id = 'c5600000-0000-0000-0000-000000000001'), 1::bigint, 'clearing is logged with who did it');
 SELECT is((SELECT actor_id FROM audit_logs WHERE action = 'chat_cleared' AND resource_id = 'c5600000-0000-0000-0000-000000000001'), 'c5000000-0000-0000-0000-000000000003'::uuid, 'by the officer who cleared it');
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"c5000000-0000-0000-0000-000000000002","role":"authenticated"}', true);
+SELECT throws_ok($$SELECT hide_chat_room_messages('c5600000-0000-0000-0000-000000000001')$$, '42501', NULL, 'an officer who is not in a chat cannot clear it');
+RESET ROLE;
 
 -- ---------------------------------------------------------------- 5. interchapter messages: sender is the signed-in person
 SET LOCAL ROLE authenticated;

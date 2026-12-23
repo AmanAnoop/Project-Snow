@@ -31,8 +31,14 @@ export async function POST(request: Request) {
     updated_at: new Date().toISOString(),
   };
 
+  // Our own delivery id, when the text was sent with one (signed with the address).
+  const deliveryId = new URL(request.url).searchParams.get("d");
+  const byId = deliveryId && /^[0-9a-f-]{36}$/i.test(deliveryId);
+
   // Reports can arrive out of order: never move "delivered" or "failed" back to "sent".
-  let deliveries = supabase.from("message_deliveries").update(update).eq("provider_id", sid);
+  let deliveries = byId
+    ? supabase.from("message_deliveries").update({ ...update, provider_id: sid }).eq("id", deliveryId)
+    : supabase.from("message_deliveries").update(update).eq("provider_id", sid);
   if (mapped === "sent") deliveries = deliveries.in("status", ["sending", "sent"]);
   else deliveries = deliveries.in("status", ["sending", "sent", "delivered", "failed"]);
   const { error } = await deliveries;

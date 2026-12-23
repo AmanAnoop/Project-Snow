@@ -10,6 +10,7 @@ interface SentMessage {
   channel: "sms" | "email";
   title: string | null;
   body: string;
+  audience: string[] | string | null;
   status: string;
   scheduled_for: string;
   recipient_count: number | null;
@@ -18,6 +19,19 @@ interface SentMessage {
   created_by: string | null;
   counts: { waiting: number; sent: number; delivered: number; failed: number; skipped: number };
   problems: Array<{ name: string; status: string; reason: string }>;
+}
+
+const AUDIENCE_LABEL: Record<string, string> = {
+  all: "Everyone in the chapter",
+  active: "Everyone in the chapter",
+  officers: "Officers",
+  new_members: "New members",
+  unpaid: "Members who owe dues",
+  alumni: "Alumni",
+};
+
+function audienceOf(m: SentMessage): string {
+  return Array.isArray(m.audience) ? (m.audience[0] ?? "") : String(m.audience ?? "");
 }
 
 const STATUS_LABEL: Record<string, { label: string; color: "green" | "red" | "yellow" | "blue" | "gray" }> = {
@@ -64,12 +78,13 @@ export function SentMessagesPanel({ orgId, userId, refreshKey = 0 }: SentMessage
 
   useEffect(() => { void load(); }, [load, refreshKey]);
 
-  async function review(id: string, approve: boolean) {
-    setBusy(id);
+  async function review(m: SentMessage, approve: boolean) {
+    setBusy(m.id);
     const res = await fetch("/api/comms/approvals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId, id, approve }),
+      // The words and audience shown here: if the text changed since, nothing is approved.
+      body: JSON.stringify({ orgId, id: m.id, approve, expectedBody: m.body, expectedAudience: audienceOf(m) }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(null);
@@ -117,7 +132,8 @@ export function SentMessagesPanel({ orgId, userId, refreshKey = 0 }: SentMessage
                   {m.is_emergency && <Badge label="Emergency" color="red" />}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground"><LocalTime iso={m.scheduled_for} /></p>
-                <p className="mt-1 line-clamp-2 text-sm">{m.body}</p>
+                <p className="mt-1 text-xs text-muted-foreground">To: {AUDIENCE_LABEL[audienceOf(m)] ?? "Unknown group"}</p>
+                <p className={m.status === "pending_approval" ? "mt-1 whitespace-pre-wrap text-sm" : "mt-1 line-clamp-2 text-sm"}>{m.body}</p>
                 {m.status === "pending_approval" && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {canReview
@@ -155,8 +171,8 @@ export function SentMessagesPanel({ orgId, userId, refreshKey = 0 }: SentMessage
               </div>
               {canReview && (
                 <div className="flex flex-shrink-0 flex-col gap-2">
-                  <Button size="sm" disabled={busy === m.id} onClick={() => void review(m.id, true)}>Approve</Button>
-                  <Button size="sm" variant="secondary" disabled={busy === m.id} onClick={() => void review(m.id, false)}>Turn down</Button>
+                  <Button size="sm" disabled={busy === m.id} onClick={() => void review(m, true)}>Approve</Button>
+                  <Button size="sm" variant="secondary" disabled={busy === m.id} onClick={() => void review(m, false)}>Turn down</Button>
                 </div>
               )}
             </div>

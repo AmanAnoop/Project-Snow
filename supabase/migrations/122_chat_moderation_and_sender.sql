@@ -96,7 +96,7 @@ DROP POLICY IF EXISTS chat_messages_delete_officer ON public.chat_messages;
 DROP POLICY IF EXISTS chat_messages_delete_own ON public.chat_messages;
 CREATE POLICY chat_messages_delete_own ON public.chat_messages
   FOR DELETE
-  USING ((sender_id = (SELECT auth.uid())) AND is_chat_room_member(room_id));
+  USING ((sender_id = (SELECT auth.uid())) AND is_chat_room_member(room_id) AND hidden_at IS NULL);
 
 -- "Clear chat": hides every visible message in a room and logs it.
 CREATE OR REPLACE FUNCTION public.hide_chat_room_messages(p_room_id uuid)
@@ -110,9 +110,10 @@ DECLARE
   v_org uuid;
   v_count integer;
 BEGIN
-  SELECT r.org_id INTO v_org FROM public.chat_rooms r WHERE r.id = p_room_id;
-  IF v_org IS NULL OR v_uid IS NULL OR NOT public.is_org_officer(v_org) THEN
-    RAISE EXCEPTION 'Only officers can clear a chat.' USING ERRCODE = '42501';
+  SELECT r.org_id INTO v_org FROM public.chat_rooms r WHERE r.id = p_room_id AND r.room_type <> 'dm';
+  -- An officer clears a group chat they are in; never a direct message.
+  IF v_org IS NULL OR v_uid IS NULL OR NOT public.is_org_officer(v_org) OR NOT public.is_chat_room_member(p_room_id) THEN
+    RAISE EXCEPTION 'Only officers in this chat can clear it.' USING ERRCODE = '42501';
   END IF;
 
   UPDATE public.chat_messages

@@ -66,7 +66,7 @@ export interface SendDeps {
   textConfigured?: () => boolean;
   emailConfigured?: () => boolean;
   inQuietHours?: (orgId: string) => Promise<boolean>;
-  sendText?: (to: string, body: string, opts: { orgId: string; orgName?: string }) => Promise<{ sid: string; status: string; error?: string }>;
+  sendText?: (to: string, body: string, opts: { orgId: string; orgName?: string; deliveryId?: string }) => Promise<{ sid: string; status: string; error?: string }>;
   sendEmail?: (to: string, subject: string, html: string) => Promise<{ ok: boolean; error?: string }>;
   now?: () => number;
 }
@@ -227,10 +227,11 @@ async function snapshotRecipients(service: SupabaseClient, msg: ScheduledMessage
     if (error) throw new Error(`could not record recipients (${error.message})`);
   }
 
-  await service
+  const { error: readyError } = await service
     .from("scheduled_messages")
     .update({ recipient_count: sendable, recipients_ready_at: new Date().toISOString() })
     .eq("id", msg.id);
+  if (readyError) throw new Error(`could not mark the recipient list as ready (${readyError.message})`);
   return sendable;
 }
 
@@ -245,7 +246,7 @@ async function sendBatch(
   for (const d of batch) {
     let update: Record<string, unknown>;
     if (msg.channel === "sms") {
-      const r = await deps.sendText(String(d.address), msg.body, { orgId: msg.org_id, orgName });
+      const r = await deps.sendText(String(d.address), msg.body, { orgId: msg.org_id, orgName, deliveryId: d.id });
       update = r.sid
         ? { status: "sent", provider_id: r.sid, error_message: null }
         : { status: r.status === "opted_out" ? "skipped" : "failed", error_message: plainTextError(r.status, r.error) };
@@ -361,6 +362,7 @@ export async function processDueScheduledMessages(
       skipped++;
       continue;
     }
+    await supabase.from("scheduled_messages").update({ claimed_at: new Date().toISOString() }).eq("id", msg.id);
 
     try {
       if (msg.channel === "announcement") {
@@ -388,6 +390,29 @@ export async function processDueScheduledMessages(
       errors.push(`Message ${msg.id}: ${message}`);
       skipped++;
       await supabase.from("scheduled_messages").update({ status: "failed", finished_at: now }).eq("id", msg.id);
+    }
+  }
+
+  // 1b. A run that died while writing a recipient list left the message
+  // "sending" with no list. Write it again (rows already written are kept,
+  // never doubled) once that run is clearly gone.
+  let stuck = supabase
+    .from("scheduled_messages")
+    .select("*")
+    .eq("status", "sending")
+    .in("channel", ["sms", "email"])
+    .is("recipients_ready_at", null)
+    .lt("claimed_at", new Date(Date.now() - STALE_SENDING_MS).toISOString())
+    .limit(20);
+  if (options.orgId) stuck = stuck.eq("org_id", options.orgId);
+  if (options.onlyId) stuck = stuck.eq("id", options.onlyId);
+  const { data: stuckRows } = await stuck;
+  for (const msg of (stuckRows ?? []) as ScheduledMessageRow[]) {
+    if (deps.now() >= deadline) break;
+    try {
+      await snapshotRecipients(supabase, msg);
+    } catch (e) {
+      errors.push(`Message ${msg.id}: ${e instanceof Error ? e.message : "Unknown error"}`);
     }
   }
 

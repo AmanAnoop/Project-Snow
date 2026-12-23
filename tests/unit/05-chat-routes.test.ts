@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { PATCH, DELETE } = await import("@/app/api/chats/messages/[messageId]/route");
-const { mapTwilioStatus, deliveryFailureReason } = await import("@/lib/twilio");
+const { mapTwilioStatus, deliveryFailureReason, deliveryReportUrl } = await import("@/lib/twilio");
 
 function setup() {
   state.fake = createFakeSupabase({
@@ -91,5 +91,16 @@ describe("Twilio delivery reports", () => {
     expect(deliveryFailureReason("30006")).toBe("The number on file is a landline or cannot get texts.");
     expect(deliveryFailureReason("99999")).toBe("The text could not be delivered.");
     expect(deliveryFailureReason(null)).toBe("The text could not be delivered.");
+  });
+
+  it("sends Twilio's report back with our own delivery id, and never to a local address", () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.org");
+    const id = "0f0e0d0c-0b0a-4909-8807-060504030201";
+    expect(deliveryReportUrl(id)).toBe(`https://app.example.org/api/twilio/status?d=${id}`);
+    expect(deliveryReportUrl("not-an-id")).toBe("https://app.example.org/api/twilio/status");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "http://localhost:3000");
+    vi.stubEnv("NODE_ENV", "development");
+    expect(deliveryReportUrl(id)).toBeNull();
+    vi.unstubAllEnvs();
   });
 });

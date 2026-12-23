@@ -40,7 +40,7 @@ export interface SendSmsResult {
 export async function sendSms(
   to: string,
   body: string,
-  opts?: { orgName?: string; orgId?: string; trackDelivery?: boolean },
+  opts?: { orgName?: string; orgId?: string; trackDelivery?: boolean; deliveryId?: string },
 ): Promise<SendSmsResult> {
   await ensurePlatformSecretsLoaded();
   const client = getTwilioClient();
@@ -67,7 +67,7 @@ export async function sendSms(
   const brandedBody = formatChapterSms(body, opts?.orgName);
 
   try {
-    const statusCallback = opts?.trackDelivery ? deliveryReportUrl() : null;
+    const statusCallback = opts?.trackDelivery || opts?.deliveryId ? deliveryReportUrl(opts?.deliveryId) : null;
     const msg = await client.messages.create({
       ...messageFrom(),
       to: phone,
@@ -85,9 +85,12 @@ export async function sendSms(
  * Where Twilio reports whether a text reached the phone. Twilio accepting a
  * text only means it was queued; delivery failures arrive later here.
  */
-export function deliveryReportUrl(): string | null {
+export function deliveryReportUrl(deliveryId?: string): string | null {
   try {
-    const url = publicAppUrl("/api/twilio/status");
+    // The delivery's own id rides along (Twilio signs the whole address), so
+    // a report that arrives before we saved Twilio's id still finds its row.
+    const id = deliveryId && /^[0-9a-f-]{36}$/i.test(deliveryId) ? `?d=${deliveryId}` : "";
+    const url = publicAppUrl(`/api/twilio/status${id}`);
     return url.startsWith("https://") ? url : null; // Twilio cannot reach a local address
   } catch {
     return null;

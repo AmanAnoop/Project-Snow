@@ -42,6 +42,7 @@ export default function CommsPage() {
     willReceive: number; total: number; noContact: number; turnedOff: number; optedOut: number; needsApproval: boolean;
   } | null>(null);
   const [smsSending, setSmsSending] = useState(false);
+  const [smsPreviewError, setSmsPreviewError] = useState<string | null>(null);
   const [sentRefresh, setSentRefresh] = useState(0);
   const [scheduledMessages, setScheduledMessages] = useState<Array<Record<string, unknown>>>([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -157,14 +158,19 @@ export default function CommsPage() {
     if (!smsOpen || !orgId) return;
     let cancelled = false;
     setSmsPreview(null);
+    setSmsPreviewError(null);
     fetch("/api/comms/sms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orgId, audience: smsDraft.audience, channel: "sms", preview: true, emergency: smsDraft.emergency }),
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (!cancelled && data) setSmsPreview(data); })
-      .catch(() => undefined);
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (r.ok) setSmsPreview(data);
+        else setSmsPreviewError((data as { error?: string }).error ?? "We couldn't count who will get this text. Try again.");
+      })
+      .catch(() => { if (!cancelled) setSmsPreviewError("We couldn't count who will get this text. Check your connection and try again."); });
     return () => { cancelled = true; };
   }, [smsOpen, orgId, smsDraft.audience, smsDraft.emergency]);
 
@@ -376,6 +382,8 @@ export default function CommsPage() {
                 smsPreview.needsApproval ? "A second officer has to approve a text to the whole chapter." : "",
               ].filter(Boolean).join(" ") || undefined}
             />
+          ) : smsPreviewError ? (
+            <Alert type="error" title={smsPreviewError} />
           ) : (
             <p className="text-xs text-muted-foreground">Counting who will get it...</p>
           )}
