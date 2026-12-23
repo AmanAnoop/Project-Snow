@@ -21,14 +21,14 @@ Times are UTC. No sensitive details here.
 ## Agent 14: People, home and settings
 
 - **Assignment:** Agent 14 fix list (people, home, settings). Migrations 210-218. Also built the combined PR at Aman's request.
-- **Branches:** `duet/agent-14-people-home-settings` (merged), `duet/agent-14-private-columns`, `duet/combined` (all from `integration`)
+- **Branches:** `duet/agent-14-people-home-settings` (merged), `duet/agent-14-private-columns` (merged), `duet/combined` (up to date with `integration`)
 - **Started:** 2026-12-22T23:54Z
-- **Updated:** 2026-12-23T01:07Z
-- **State:** #179 merged into `integration`. Combined PR #189 (Agent 05 #180 + Agent 08 door check-in follow-up, migration 157) open to `integration`; merges had no conflicts; typecheck, lint, tests, build and database tests pass locally.
+- **Updated:** 2026-12-23T01:17Z
+- **State:** All Agent 14 work is in `integration` (#179, #181). #189 was brought up to date with `integration` at 37841a7 and now shows no changes; everything it carried arrived through #180/#184, #186 and #190. Typecheck, lint, 517 unit tests, build and 17 database test files pass locally on that tree.
 - **Claims check:** `docs/agents/claims.md` not on `integration`; nothing yielded.
-- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present). #181 kept out of #189: twilio-test, payments/remind, club and sports pages still read private member columns as the signed-in user.
-- **Merge order:** #189 replaces #180; #181 after #189 and the listed switches.
-- **PRs:** #189 (combined), #181; #179 merged
+- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
+- **Merge order:** nothing left to merge from Agent 14. #189 can be closed.
+- **PRs:** #179 merged, #181 merged, #189 open with no changes
 <!-- agent-14:end -->
 
 <!-- agent-05:start -->
