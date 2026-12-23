@@ -22,7 +22,7 @@ export async function loadActiveMembership(
     .from("org_members")
     .select("org_id, role, organizations(*)")
     .eq("user_id", userId)
-    .neq("status", "removed");
+    .not("status", "in", "(removed,pending_invite,suspended)");
 
   if (!memberships?.length) return null;
 

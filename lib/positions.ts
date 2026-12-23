@@ -13,7 +13,10 @@
 
 import { ROLE_LABELS, type RoleName } from "@/lib/permissions";
 
-/** Who manages positions: the same roles as `is_org_admin` in the database, so RLS agrees. */
+/** Who can create custom seats and edit their permissions. */
+export const POSITION_EDITOR_ROLES: readonly RoleName[] = ["owner", "president"];
+
+/** Who can assign at least some seats. Advisors are limited to ordinary seats. */
 export const POSITION_ADMIN_ROLES: readonly RoleName[] = ["owner", "president", "advisor"];
 
 /** Roles that are not a seat on the board (mirrors `is_officer_role` in 085). */
@@ -58,7 +61,8 @@ export function positionKeyFromTitle(title: string): string {
 export function uniquePositionKey(title: string, taken: Iterable<string>): string {
   const used = new Set(taken);
   const base = positionKeyFromTitle(title);
-  const free = (k: string) => !used.has(k) && !isRolePositionKey(k);
+  const free = (k: string) => !used.has(k) && !isRolePositionKey(k)
+    && k !== "internal_vice_president" && k !== "external_vice_president";
   if (free(base)) return base;
   for (let i = 2; i < 1000; i += 1) {
     const candidate = `${base}_${i}`;
