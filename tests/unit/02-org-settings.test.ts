@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeDb, fakeClient, writesTo, type FakeDb } from "./02-fake-db";
+import { can, type Permission, type RoleName } from "@/lib/permissions";
 
 let db: FakeDb;
+// Changed by Agent 14: the route now asks the database's has_permission()
+// for chapter settings, so the signed-in client answers it from the role map.
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => fakeClient(db, "user"),
+  createClient: async () => ({
+    ...fakeClient(db, "user"),
+    rpc: async (fn: string, args: { p_org_id: string; p_permission: Permission }) => {
+      if (fn !== "has_permission") return { data: null, error: { message: "unknown function" } };
+      const me = db.tables.org_members.find((m) => m.org_id === args.p_org_id && m.user_id === "u1"
+        && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
+      return { data: Boolean(me && can(String(me.role) as RoleName, args.p_permission)), error: null };
+    },
+  }),
   createServiceClient: async () => fakeClient(db, "service"),
 }));
 
