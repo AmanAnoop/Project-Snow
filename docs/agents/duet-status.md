@@ -48,11 +48,11 @@ Times are UTC. No sensitive details here.
 ## Agent 19 (seed script only): Local test chapter seed
 
 - **Assignment:** only `scripts/seed-test-chapter.*`: fake chapter, team and club with one login per role, strict local-only guards. No other Agent 19 work.
-- **Branch:** `duet/19-seed-test-chapter` (from `integration`)
+- **Branches:** `duet/19-seed-test-chapter` (merged), `duet/19-seed-revisions` (follow-up), both from `integration`
 - **Started:** 2026-12-22T23:53Z
-- **Updated:** 2026-12-23T00:17Z
-- **State:** PR merged into integration at 2026-12-23T00:17Z. A revision request posted on the PR at 00:16Z (report out of the diff, stricter fetch, account and logging checks) is not done yet; waiting for Aman's go-ahead before a follow-up PR.
-- **Claims check:** `docs/agents/claims.md` did not exist on `integration` at start or before the PR; nothing was yielded.
-- **Blockers:** go-ahead for the follow-up revision PR.
-- **PR:** https://github.com/AmanAnoop/Project-Snow/pull/173 (merged)
+- **Updated:** 2026-12-23T00:31Z
+- **State:** follow-up PR open with the revisions asked for on #173 (report removed, bare local address, no redirects, account checks before writes, cleaned-up output, offline tests). Waiting for review. Not merged.
+- **Claims check:** `docs/agents/claims.md` does not exist on `integration`; nothing was yielded.
+- **Blockers:** none.
+- **PRs:** https://github.com/AmanAnoop/Project-Snow/pull/173 (merged), https://github.com/AmanAnoop/Project-Snow/pull/176 (open)
 <!-- agent-19-seed:end -->
