@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       ? "That email address does not look right."
       : error.message.includes("seat_not_found")
         ? "That seat no longer exists."
-        : error.message.includes("owner")
+        : error.message.includes("Only an owner can invite")
           ? "Only an owner can invite someone to be an owner."
           : error.code === "42501"
             ? "Only the president or an owner can give seats."

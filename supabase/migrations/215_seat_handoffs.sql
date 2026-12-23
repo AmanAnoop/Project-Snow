@@ -84,6 +84,21 @@ BEGIN
 
   SELECT p.key, p.title INTO v_key, v_title FROM public.org_positions p WHERE p.id = v_h.position_id;
 
+  -- Whoever confirmed it must still be allowed to: a president who has since
+  -- handed off their own seat cannot have older handoffs go through.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.org_members om
+    WHERE om.org_id = v_h.org_id AND om.user_id = v_h.confirmed_by
+      AND om.status::text NOT IN ('removed', 'pending_invite')
+      AND (om.role = 'owner' OR (om.role = 'president' AND v_key <> 'owner'))
+  ) THEN
+    UPDATE public.org_seat_handoffs
+       SET status = 'failed', completed_at = now(),
+           result = jsonb_build_object('reason', 'The person who confirmed it no longer leads the chapter. Confirm it again.')
+     WHERE id = v_h.id;
+    RETURN jsonb_build_object('status', 'failed');
+  END IF;
+
   SELECT om.status::text INTO v_to_status FROM public.org_members om
   WHERE om.org_id = v_h.org_id AND om.user_id = v_h.to_user_id;
   IF v_to_status IS NULL OR NOT public.is_seat_eligible_status(v_to_status) THEN
@@ -102,6 +117,15 @@ BEGIN
     SELECT om.role INTO v_from_role FROM public.org_members om
     WHERE om.org_id = v_h.org_id AND om.user_id = v_h.from_user_id;
     IF v_from_role = v_key THEN
+      -- Never leave the chapter without an owner.
+      IF v_key = 'owner' AND NOT EXISTS (
+        SELECT 1 FROM public.org_members om
+        WHERE om.org_id = v_h.org_id AND om.role = 'owner'
+          AND om.user_id <> v_h.from_user_id
+          AND om.status::text NOT IN ('removed', 'pending_invite')
+      ) THEN
+        RAISE EXCEPTION 'handoff_would_leave_no_owner' USING ERRCODE = 'P0001';
+      END IF;
       PERFORM public._set_membership(v_h.org_id, v_h.from_user_id, 'general_member', NULL);
     END IF;
     UPDATE public.org_position_holders h

@@ -352,5 +352,47 @@ SELECT is((SELECT count(*) FROM member_profiles WHERE org_id = 'dddddddd-0000-00
   'each took over exactly one roster entry, with no duplicates');
 SELECT is((SELECT joined_count FROM org_join_links WHERE id = (SELECT id FROM t_night)), 148, 'the screen counts 148 joined');
 
+-- ── Review follow-ups ────────────────────────────────────────
+-- Handing the owner seat to the president makes them the owner; the chapter
+-- always keeps one.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+SELECT is((SELECT (public.schedule_seat_handoff('dddddddd-0000-0000-0000-000000000000',
+  (SELECT id FROM org_positions WHERE org_id = 'dddddddd-0000-0000-0000-000000000000' AND key = 'owner'),
+  'd0000000-0000-0000-0000-000000000009', public.org_today('dddddddd-0000-0000-0000-000000000000'), NULL))->'result'->>'given_as'), 'role',
+  'the owner seat handed to the president makes them owner');
+RESET ROLE;
+SELECT is((SELECT role FROM org_members WHERE user_id = 'd0000000-0000-0000-0000-000000000009'), 'owner', 'the president is now the owner');
+SELECT is((SELECT count(*) FROM org_members WHERE org_id = 'dddddddd-0000-0000-0000-000000000000' AND role = 'owner' AND status = 'active'), 1::bigint,
+  'the chapter still has exactly one owner');
+
+-- An invite sent by someone who no longer leads the chapter stops working.
+INSERT INTO org_officer_invites (org_id, position_id, email, token_hash, expires_at, created_by)
+VALUES ('dddddddd-0000-0000-0000-000000000000',
+        (SELECT id FROM org_positions WHERE org_id = 'dddddddd-0000-0000-0000-000000000000' AND key = 'social_chair'),
+        'late142@tamu.test', encode(extensions.digest('stale-token', 'sha256'), 'hex'), now() + interval '1 day',
+        'd0000000-0000-0000-0000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-000000000142","role":"authenticated"}', true);
+SELECT throws_ok($$SELECT public.accept_officer_invite('stale-token')$$, 'P0001', 'invite_revoked',
+  'an invite from a former president does not work');
+
+-- A row an officer removed by hand after an undo is not brought back by a re-import.
+SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000009","role":"authenticated"}', true);
+CREATE TEMP TABLE t_b2 AS SELECT (public.import_roster('dddddddd-0000-0000-0000-000000000000',
+  '[{"full_name":"Hand Removed","email":"hand@tamu.test"}]'::jsonb, true)->>'batch_id')::uuid AS id;
+SELECT is((SELECT (public.undo_roster_import(id)->>'undone')::int FROM t_b2), 1, 'the small import is undone');
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+-- Inside one test transaction every write has the same time, so the undo is
+-- moved two hours back to stand for an officer's edit made later.
+UPDATE roster_import_batches SET undone_at = undone_at - interval '2 hours' WHERE id = (SELECT id FROM t_b2);
+UPDATE member_profiles SET notes = 'removed by hand' WHERE email = 'hand@tamu.test';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000009","role":"authenticated"}', true);
+SELECT is((SELECT public.import_roster('dddddddd-0000-0000-0000-000000000000', '[{"full_name":"Hand Removed","email":"hand@tamu.test"}]'::jsonb, false)->'rows'->0->>'outcome'),
+  'skip_removed', 'a row changed by hand after the undo is not brought back');
+RESET ROLE;
+
 SELECT * FROM finish();
 ROLLBACK;

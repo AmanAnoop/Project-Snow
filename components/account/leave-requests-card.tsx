@@ -26,10 +26,16 @@ export function LeaveRequestsCard() {
   const [requests, setRequests] = useState<AccountRequest[]>([]);
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/account/requests");
-    if (res.ok) setRequests(((await res.json()) as { requests: AccountRequest[] }).requests ?? []);
+    const res = await fetch("/api/account/requests").catch(() => null);
+    if (res?.ok) {
+      setRequests(((await res.json()) as { requests: AccountRequest[] }).requests ?? []);
+      setLoadFailed(false);
+    } else {
+      setLoadFailed(true);
+    }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -60,7 +66,12 @@ export function LeaveRequestsCard() {
     setBusy(id);
     const res = await fetch(`/api/account/requests?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     setBusy(null);
-    if (!res.ok) { toast.error("Could not take back the request."); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({})) as { error?: string };
+      toast.error(data.error ?? "Could not take back the request.");
+      void load();
+      return;
+    }
     toast.success("Request taken back");
     void load();
   }
@@ -82,6 +93,7 @@ export function LeaveRequestsCard() {
         <Button variant="secondary" loading={busy === "export_data"} onClick={() => send("export_data")}>Ask for a copy of my data</Button>
         <Button variant="secondary" loading={busy === "delete_account"} onClick={() => send("delete_account")}>Ask to delete my account</Button>
       </div>
+      {loadFailed && <p className="mt-3 text-sm text-red-600">Could not load your earlier requests. Reload the page to try again.</p>}
       {requests.length > 0 && (
         <ul className="mt-4 space-y-2">
           {requests.map((r) => (

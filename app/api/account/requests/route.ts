@@ -55,10 +55,13 @@ export async function DELETE(request: Request) {
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Choose a request." }, { status: 400 });
-  const { error } = await supabase.rpc("withdraw_account_request", { p_request_id: id });
+  const { data, error } = await supabase.rpc("withdraw_account_request", { p_request_id: id });
   if (error) {
     console.error("[account requests] withdraw failed", error.message);
     return NextResponse.json({ error: "Could not take back the request. Try again." }, { status: 500 });
+  }
+  if (data !== true) {
+    return NextResponse.json({ error: "This request was already handled, so it can no longer be taken back." }, { status: 409 });
   }
   return NextResponse.json({ ok: true });
 }

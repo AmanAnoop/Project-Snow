@@ -46,8 +46,10 @@ CREATE TABLE IF NOT EXISTS public.roster_import_batches (
   restored_ids uuid[] NOT NULL DEFAULT '{}',
   summary jsonb NOT NULL DEFAULT '{}'::jsonb,
   undone_at timestamptz,
-  undone_by uuid REFERENCES auth.users(id) ON DELETE SET NULL
+  undone_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  undone_ids uuid[] NOT NULL DEFAULT '{}'
 );
+ALTER TABLE public.roster_import_batches ADD COLUMN IF NOT EXISTS undone_ids uuid[] NOT NULL DEFAULT '{}';
 
 CREATE INDEX IF NOT EXISTS idx_roster_import_batches_org
   ON public.roster_import_batches (org_id, created_at DESC);
@@ -160,9 +162,12 @@ BEGIN
         v_outcome := 'skip_on_roster';
         v_reason := 'Already on the roster';
       ELSIF v_existing.id IS NOT NULL AND v_existing.user_id IS NULL AND EXISTS (
+        -- Only rows the undo itself took off, untouched since.
         SELECT 1 FROM public.roster_import_batches b
+        JOIN public.member_profiles mp ON mp.id = v_existing.id
         WHERE b.org_id = p_org_id AND b.undone_at IS NOT NULL
-          AND v_existing.id = ANY (b.added_ids || b.restored_ids)
+          AND v_existing.id = ANY (b.undone_ids)
+          AND mp.updated_at <= b.undone_at + interval '1 minute'
       ) THEN
         -- Taken off the roster by undoing an earlier import: bring it back.
         v_outcome := 'restore';
@@ -279,7 +284,7 @@ BEGIN
   WHERE NOT (x = ANY (v_undone));
 
   UPDATE public.roster_import_batches
-     SET undone_at = now(), undone_by = v_uid
+     SET undone_at = now(), undone_by = v_uid, undone_ids = v_undone
    WHERE id = v_batch.id;
 
   INSERT INTO public.audit_logs (org_id, actor_id, action, resource_type, resource_id, metadata)

@@ -107,15 +107,21 @@ END;
 $$;
 
 -- Signed-in person: take back an open request.
-CREATE OR REPLACE FUNCTION public.withdraw_account_request(p_request_id uuid)
-RETURNS void
+-- Returns false when there was no open request of theirs to take back.
+DROP FUNCTION IF EXISTS public.withdraw_account_request(uuid);
+CREATE FUNCTION public.withdraw_account_request(p_request_id uuid)
+RETURNS boolean
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  UPDATE public.account_requests
-     SET status = 'withdrawn', handled_at = now()
-   WHERE id = p_request_id AND user_id = (SELECT auth.uid()) AND status = 'open';
+  WITH changed AS (
+    UPDATE public.account_requests
+       SET status = 'withdrawn', handled_at = now()
+     WHERE id = p_request_id AND user_id = (SELECT auth.uid()) AND status = 'open'
+    RETURNING id
+  )
+  SELECT EXISTS (SELECT 1 FROM changed);
 $$;
 
 -- Owner: mark a request done or declined, with an optional note to the member.

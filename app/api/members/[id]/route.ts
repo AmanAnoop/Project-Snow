@@ -75,10 +75,17 @@ export async function PATCH(
     return NextResponse.json({ error: "Could not save these changes. Try again." }, { status: 500 });
   }
   if (!data) {
-    return NextResponse.json(
-      { error: "Someone else changed this member while you were editing. Reload to see their changes, then try again.", code: "edit_conflict" },
-      { status: 409 },
-    );
+    // Nothing saved: either someone changed the row first, or the row rules
+    // refused the change. Tell them which.
+    const { data: current } = await supabase
+      .from("member_profiles").select("updated_at").eq("id", id).eq("org_id", orgId).maybeSingle();
+    if (expectedUpdatedAt && current && String(current.updated_at) !== String(expectedUpdatedAt)) {
+      return NextResponse.json(
+        { error: "Someone else changed this member while you were editing. Reload to see their changes, then try again.", code: "edit_conflict" },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: "Your changes were not saved. Check that you manage the roster." }, { status: 403 });
   }
 
   await supabase.from("audit_logs").insert({

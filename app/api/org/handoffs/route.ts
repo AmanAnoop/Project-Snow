@@ -15,7 +15,14 @@ export async function GET(request: Request) {
   const { data: allowed } = await supabase.rpc("is_org_president_or_owner", { p_org_id: orgId });
   if (allowed !== true) return NextResponse.json({ error: "Only the president or an owner can hand off seats." }, { status: 403 });
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The chapter's own date, the same one the database uses for seats.
+  const { data: org } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+  let today: string;
+  try {
+    today = new Date().toLocaleDateString("en-CA", { timeZone: String(org?.timezone || "America/Chicago") });
+  } catch {
+    today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  }
   const [seats, holders, members, handoffs] = await Promise.all([
     supabase.from("org_positions").select("id, key, title, sort_order").eq("org_id", orgId).order("sort_order"),
     supabase.from("org_position_holders")
@@ -64,6 +71,7 @@ export async function POST(request: Request) {
       ["handoff_bad_date", "Pick a date within the next year."],
       ["seat_not_found", "That seat no longer exists."],
       ["owner seat", "Only an owner can hand off the owner seat."],
+      ["handoff_would_leave_no_owner", "The chapter would be left without an owner. Hand the owner seat to someone else first."],
     ];
     const match = known.find(([key]) => error.message.includes(key));
     if (!match && error.code !== "42501") console.error("[handoffs] schedule failed", error.message);

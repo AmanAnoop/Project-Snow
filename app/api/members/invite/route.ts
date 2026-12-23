@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       phone: targetPhone || null,
       role: invitedRole,
       membership_status: "pending_invite",
-    }).select().single();
+    }).select("id").single();
 
     if (error) {
       results.push({ email: targetEmail, ok: false, error: "Could not add this person to the roster" });

@@ -11,6 +11,7 @@ const ERRORS: Record<string, { status: number; message: string }> = {
   invite_wrong_account: { status: 403, message: "This invite was sent to a different email. Sign in with that email, or ask the president to invite this one." },
   membership_removed: { status: 403, message: "You were removed from this chapter. Ask an officer to add you back." },
   seat_not_found: { status: 404, message: "This seat no longer exists. Ask the president." },
+  invite_not_eligible: { status: 403, message: "Your membership is not active, so you cannot take a seat yet. Ask an officer to update it." },
 };
 
 /** Accept an officer invite (accept_officer_invite, migration 214). */

@@ -69,7 +69,8 @@ GRANT SELECT (id, org_id, position_id, email, expires_at, created_by, created_at
 -- that seat, which also moves the seat's open tasks to them and ends their old
 -- role seat (people rotate at handoff time). An owner or president keeps their
 -- role and is added as a holder instead, so giving them a second seat never
--- takes away the top role. Other seats just add them as a holder.
+-- takes away the top role; the owner seat is the exception and always makes
+-- them an owner. Other seats just add them as a holder.
 -- Internal: callers check access.
 CREATE OR REPLACE FUNCTION public._give_seat(
   p_org_id uuid,
@@ -97,8 +98,12 @@ BEGIN
   SELECT om.role INTO v_role FROM public.org_members om
   WHERE om.org_id = p_org_id AND om.user_id = p_user_id;
 
-  IF public.is_role_position_key(v_key)
-     AND (v_role IS NULL OR v_role NOT IN ('owner', 'president') OR v_role = v_key) THEN
+  -- The owner seat always makes them an owner, so a handoff to the president
+  -- can never leave the chapter without one.
+  IF v_key = 'owner' OR (
+       public.is_role_position_key(v_key)
+       AND (v_role IS NULL OR v_role NOT IN ('owner', 'president') OR v_role = v_key)
+     ) THEN
     IF v_role IS DISTINCT FROM v_key THEN
       PERFORM public._set_membership(p_org_id, p_user_id, v_key, NULL);
     END IF;
@@ -260,6 +265,17 @@ BEGIN
     RAISE EXCEPTION 'invite_expired' USING ERRCODE = 'P0001';
   END IF;
 
+  -- The person who sent it must still be allowed to give this seat.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.org_members om
+    JOIN public.org_positions p ON p.id = v_inv.position_id
+    WHERE om.org_id = v_inv.org_id AND om.user_id = v_inv.created_by
+      AND om.status::text NOT IN ('removed', 'pending_invite')
+      AND (om.role = 'owner' OR (om.role = 'president' AND p.key <> 'owner'))
+  ) THEN
+    RAISE EXCEPTION 'invite_revoked' USING ERRCODE = 'P0001';
+  END IF;
+
   SELECT lower(u.email), u.email_confirmed_at IS NOT NULL INTO v_email, v_confirmed
   FROM auth.users u WHERE u.id = v_uid;
   IF NOT coalesce(v_confirmed, false) OR v_email IS DISTINCT FROM v_inv.email THEN
@@ -273,6 +289,15 @@ BEGIN
     AND mp.membership_status::text <> 'removed'
   ORDER BY mp.created_at LIMIT 1;
   PERFORM public._join_as_general_member(v_inv.org_id, v_uid, v_match);
+
+  -- Alumni, inactive or suspended members cannot hold a seat.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.org_members om
+    WHERE om.org_id = v_inv.org_id AND om.user_id = v_uid
+      AND public.is_seat_eligible_status(om.status::text)
+  ) THEN
+    RAISE EXCEPTION 'invite_not_eligible' USING ERRCODE = 'P0001';
+  END IF;
 
   v_how := public._give_seat(v_inv.org_id, v_inv.position_id, v_uid, NULL);
 

@@ -24,10 +24,17 @@ export function AccountRequestsOwner({ orgId }: { orgId: string }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
-    const res = await fetch(`/api/org/account-requests?org_id=${encodeURIComponent(orgId)}`);
-    if (res.ok) setRequests(((await res.json()) as { requests: OwnerRequest[] }).requests ?? []);
-    else setRequests([]);
+    const res = await fetch(`/api/org/account-requests?org_id=${encodeURIComponent(orgId)}`).catch(() => null);
+    if (res?.ok) {
+      setRequests(((await res.json()) as { requests: OwnerRequest[] }).requests ?? []);
+      setLoadFailed(false);
+    } else {
+      setRequests([]);
+      setLoadFailed(true);
+    }
   }, [orgId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -46,6 +53,14 @@ export function AccountRequestsOwner({ orgId }: { orgId: string }) {
   }
 
   const open = (requests ?? []).filter((r) => r.status === "open");
+  if (loadFailed) {
+    return (
+      <Card>
+        <CardHeader title="Member requests" />
+        <p className="text-sm text-red-600">Could not load member requests. Reload the page to try again.</p>
+      </Card>
+    );
+  }
   if (requests === null || requests.length === 0) return null;
 
   return (
