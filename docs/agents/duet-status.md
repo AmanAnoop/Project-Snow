@@ -9,11 +9,12 @@ Times are UTC. No sensitive details here.
 - **Assignment:** Agent 08 fix list (events, risk, travel). Migrations 150-159 (used 150-156).
 - **Branch:** `duet/agent-08-events-risk-travel` (from `integration`, latest `integration` merged in)
 - **Started:** 2026-12-22T23:53Z
-- **Updated:** 2026-12-23T00:41Z
+- **Updated:** 2026-12-23T01:00Z
 - **State:** PR merged into `integration` by Aman at 2026-12-23T00:37Z (merge commit c6cfedb). Ten of eleven fixes and all four finish items done.
 - **Claims check:** `docs/agents/claims.md` does not exist on `integration`; no open PR or issue claims 08 work, so nothing was yielded.
 - **Blockers:** item 8 (one-night door access) waits on Agent 03. Permission interfaces wait for `foundation-ready.md` (not present).
 - **PR:** https://github.com/AmanAnoop/Project-Snow/pull/177 (merged)
+- **Follow-up (2026-12-23T01:00Z):** branch `duet/agent-08-private-columns` (from `integration`), migration 157 so door check-in keeps working once Agent 14's private member details lock lands. Pushed for the combined branch; no separate PR, per Aman's request for one combined push.
 <!-- agent-08:end -->
 
 <!-- agent-14:start -->
