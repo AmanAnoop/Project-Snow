@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManageChats } from "@/lib/chat-access";
-import { getOrgRole } from "@/lib/point-access";
+import { canModerateChats } from "@/lib/chat-access";
 
 /**
  * Deleting: only the sender deletes their own message. An officer hides
@@ -26,8 +25,7 @@ export async function DELETE(
   if (!msg) return NextResponse.json({ error: "We couldn't find that message." }, { status: 404 });
 
   if (msg.sender_id !== user.id) {
-    const role = await getOrgRole(supabase, msg.org_id, user.id);
-    if (!canManageChats(role)) {
+    if (!(await canModerateChats(supabase, msg.org_id))) {
       return NextResponse.json({ error: "You can only delete your own messages." }, { status: 403 });
     }
     // Officers hide; they never delete someone else's words.
@@ -95,8 +93,7 @@ export async function PATCH(
   if (!msg) return NextResponse.json({ error: "We couldn't find that message." }, { status: 404 });
 
   const isSender = msg.sender_id === user.id;
-  const role = await getOrgRole(supabase, msg.org_id, user.id);
-  const isModerator = canManageChats(role);
+  const isModerator = await canModerateChats(supabase, msg.org_id);
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
 
   if (typeof input.body === "string") {

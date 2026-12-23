@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requirePermission } from "@/lib/api-org-role";
 
 interface DeliveryRow {
   scheduled_message_id: string | null;
@@ -17,8 +18,10 @@ interface DeliveryRow {
  * see it (the officers who send chapter messages).
  */
 export const GET = orgRoute(
-  { query: z.object({ orgId: uuid }).passthrough(), permission: "send_mass_texts" },
+  { query: z.object({ orgId: uuid }).passthrough() },
   async ({ supabase, orgId }) => {
+    const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+    if (denied) return denied;
     const { data: messages, error } = await supabase
       .from("scheduled_messages")
       .select("id, channel, title, body, audience, status, scheduled_for, sent_at, recipient_count, is_emergency, approval_required, created_by, approved_by")

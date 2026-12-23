@@ -14,7 +14,8 @@ import {
 import { ChatMessageItem } from "@/components/chats/chat-message-item";
 import { ScreenshotGuard } from "@/components/chats/screenshot-guard";
 import type { ChatMessage, ChatRoomDetail } from "@/components/chats/types";
-import { canManageChats } from "@/lib/chat-access";
+import { canModerateWith } from "@/lib/chat-access";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useChatRealtime } from "@/hooks/use-chat-realtime";
 import type { RoleName } from "@/lib/permissions";
 
@@ -27,7 +28,7 @@ interface ChatRoomClientProps {
 
 const CHAT_PAGE_SIZE = 100;
 
-export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientProps) {
+export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
   const [room, setRoom] = useState<ChatRoomDetail | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,7 +46,8 @@ export function ChatRoomClient({ roomId, orgId, userId, role }: ChatRoomClientPr
   const skipScrollRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const canModerate = canManageChats(role);
+  const permissions = usePermissions();
+  const canModerate = !permissions.loading && canModerateWith(permissions.can);
   const isWall = room?.layout === "wall";
 
   const loadRoom = useCallback(async () => {
