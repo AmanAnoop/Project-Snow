@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeHealthScore } from "@/lib/health-score";
 import { loadFinanceSnapshot } from "@/lib/metrics/finance";
+import { createServiceClient } from "@/lib/supabase/server";
 
 export async function loadHealthScoreForOrg(
   supabase: SupabaseClient,
@@ -60,17 +61,26 @@ export async function loadHealthScoreForOrg(
   });
 
   if (composite !== null && userId) {
-    try {
-      await supabase.from("org_health_scores").upsert({
-        org_id: orgId,
-        period: "current",
-        computed_scores: breakdown,
-        composite_score: composite,
-        computed_at: new Date().toISOString(),
-        updated_by: userId,
-      }, { onConflict: "org_id,period" });
-    } catch {
-      // Non-fatal snapshot
+    // Only the server writes the score history (migration 211), and only from
+    // an officer's view: a member's reads are narrower, so their score would be
+    // wrong. The snapshot is a convenience, so a failed write is logged and the
+    // page still loads.
+    const { data: isOfficer } = await supabase.rpc("is_org_officer", { p_org_id: orgId });
+    if (isOfficer === true) {
+      try {
+        const service = await createServiceClient();
+        const { error } = await service.from("org_health_scores").upsert({
+          org_id: orgId,
+          period: "current",
+          computed_scores: breakdown,
+          composite_score: composite,
+          computed_at: new Date().toISOString(),
+          updated_by: userId,
+        }, { onConflict: "org_id,period" });
+        if (error) console.error("[health] could not save the score snapshot", error.message);
+      } catch (err) {
+        console.error("[health] could not save the score snapshot", err);
+      }
     }
   }
 

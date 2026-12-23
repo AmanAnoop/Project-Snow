@@ -2,11 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { computeHealthScore } from "@/lib/health-score";
 import { loadHealthScoreForOrg } from "@/lib/health-data";
 import { loadFinanceSnapshot, type FinanceSnapshot } from "@/lib/metrics/finance";
-import { isPendingReimbursement } from "@/lib/metrics/org";
+import { loadOrgMetrics } from "@/lib/metrics/org";
 import type { DeadlineItem } from "@/components/dashboard/upcoming-deadlines";
 import { attachPhotoDisplayUrls } from "@/lib/photo-access";
 import { isClubOrg, isGreekOrg, isSportsOrg, formatDate } from "@/lib/utils";
-import { filterRosterMembers } from "@/lib/member-filters";
+import { filterRosterMembers, MEMBER_PUBLIC_COLUMNS } from "@/lib/member-filters";
 import { enrichMemberPhotos } from "@/lib/member-photo";
 import type {
   Announcement,
@@ -40,7 +40,6 @@ export interface DashboardData {
   tasks: Task[];
   myTasks: Task[];
   myProfile: MemberProfile | null;
-  reimbs: Array<{ id: string; amount: number; status: string; created_at: string }>;
   budgets: Array<{ budget_lines?: Array<{ budgeted: number; actual: number; type: string }> }>;
   photos: Array<Record<string, unknown>>;
   pnmLeads: Array<{ status: string }>;
@@ -49,7 +48,6 @@ export interface DashboardData {
   sportsTryouts: Array<{ id: string; status: string }>;
   clubApplications: Array<{ id: string; status: string }>;
   clubHours: Array<{ hours: number; verified: boolean }>;
-  rsvps: Array<{ checked_in: boolean; event_id: string }>;
   attendanceTrend: Array<{ label: string; rate: number; checkedIn: number; total: number }>;
   engagementTrend: Array<{ label: string; photos: number; announcements: number }>;
   deadlineItems: DeadlineItem[];
@@ -82,55 +80,31 @@ export interface DashboardData {
   };
 }
 
-function startOfWeek(d: Date) {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = (day + 6) % 7;
-  date.setDate(date.getDate() - diff);
-  date.setHours(0, 0, 0, 0);
-  return date;
+interface HomeTrends {
+  engagement: Array<{ week_start: string; photos: number; announcements: number }>;
+  attendance: Array<{ event_id: string; title: string; starts_at: string; total: number; checked_in: number }>;
+  events_total: number;
 }
 
-function buildAttendanceTrend(
-  pastEvents: Array<{ id: string; title: string; starts_at: string }>,
-  pastRsvps: Array<{ checked_in: boolean; event_id: string }>,
-) {
-  return pastEvents
-    .slice()
-    .reverse()
-    .map((e) => {
-      const rows = pastRsvps.filter((r) => r.event_id === e.id);
-      const total = rows.length;
-      const checkedIn = rows.filter((r) => r.checked_in).length;
-      const rate = total > 0 ? Math.round((checkedIn / total) * 100) : 0;
-      return {
-        label: formatDate(e.starts_at, "MMM d"),
-        rate,
-        checkedIn,
-        total,
-      };
-    });
-}
-
-function buildEngagementTrend(
-  recentPhotos: Array<{ created_at: string }>,
-  recentAnnouncements: Array<{ created_at: string }>,
-) {
-  const now = new Date();
-  return Array.from({ length: 5 }, (_, i) => {
-    const start = startOfWeek(new Date(now.getTime() - (4 - i) * 7 * 86400000));
-    const end = new Date(start.getTime() + 7 * 86400000);
-    const label = formatDate(start, "MMM d");
-    const photos = recentPhotos.filter((p) => {
-      const ts = new Date(p.created_at);
-      return ts >= start && ts < end;
-    }).length;
-    const announcements = recentAnnouncements.filter((a) => {
-      const ts = new Date(a.created_at);
-      return ts >= start && ts < end;
-    }).length;
-    return { label, photos, announcements };
+/** Turns the home_trends counts (migration 217) into chart points. */
+export function trendPoints(trends: HomeTrends | null) {
+  const attendanceTrend = (trends?.attendance ?? []).map((e) => {
+    const total = Number(e.total) || 0;
+    const checkedIn = Number(e.checked_in) || 0;
+    return {
+      label: formatDate(e.starts_at, "MMM d"),
+      rate: total > 0 ? Math.round((checkedIn / total) * 100) : 0,
+      checkedIn,
+      total,
+    };
   });
+  const engagementTrend = (trends?.engagement ?? []).map((w) => ({
+    // A plain date: noon keeps it on the same day in every time zone.
+    label: formatDate(`${w.week_start}T12:00:00`, "MMM d"),
+    photos: Number(w.photos) || 0,
+    announcements: Number(w.announcements) || 0,
+  }));
+  return { attendanceTrend, engagementTrend };
 }
 
 function buildDeadlineItems(
@@ -247,19 +221,19 @@ export async function loadDashboardData(
   supabase: SupabaseClient,
   { orgId, orgType, userId }: DashboardLoadParams,
 ): Promise<DashboardData> {
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
   const nowIso = new Date().toISOString();
 
+  // One wave of reads. The shared counts (org_metrics), the dues ledger and the
+  // health score start with everything else instead of after it, and the
+  // trend charts are counted in the database (home_trends) instead of loading
+  // every photo, announcement and RSVP row.
   const [
     membersRes,
-    myProfileRes,
     eventsRes,
-    paymentsRes,
-    paymentDeadlinesRes,
+    paymentRowsRes,
     announcementsRes,
     tasksRes,
     myAssigneesRes,
-    reimbsRes,
     budgetsRes,
     photosRes,
     pnmRes,
@@ -268,24 +242,16 @@ export async function loadDashboardData(
     tryoutsRes,
     clubMembershipRes,
     clubServiceRes,
-    allEventsRes,
-    pastEventsRes,
-    recentPhotosRes,
-    recentAnnouncementsRes,
+    trendsRes,
+    metrics,
+    financeSnapshot,
+    healthResult,
   ] = await Promise.all([
     supabase
       .from("member_profiles")
-      .select("*")
+      .select(MEMBER_PUBLIC_COLUMNS)
       .eq("org_id", orgId)
       .order("full_name"),
-    supabase
-      .from("member_profiles")
-      .select(
-        "id, full_name, membership_status, payment_status, attendance_rate, forms_completed, forms_required, created_at, is_injured, user_id, profile_photo_url",
-      )
-      .eq("org_id", orgId)
-      .eq("user_id", userId)
-      .maybeSingle(),
     supabase
       .from("events")
       .select("id, title, type, starts_at, location, status")
@@ -293,7 +259,6 @@ export async function loadDashboardData(
       .gte("starts_at", nowIso)
       .order("starts_at")
       .limit(5),
-    supabase.from("payments").select("member_id, amount, paid_amount, status, due_date").eq("org_id", orgId),
     supabase
       .from("payments")
       .select("id, member_id, amount, paid_amount, status, due_date, payment_items(title)")
@@ -314,7 +279,6 @@ export async function loadDashboardData(
       .order("due_date", { ascending: true })
       .limit(8),
     supabase.from("task_assignees").select("task_id").eq("user_id", userId),
-    supabase.from("reimbursements").select("id, amount, status, created_at").eq("org_id", orgId),
     supabase
       .from("budgets")
       .select("*, budget_lines(*)")
@@ -349,51 +313,39 @@ export async function loadDashboardData(
     isClubOrg(orgType)
       ? supabase.from("club_service_hours").select("hours, verified").eq("org_id", orgId)
       : Promise.resolve({ data: [] }),
-    supabase.from("events").select("id").eq("org_id", orgId),
-    supabase
-      .from("events")
-      .select("id, title, starts_at")
-      .eq("org_id", orgId)
-      .lt("starts_at", nowIso)
-      .order("starts_at", { ascending: false })
-      .limit(8),
-    supabase
-      .from("photos")
-      .select("created_at")
-      .eq("org_id", orgId)
-      .gte("created_at", thirtyDaysAgo)
-      .order("created_at", { ascending: false })
-      .limit(400),
-    supabase
-      .from("announcements")
-      .select("created_at")
-      .eq("org_id", orgId)
-      .gte("created_at", thirtyDaysAgo)
-      .order("created_at", { ascending: false })
-      .limit(200),
+    supabase.rpc("home_trends", { p_org_id: orgId }),
+    loadOrgMetrics(supabase, orgId),
+    loadFinanceSnapshot(supabase, orgId),
+    loadHealthScoreForOrg(supabase, orgId),
   ]);
+
+  // The caller's own roster row comes from the full member list.
+  const rosterData = (membersRes.data ?? []) as unknown as Array<MemberProfile & { user_id?: string | null }>;
+  const myRow = rosterData
+    .find((m) => m.user_id === userId) ?? null;
 
   // Account avatars are attached in a second query. The roster has no
   // foreign key to profiles, so embedding them made the whole roster query
   // fail and the dashboard showed zero members.
   {
     type WithAvatar = { user_id?: string | null; profiles?: { avatar_url?: string | null } | null };
-    const rosterRows = (membersRes.data ?? []) as WithAvatar[];
-    const mine = (myProfileRes.data ?? null) as WithAvatar | null;
-    const userIds = [...new Set([...rosterRows, ...(mine ? [mine] : [])].map((m) => m.user_id).filter(Boolean))] as string[];
+    const rosterRows = rosterData as unknown as WithAvatar[];
+    const userIds = [...new Set(rosterRows.map((m) => m.user_id).filter(Boolean))] as string[];
     if (userIds.length > 0) {
       const { data: avatarRows } = await supabase.from("profiles").select("id, avatar_url").in("id", userIds);
       const avatars = new Map((avatarRows ?? []).map((r) => [String(r.id), r.avatar_url as string | null]));
       for (const m of rosterRows) if (m.user_id) m.profiles = { avatar_url: avatars.get(m.user_id) ?? null };
-      if (mine?.user_id) mine.profiles = { avatar_url: avatars.get(mine.user_id) ?? null };
     }
   }
 
   const members = enrichMemberPhotos(
-    filterRosterMembers((membersRes.data ?? []) as MemberProfile[]),
+    filterRosterMembers(rosterData as MemberProfile[]),
   );
   const events = (eventsRes.data ?? []) as Event[];
-  const payments = (paymentsRes.data ?? []) as Payment[];
+  const paymentRows = (paymentRowsRes.data ?? []) as Parameters<
+    typeof buildDeadlineItems
+  >[1];
+  const payments = paymentRows as unknown as Payment[];
   const announcements = (announcementsRes.data ?? []) as Announcement[];
   const tasks = (tasksRes.data ?? []) as Task[];
   const assigneeTaskIds = new Set(
@@ -422,7 +374,6 @@ export async function loadDashboardData(
     myTasks = myTasks.slice(0, 6);
   }
 
-  const reimbs = (reimbsRes.data ?? []) as DashboardData["reimbs"];
   const budgets = (budgetsRes.data ?? []) as DashboardData["budgets"];
   const photosRaw = (photosRes.data ?? []) as Array<Record<string, unknown>>;
   const photosResolved = await attachPhotoDisplayUrls(
@@ -439,61 +390,21 @@ export async function loadDashboardData(
   const sportsTryouts = (tryoutsRes.data ?? []) as DashboardData["sportsTryouts"];
   const clubApplications = (clubMembershipRes.data ?? []) as DashboardData["clubApplications"];
   const clubHours = (clubServiceRes.data ?? []) as DashboardData["clubHours"];
-  const myProfileRaw = (myProfileRes.data ?? null) as (MemberProfile & { profiles?: { avatar_url?: string | null } | null }) | null;
-  const myProfile = myProfileRaw
-    ? enrichMemberPhotos([myProfileRaw])[0]
-    : null;
+  const myProfile = myRow ? enrichMemberPhotos([myRow])[0] : null;
 
-  const allEventIds = ((allEventsRes.data ?? []) as Array<{ id: string }>).map((e) => e.id);
-  const pastEvents = (pastEventsRes.data ?? []) as Array<{
-    id: string;
-    title: string;
-    starts_at: string;
-  }>;
-  const recentPhotos = (recentPhotosRes.data ?? []) as Array<{ created_at: string }>;
-  const recentAnnouncements = (recentAnnouncementsRes.data ?? []) as Array<{ created_at: string }>;
+  if (trendsRes.error) console.error("[home] trend counts failed", trendsRes.error.message);
+  const trends = (trendsRes.data ?? null) as HomeTrends | null;
+  const { attendanceTrend, engagementTrend } = trendPoints(trends);
+  const eventsTotal = Number(trends?.events_total ?? 0);
 
-  let rsvps: Array<{ checked_in: boolean; event_id: string }> = [];
-  if (allEventIds.length > 0) {
-    const { data: rsvpData } = await supabase
-      .from("event_rsvps")
-      .select("checked_in, event_id")
-      .in("event_id", allEventIds);
-    rsvps = (rsvpData ?? []) as typeof rsvps;
-  }
-
-  const pastEventIds = pastEvents.map((e) => e.id);
-  let pastRsvps: Array<{ checked_in: boolean; event_id: string }> = [];
-  if (pastEventIds.length > 0) {
-    const { data: rsvpData } = await supabase
-      .from("event_rsvps")
-      .select("checked_in, event_id")
-      .in("event_id", pastEventIds);
-    pastRsvps = (rsvpData ?? []) as typeof pastRsvps;
-  }
-
-  const attendanceTrend = buildAttendanceTrend(pastEvents, pastRsvps);
-  const engagementTrend = buildEngagementTrend(recentPhotos, recentAnnouncements);
-
-  const paymentRows = (paymentDeadlinesRes.data ?? []) as Parameters<
-    typeof buildDeadlineItems
-  >[1];
   const deadlineItems = buildDeadlineItems(tasks, paymentRows, members);
 
-  const activeCount = members.filter((m) => m.membership_status === "active" || m.membership_status === "new_member").length;
-  const newMembers = members.filter(
-    (m) =>
-      m.membership_status === "new_member" ||
-      (m.created_at && new Date(m.created_at) > new Date(thirtyDaysAgo)),
-  ).length;
-  const alumniCount = members.filter((m) => m.membership_status === "alumni").length;
+  // Member counts, reimbursements and dues come from the shared metrics layer,
+  // the same numbers the Dues, Admin and Health pages show.
+  const activeCount = metrics.membersActive;
+  const newMembers = metrics.membersNew;
+  const alumniCount = metrics.membersAlumni;
 
-  // Dues and the health score come from the shared metrics layer, the same
-  // numbers the Dues, Admin and Health pages show.
-  const [financeSnapshot, healthResult] = await Promise.all([
-    loadFinanceSnapshot(supabase, orgId),
-    loadHealthScoreForOrg(supabase, orgId),
-  ]);
   const finance = financeSnapshot.summary;
   const totalExpected = finance.charged;
   const totalCollected = finance.collected;
@@ -501,8 +412,8 @@ export async function loadDashboardData(
   const overdueCount = finance.membersOverdue;
   const unpaidMembers = finance.membersOwing;
 
-  const pendingReimbs = reimbs.filter((r) => isPendingReimbursement(r.status));
-  const pendingReimbAmount = pendingReimbs.reduce((s, r) => s + Number(r.amount), 0);
+  const pendingReimbCount = metrics.reimbursementsPending;
+  const pendingReimbAmount = metrics.reimbursementsPendingAmount;
 
   const budgetLines = budgets[0]?.budget_lines ?? [];
   const expenseLines = budgetLines.filter((l) => l.type === "expense");
@@ -527,12 +438,12 @@ export async function loadDashboardData(
     (t) => t.due_date && new Date(t.due_date) <= new Date(Date.now() + 3 * 86400000),
   ).length;
 
-  const complianceIssues = formsIncomplete + overdueCount + pendingReimbs.length;
+  const complianceIssues = formsIncomplete + overdueCount + pendingReimbCount;
   const totalClubHours = clubHours.reduce((s, h) => s + Number(h.hours), 0);
 
   const setupSteps = buildSetupSteps(
     members,
-    allEventIds.length,
+    eventsTotal,
     payments,
     announcements,
     budgets,
@@ -547,7 +458,6 @@ export async function loadDashboardData(
     tasks,
     myTasks,
     myProfile,
-    reimbs,
     budgets,
     photos,
     pnmLeads,
@@ -556,7 +466,6 @@ export async function loadDashboardData(
     sportsTryouts,
     clubApplications,
     clubHours,
-    rsvps,
     attendanceTrend,
     engagementTrend,
     deadlineItems,
@@ -570,7 +479,7 @@ export async function loadDashboardData(
       collectionRate,
       overdueCount,
       unpaidMembers,
-      pendingReimbs: pendingReimbs.length,
+      pendingReimbs: pendingReimbCount,
       pendingReimbAmount,
       budgetUsed,
       budgetTotal,

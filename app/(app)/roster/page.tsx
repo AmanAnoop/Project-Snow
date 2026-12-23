@@ -7,13 +7,16 @@ import { UserPlus } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   ActionMenu, Button, EmptyState, ErrorState, Input, Modal,
-  PageHeader, SearchInput, Select, Tabs, Textarea,
+  PageHeader, SearchInput, Tabs, Textarea,
 } from "@/components/ui";
 import { downloadCsv } from "@/lib/utils";
-import { ROLE_LABELS, can } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import type { MemberProfile } from "@/types";
 import { MemberTable } from "@/components/roster/member-table";
 import { SportsEligibilitySummary } from "@/components/roster/sports-eligibility-summary";
+import { RosterImportDialog } from "@/components/roster/roster-import-dialog";
+import { summarizePlan, type ImportPlan } from "@/components/roster/roster-import-plan";
+import { useRouter } from "next/navigation";
 import { isSportsOrg } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
 
@@ -52,10 +55,14 @@ export default function RosterPage() {
   const [sendInviteSms, setSendInviteSms] = useState(false);
   const [twilioLive, setTwilioLive] = useState<boolean | null>(null);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [inviteRole, setInviteRole] = useState("general_member");
   const [inviting, setInviting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importRows, setImportRows] = useState<Array<Record<string, unknown>> | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPlan | null>(null);
+  const [lastImportId, setLastImportId] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
   const loadMembers = useCallback(async (oid: string) => {
     setLoading(true);
@@ -136,30 +143,67 @@ export default function RosterPage() {
     })));
   }
 
+  // Step 1: read the file and ask the server what would change. Nothing is
+  // saved until the officer confirms in the dialog.
   async function handleCsvImport(file: File) {
     if (!orgId) return;
     setImporting(true);
-    Papa.parse(file, {
+    Papa.parse<Record<string, unknown>>(file, {
       header: true,
       skipEmptyLines: true,
       complete: async (results) => {
+        const rows = results.data;
         const res = await fetch("/api/members/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orgId, rows: results.data }),
+          body: JSON.stringify({ orgId, rows, commit: false }),
         });
         setImporting(false);
-        if (res.ok) {
-          const { imported } = await res.json();
-          toast.success(`Imported ${imported} members`);
-          loadMembers(orgId);
-        } else {
-          const err = await res.json();
-          toast.error(err.error ?? "Import failed");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error((data as { error?: string }).error ?? "Could not read this file.");
+          return;
         }
+        setImportRows(rows);
+        setImportPreview(data as ImportPlan);
       },
-      error: () => { setImporting(false); toast.error("Could not parse CSV"); },
+      error: () => { setImporting(false); toast.error("Could not read this file. Save it as a CSV and try again."); },
     });
+  }
+
+  function closeImport() {
+    setImportRows(null);
+    setImportPreview(null);
+  }
+
+  function handleImported(plan: ImportPlan) {
+    closeImport();
+    setLastImportId(plan.batch_id);
+    toast.success(summarizePlan(plan));
+    if (orgId) loadMembers(orgId);
+  }
+
+  async function undoLastImport() {
+    if (!lastImportId || !orgId) return;
+    setUndoing(true);
+    const res = await fetch("/api/members/import/undo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ batchId: lastImportId }),
+    });
+    setUndoing(false);
+    const data = await res.json().catch(() => ({})) as { error?: string; undone?: number; kept?: number };
+    if (!res.ok) {
+      toast.error(data.error ?? "Could not undo the import.");
+      return;
+    }
+    setLastImportId(null);
+    toast.success(
+      data.kept
+        ? `Took ${data.undone ?? 0} people back off the roster. ${data.kept} stayed because they already joined or were edited.`
+        : `Took ${data.undone ?? 0} people back off the roster.`,
+    );
+    loadMembers(orgId);
   }
 
   function parseBulkInviteLines(raw: string): Array<{ email: string; phone?: string }> {
@@ -183,7 +227,7 @@ export default function RosterPage() {
         emails,
         phone,
         phones,
-        role: inviteRole,
+        role: isSportsOrg(orgType) ? "player" : "general_member",
         sendSms: sendInviteSms,
       }),
     });
@@ -210,8 +254,6 @@ export default function RosterPage() {
     toast.success("Invite link copied");
   }
 
-  const roleOptions = Object.entries(ROLE_LABELS).map(([v, l]) => ({ value: v, label: l }));
-
   return (
     <div className="ds-page-stack">
       <PageHeader
@@ -228,7 +270,9 @@ export default function RosterPage() {
               variant="secondary"
               items={[
                 { label: "Invite one person", onClick: () => setInviteOpen(true) },
-                { label: importing ? "Importing…" : "Import from CSV", onClick: () => importRef.current?.click(), disabled: importing },
+                { label: "Join night QR code", onClick: () => router.push("/roster/join-night") },
+                { label: importing ? "Reading the file…" : "Import from CSV", onClick: () => importRef.current?.click(), disabled: importing },
+                ...(lastImportId ? [{ label: undoing ? "Undoing…" : "Undo last import", onClick: undoLastImport, disabled: undoing }] : []),
                 { label: "Export roster (CSV)", onClick: exportRoster },
               ]}
             />
@@ -310,6 +354,16 @@ export default function RosterPage() {
         </>
       )}
 
+      {orgId && (
+        <RosterImportDialog
+          orgId={orgId}
+          rows={importRows}
+          preview={importPreview}
+          onClose={closeImport}
+          onImported={handleImported}
+        />
+      )}
+
       {/* Invite modal */}
       <Modal
         open={inviteOpen}
@@ -344,12 +398,9 @@ export default function RosterPage() {
             value={invitePhone}
             onChange={(e) => setInvitePhone(e.target.value)}
           />
-          <Select
-            label="Role"
-            value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value)}
-            options={roleOptions}
-          />
+          <p className="type-small" style={{ color: "var(--color-text-tertiary)" }}>
+            They join as a member. To give someone a seat, invite them from Settings.
+          </p>
           {twilioLive === false && (
             <p className="type-small" style={{ color: "var(--color-text-tertiary)" }}>
               Configure Twilio in Settings → Integrations to text invite links.
@@ -411,12 +462,6 @@ export default function RosterPage() {
               </div>
             </div>
           )}
-          <Select
-            label="Default role for new members"
-            value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value)}
-            options={roleOptions}
-          />
           <Textarea
             label="Paste emails"
             rows={6}

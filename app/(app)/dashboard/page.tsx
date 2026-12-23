@@ -64,6 +64,11 @@ export default async function DashboardPage() {
   const viewingAsMember = reallyOfficer && (await cookies()).get(VIEW_AS_MEMBER_COOKIE)?.value === "1";
   const isOfficer = reallyOfficer && !viewingAsMember;
 
+  // A seat handoff the president confirmed for a date that has now come is
+  // carried out here, before Home reads who holds what (migration 215).
+  const { error: handoffError } = await supabase.rpc("run_due_seat_handoffs", { p_org_id: orgId });
+  if (handoffError) console.error("[home] could not run due seat handoffs", handoffError.message);
+
   const data = await loadDashboardData(supabase, {
     orgId,
     orgType,

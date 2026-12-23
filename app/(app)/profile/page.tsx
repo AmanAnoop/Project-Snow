@@ -74,9 +74,11 @@ export default function ProfilePage() {
       if (!user) return;
       setUserId(user.id);
 
-      const profileQuery = orgId
-        ? supabase.from("member_profiles").select("*").eq("user_id", user.id).eq("org_id", orgId).maybeSingle()
-        : supabase.from("member_profiles").select("*").eq("user_id", user.id).limit(1).maybeSingle();
+      // Your own roster row, private details included (migration 210: the
+      // table no longer hands phone or emergency contacts to everyone).
+      const profileQuery = supabase
+        .rpc("my_member_profile", { p_org_id: orgId ?? null })
+        .maybeSingle();
 
       const orgSettingsQuery = orgId
         ? supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle()
@@ -166,8 +168,48 @@ export default function ProfilePage() {
   async function saveProfile() {
     if (!userId) return;
     setSaving(true);
-    // Names and phone go to the account profile; a trigger copies the names
-    // to every chapter roster row for this user (migration 075).
+
+    // 1. The chapter roster row first, and only if nobody changed it since it
+    //    loaded, so a save from another device or an officer is never
+    //    silently replaced.
+    if (memberProfile) {
+      let update = supabase
+        .from("member_profiles")
+        .update({
+          phone: form.phone || null,
+          class_year: form.classYear || null,
+          graduation_year: form.graduationYear ? parseInt(form.graduationYear) : null,
+          major: form.major || null,
+          hometown: form.hometown || null,
+          bio: form.bio || null,
+          pronouns: form.pronouns || null,
+          emergency_contact_name: form.emergencyContactName || null,
+          emergency_contact_phone: form.emergencyContactPhone || null,
+          instagram_url: form.instagramUrl || null,
+          linkedin_url: form.linkedinUrl || null,
+          twitter_url: form.twitterUrl || null,
+          profile_visibility: form.profileVisibility,
+          interests: form.interests,
+          profile_photo_url: form.profilePhotoUrl || null,
+        })
+        .eq("user_id", userId)
+        .eq("org_id", memberProfile.org_id);
+      if (memberProfile.updated_at) update = update.eq("updated_at", memberProfile.updated_at);
+      const { data: saved, error } = await update.select("updated_at").maybeSingle();
+      if (error) {
+        setSaving(false);
+        toast.error("Could not save your profile. Try again.");
+        return;
+      }
+      if (!saved) {
+        setSaving(false);
+        toast.error("Your profile was changed somewhere else while you were editing. Reload the page to see the latest, then save again.");
+        return;
+      }
+    }
+
+    // 2. Names and phone go to the account profile; a trigger copies the names
+    //    to every chapter roster row for this user (migration 075).
     const accountRes = await fetch("/api/account", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -176,38 +218,20 @@ export default function ProfilePage() {
     if (!accountRes.ok) {
       setSaving(false);
       const err = await accountRes.json().catch(() => ({}));
-      toast.error((err as { error?: string }).error ?? "Failed to save");
+      toast.error((err as { error?: string }).error ?? "Your chapter profile saved, but your name could not be updated. Try again.");
       return;
     }
-    if (!memberProfile) {
-      setSaving(false);
-      toast.success("Profile saved");
-      return;
-    }
-    const { error } = await supabase
-      .from("member_profiles")
-      .update({
-        phone: form.phone || null,
-        class_year: form.classYear || null,
-        graduation_year: form.graduationYear ? parseInt(form.graduationYear) : null,
-        major: form.major || null,
-        hometown: form.hometown || null,
-        bio: form.bio || null,
-        pronouns: form.pronouns || null,
-        emergency_contact_name: form.emergencyContactName || null,
-        emergency_contact_phone: form.emergencyContactPhone || null,
-        instagram_url: form.instagramUrl || null,
-        linkedin_url: form.linkedinUrl || null,
-        twitter_url: form.twitterUrl || null,
-        profile_visibility: form.profileVisibility,
-        interests: form.interests,
-        profile_photo_url: form.profilePhotoUrl || null,
-      })
-      .eq("user_id", userId)
-      .eq("org_id", memberProfile.org_id);
 
+    // 3. Remember the row's new version for the next save.
+    if (memberProfile) {
+      const { data: latest } = await supabase
+        .from("member_profiles")
+        .select("updated_at")
+        .eq("id", memberProfile.id)
+        .maybeSingle();
+      if (latest?.updated_at) setMemberProfile({ ...memberProfile, updated_at: String(latest.updated_at) });
+    }
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
     toast.success("Profile saved");
   }
 

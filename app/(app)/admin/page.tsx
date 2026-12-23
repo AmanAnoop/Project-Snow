@@ -14,6 +14,8 @@ import { loadOrgMetrics } from "@/lib/metrics/org";
 import { EVENT_STATUS_COLOR, EVENT_STATUS_LABEL, eventStatus } from "@/lib/status";
 import { isAnthropicReady } from "@/lib/anthropic";
 import { isTwilioConfigured } from "@/lib/integrations";
+import { AccountRequestsOwner } from "@/components/account/account-requests-owner";
+import Link from "next/link";
 
 export const metadata = { title: "Admin Dashboard" };
 export const dynamic = "force-dynamic";
@@ -104,6 +106,18 @@ export default async function AdminPage() {
         <StatCard title="Pending reimbursements" value={pendingReimbs} deltaType={pendingReimbs > 0 ? "down" : "neutral"} icon={<TrendingUp size={18} />} />
         <StatCard title="Open tasks" value={pendingTasks} icon={<Activity size={18} />} />
       </div>
+
+      {["owner", "president"].includes(role) && (
+        <Card>
+          <CardHeader
+            title="Seats and handoffs"
+            description="Invite an officer to one seat, or hand seats to the next officers on a chosen date."
+            action={<Link href="/admin/seats" className="text-sm text-greek-600 hover:underline">Open</Link>}
+          />
+        </Card>
+      )}
+
+      {role === "owner" && <AccountRequestsOwner orgId={orgId} />}
 
       <div className="grid lg:grid-cols-3 gap-5">
         {/* Organization profile */}

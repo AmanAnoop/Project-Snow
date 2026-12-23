@@ -6,13 +6,15 @@ import { createClient } from "@/lib/supabase/server";
 import { sendInviteEmail } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendSms, isOrgInQuietHours } from "@/lib/twilio";
-import { can, GREEK_ROLES, SPORTS_ROLES, type RoleName } from "@/lib/permissions";
+import { can, type RoleName } from "@/lib/permissions";
 
 const MAX_INVITES = 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-/** Executive roles are assigned in Settings, never by an invite. */
-const NOT_INVITABLE = new Set(["owner", "president", "vice_president", "treasurer", "advisor", "university_admin", "campus_rec_admin"]);
-const KNOWN_ROLES = new Set<string>([...GREEK_ROLES, ...SPORTS_ROLES]);
+/**
+ * Member invites add people as members only. Seats are given with an officer
+ * invite, which works once and is tied to one seat (migration 214).
+ */
+const MEMBER_ROLES = new Set(["general_member", "player"]);
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -32,9 +34,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `Invite at most ${MAX_INVITES} people at a time` }, { status: 400 });
   }
   const invitedRole = String(role ?? "general_member");
-  if (!KNOWN_ROLES.has(invitedRole) || NOT_INVITABLE.has(invitedRole)) {
+  if (!MEMBER_ROLES.has(invitedRole)) {
     return NextResponse.json(
-      { error: "That role cannot be given by an invite. Invite as a member, then set the role in Settings." },
+      { error: "Invite them as a member here. To give someone a seat, send an officer invite from Settings." },
       { status: 400 },
     );
   }
@@ -95,7 +97,7 @@ export async function POST(request: Request) {
     }).select().single();
 
     if (error) {
-      results.push({ email: targetEmail, ok: false, error: error.message });
+      results.push({ email: targetEmail, ok: false, error: "Could not add this person to the roster" });
       continue;
     }
 

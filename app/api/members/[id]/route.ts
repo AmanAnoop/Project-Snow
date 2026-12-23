@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
+import { MEMBER_PUBLIC_COLUMNS } from "@/lib/member-filters";
 
 async function roleForOrg(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -29,7 +30,7 @@ export async function PATCH(
 
   const { id } = await params;
   const body = await request.json();
-  const { orgId, committees, fullName, phone, classYear, major, hometown } = body;
+  const { orgId, committees, fullName, phone, classYear, major, hometown, expectedUpdatedAt } = body;
 
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
@@ -40,7 +41,7 @@ export async function PATCH(
 
   const { data: existing } = await supabase
     .from("member_profiles")
-    .select("id, org_id")
+    .select("id, org_id, updated_at")
     .eq("id", id)
     .eq("org_id", orgId)
     .maybeSingle();
@@ -59,14 +60,26 @@ export async function PATCH(
   if (major !== undefined) updates.major = major;
   if (hometown !== undefined) updates.hometown = hometown;
 
-  const { data, error } = await supabase
-    .from("member_profiles")
-    .update(updates)
-    .eq("id", id)
-    .select()
-    .single();
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
+  }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Two officers editing the same person: the second save is refused instead
+  // of silently replacing the first.
+  let query = supabase.from("member_profiles").update(updates).eq("id", id).eq("org_id", orgId);
+  if (expectedUpdatedAt) query = query.eq("updated_at", String(expectedUpdatedAt));
+  const { data, error } = await query.select(MEMBER_PUBLIC_COLUMNS).maybeSingle();
+
+  if (error) {
+    console.error("[members] update failed", error.message);
+    return NextResponse.json({ error: "Could not save these changes. Try again." }, { status: 500 });
+  }
+  if (!data) {
+    return NextResponse.json(
+      { error: "Someone else changed this member while you were editing. Reload to see their changes, then try again.", code: "edit_conflict" },
+      { status: 409 },
+    );
+  }
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
