@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { requirePermission } from "@/lib/api-org-role";
 import { colorsForOrgStorage } from "@/lib/chapter-theme";
 import { getGreekOrgById } from "@/lib/greek-letter-orgs";
 import { getProductId } from "@/lib/org-product";
@@ -11,8 +12,11 @@ import {
   withPlatformPlanDefaults,
 } from "@/lib/platform-plan-columns";
 
-/** Roles that may change chapter settings. The database enforces the same list (migration 095). */
-const SETTINGS_ROLES = ["owner", "president", "vice_president", "advisor"];
+/**
+ * Chapter settings use the shared manage_org_settings permission, the same
+ * check as the database policy (migration 105). The invite code and the
+ * reimbursement limit keep their own narrower checks below.
+ */
 /** Roles that may replace the invite code. Matches `is_org_admin`. */
 const INVITE_CODE_ROLES = ["owner", "president", "advisor"];
 /** Roles that may change the reimbursement limit (migration 095). */
@@ -121,10 +125,9 @@ export async function PATCH(request: Request) {
 
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
+  const denied = await requirePermission(supabase, orgId, "manage_org_settings");
+  if (denied) return denied;
   const role = await membershipRole(supabase, user.id, orgId);
-  if (!SETTINGS_ROLES.includes(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
 
   const { data: existing } = await supabase
     .from("organizations")
