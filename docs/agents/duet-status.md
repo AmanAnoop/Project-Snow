@@ -20,15 +20,15 @@ Times are UTC. No sensitive details here.
 <!-- agent-14:start -->
 ## Agent 14: People, home and settings
 
-- **Assignment:** Agent 14 fix list (people, home, settings). Migrations 210-218. Also built the combined PR at Aman's request.
-- **Branches:** `duet/agent-14-people-home-settings` (merged), `duet/agent-14-private-columns` (merged), `duet/combined` (up to date with `integration`)
-- **Started:** 2026-12-22T23:54Z
-- **Updated:** 2026-12-23T01:17Z
-- **State:** All Agent 14 work is in `integration` (#179, #181). #189 was brought up to date with `integration` at 37841a7 and now shows no changes; everything it carried arrived through #180/#184, #186 and #190. Typecheck, lint, 517 unit tests, build and 17 database test files pass locally on that tree.
+- **Assignment:** Agent 14 permission step (settings, admin, roster), then combine the 05, 08 and 14 permission branches into one PR to `integration`.
+- **Branches:** `duet/agent-14-permissions` (from `integration` at 85d7cea, pushed, no PR). Earlier: `duet/agent-14-people-home-settings` and `duet/agent-14-private-columns` (both merged).
+- **Started:** 2026-12-23T01:43Z (permission step)
+- **Updated:** 2026-12-23T01:54Z
+- **State:** 14 permission step done and checked locally (typecheck, lint, 548 unit tests, build, 19 database test files). Migration 219. Waiting for the 05 and 08 permission branches to combine.
+- **Access changes:** no role gains or loses access. A custom seat that holds `manage_org_settings` or `edit_roster` now counts for chapter settings, the admin dashboard, roster edits, invites, import and join night. A suspended member no longer edits the roster. The invite code (owner, president, advisor) and the reimbursement limit (owner, president) keep their own checks.
 - **Claims check:** `docs/agents/claims.md` not on `integration`; nothing yielded.
-- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
-- **Merge order:** nothing left to merge from Agent 14. #189 can be closed.
-- **PRs:** #179 merged, #181 merged, #189 open with no changes
+- **Blockers:** none for 14. Combined PR waits on the 05 and 08 branches.
+- **PRs:** #179 merged, #181 merged, #189 closed (superseded by #190)
 <!-- agent-14:end -->
 
 <!-- agent-05:start -->
