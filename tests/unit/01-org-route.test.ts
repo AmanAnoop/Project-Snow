@@ -11,7 +11,7 @@ const tables: string[] = [];
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const chain = { select: () => chain, eq: (column: string, value: unknown) => { filters.push([column, value]); return chain; }, maybeSingle: async () => ({ data: state.member, error: state.memberError }) };
-    return { auth: { getUser: async () => ({ data: { user: state.user } }) }, from: (table: string) => { tables.push(table); return chain; } };
+    return { auth: { getUser: async () => ({ data: { user: state.user } }) }, from: (table: string) => { tables.push(table); return chain; }, rpc: async () => ({ data: false, error: null }) };
   },
 }));
 
