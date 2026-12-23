@@ -19,15 +19,15 @@ Times are UTC. No sensitive details here.
 <!-- agent-14:start -->
 ## Agent 14: People, home and settings
 
-- **Assignment:** Agent 14 fix list (people, home, settings). Migrations 210-219.
-- **Branch:** `duet/agent-14-people-home-settings` (from `integration`)
+- **Assignment:** Agent 14 fix list (people, home, settings). Migrations 210-218.
+- **Branches:** `duet/agent-14-people-home-settings`, `duet/agent-14-private-columns` (both from `integration`)
 - **Started:** 2026-12-22T23:54Z
-- **Updated:** 2026-12-22T23:57Z
-- **State:** working, confirming findings
-- **Claims check:** `docs/agents/claims.md` does not exist on `integration` at start; no open PR claims 14 work, so nothing was yielded.
-- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
-- **Merge order:** must merge after the Agent 05 PR.
-- **PR:** none yet
+- **Updated:** 2026-12-23T00:48Z
+- **State:** PRs open, checks running. All eleven fixes are in #179; the private column lock is split into #181.
+- **Claims check:** `docs/agents/claims.md` not on `integration`; nothing yielded.
+- **Blockers:** permission interfaces wait for `foundation-ready.md` (not present). #181 needs other agents' reads of private member columns to switch first (listed in the PR).
+- **Merge order:** #179 after the Agent 05 PR; #181 after #179 and the listed switches.
+- **PRs:** #179, #181
 <!-- agent-14:end -->
 
 <!-- agent-05:start -->
