@@ -1,6 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { isOrgInQuietHours, sendMassSms } from "@/lib/twilio";
+import { publicAppUrl } from "@/lib/supabase/public-config";
+
+/** Link to the task list through the shared link helper; none rather than a broken one. */
+function tasksLink(): string {
+  try {
+    return ` ${publicAppUrl("/tasks")}`;
+  } catch {
+    return "";
+  }
+}
 
 export interface TaskSmsNotifyResult {
   sent: number;
@@ -14,9 +24,8 @@ function taskSmsBody(opts: {
   dueDate?: string | null;
   priority?: string;
 }): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
   const due = opts.dueDate ? ` Due ${opts.dueDate}.` : "";
-  const link = appUrl ? ` ${appUrl}/tasks` : "";
+  const link = tasksLink();
   return (
     `New task: "${opts.title}".${due}`
     + (opts.priority && opts.priority !== "medium" ? ` Priority: ${opts.priority}.` : "")
@@ -43,7 +52,7 @@ export async function notifyTaskAssigneesViaSms(
       sent: 0,
       failed: 0,
       skipped: 0,
-      message: "Twilio is not configured. Add TWILIO_* keys in Settings → Integrations.",
+      message: "Texting is not set up yet, so no text was sent. The task was saved.",
     };
   }
 
@@ -52,7 +61,7 @@ export async function notifyTaskAssigneesViaSms(
       sent: 0,
       failed: 0,
       skipped: 0,
-      message: "Quiet hours (9pm–9am). Task was saved; SMS was not sent.",
+      message: "It is quiet hours (9 PM to 9 AM), so no text was sent. The task was saved.",
     };
   }
 
@@ -87,7 +96,7 @@ export async function notifyTaskAssigneesViaSms(
   } else if (userIds.size > 0) {
     query = query.in("user_id", [...userIds]);
   } else {
-    return { sent: 0, failed: 0, skipped: 0, message: "No assignees to notify" };
+    return { sent: 0, failed: 0, skipped: 0, message: "No one is assigned yet, so no text was sent." };
   }
 
   const { data: members } = await query;
@@ -100,7 +109,7 @@ export async function notifyTaskAssigneesViaSms(
       sent: 0,
       failed: 0,
       skipped: 0,
-      message: "Assignees have no phone numbers on their roster profiles.",
+      message: "No one assigned has a phone number on the roster, so no text was sent.",
     };
   }
 
@@ -117,7 +126,7 @@ export async function notifyTaskAssigneesViaSms(
   });
   const orgName = orgRow?.name ? String(orgRow.name) : undefined;
 
-  const results = await sendMassSms(recipients, body, undefined, { orgName, orgId: params.orgId });
+  const results = await sendMassSms(recipients, body, undefined, { orgName, orgId: params.orgId, trackDelivery: true });
   const sent = results.filter((r) => r.status !== "failed" && !r.error).length;
   const failed = results.length - sent;
 
@@ -136,6 +145,6 @@ export async function notifyTaskAssigneesViaSms(
     sent,
     failed,
     skipped: 0,
-    message: sent > 0 ? `Sent ${sent} text message${sent > 1 ? "s" : ""}` : "SMS failed for all recipients",
+    message: sent > 0 ? `Sent ${sent} text message${sent > 1 ? "s" : ""}` : "No texts could be sent. Check the phone numbers on the roster.",
   };
 }

@@ -1,13 +1,19 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 import { processDueScheduledMessages } from "@/lib/scheduled-comms";
-import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
 
-export async function POST() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const result = await processDueScheduledMessages(supabase, { respectQuietHours: true });
-
-  return NextResponse.json(result);
-}
+/**
+ * Lets an officer who sends chapter messages push their own chapter's due
+ * messages along without waiting for the 15-minute job. Only that chapter's
+ * messages are touched.
+ */
+export const POST = orgRoute(
+  { body: z.object({ orgId: uuid }), permission: "send_mass_texts" },
+  async ({ orgId }) => {
+    const service = await createServiceClient();
+    const result = await processDueScheduledMessages(service, { orgId, respectQuietHours: true, timeBudgetMs: 15_000 });
+    return NextResponse.json({ processed: result.processed, skipped: result.skipped, problems: result.errors.length });
+  },
+);

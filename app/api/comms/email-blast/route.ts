@@ -1,60 +1,83 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
-import { getAudienceMembers, sendBulkEmail, textToHtml } from "@/lib/email";
+import { MESSAGE_AUDIENCES } from "@/lib/email";
+import { isResendConfigured } from "@/lib/integrations";
+import { previewAudience, processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
+import { createServiceClient } from "@/lib/supabase/server";
 
 const emailBlastBody = z.object({
   orgId: uuid,
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(20_000),
-  audience: z.string().max(50).optional(),
+  audience: z.enum(MESSAGE_AUDIENCES).optional(),
 });
 
+/**
+ * Chapter email. Always saved as an announcement; when email is set up it is
+ * queued for the scheduled-message job, which sends it in batches.
+ */
 export const POST = orgRoute(
   { body: emailBlastBody, permission: "send_mass_texts" },
   async ({ supabase, user, orgId, body: { subject, body, audience } }) => {
-  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
-  const members = await getAudienceMembers(supabase, orgId, audience ?? "all");
-  const emails = members.map((m) => m.email);
+    const audienceKey = audience ?? "all";
+    const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
+    const service = await createServiceClient();
+    const counts = await previewAudience(service, orgId, audienceKey, "email");
 
-  const html = textToHtml(body);
-  const result = await sendBulkEmail({ to: emails, subject, html });
+    const { error: announcementError } = await supabase.from("announcements").insert({
+      org_id: orgId,
+      author_id: user.id,
+      author_name: String(profile?.full_name ?? "Officer"),
+      title: `📧 Email blast: ${subject}`,
+      body,
+      audience: [audienceKey],
+      pinned: false,
+    });
+    if (announcementError) {
+      return NextResponse.json({ error: "The email could not be saved. Try again." }, { status: 500 });
+    }
 
-  await supabase.from("announcements").insert({
-    org_id: orgId,
-    author_id: user.id,
-    author_name: String(profile?.full_name ?? "Officer"),
-    title: `📧 Email blast: ${subject}`,
-    body,
-    audience: [audience ?? "all"],
-    pinned: false,
-  });
+    if (!isResendConfigured()) {
+      return NextResponse.json({
+        success: true,
+        recipientCount: counts.willReceive,
+        sent: 0,
+        mode: "log",
+        message: "Saved as an announcement. Email is not set up yet, so no emails were sent. The chapter owner can finish setup in Settings, under Integrations.",
+      });
+    }
 
-  await supabase.from("audit_logs").insert({
-    org_id: orgId,
-    actor_id: user.id,
-    actor_name: String(profile?.full_name ?? "Officer"),
-    action: "email_blast_sent",
-    resource_type: "announcements",
-    metadata: {
-      subject,
-      audience,
-      recipient_count: emails.length,
-      sent: result.sent,
-      mode: result.mode,
-    },
-  });
+    if (counts.willReceive === 0) {
+      return NextResponse.json({
+        success: true,
+        recipientCount: 0,
+        sent: 0,
+        mode: "live",
+        message: "Saved as an announcement. Nobody in this group has an email address on the roster, so no emails were sent.",
+      });
+    }
 
-  const message = result.mode === "live"
-    ? `Sent ${result.sent} email${result.sent !== 1 ? "s" : ""} via Resend.`
-    : `Email blast logged for ${emails.length} recipients. Add RESEND_API_KEY and RESEND_FROM_EMAIL to send live emails.`;
+    const queued = await queueChapterMessage(supabase, {
+      orgId,
+      channel: "email",
+      title: subject,
+      body,
+      audience: audienceKey,
+      recipientCount: counts.willReceive,
+    });
+    if (!queued.ok) return NextResponse.json({ error: queued.error }, { status: 403 });
 
-  return NextResponse.json({
-    success: true,
-    recipientCount: emails.length,
-    sent: result.sent,
-    mode: result.mode,
-    message,
-  });
+    const result = await processDueScheduledMessages(service, { onlyId: queued.id, timeBudgetMs: 15_000 });
+
+    return NextResponse.json({
+      success: true,
+      id: queued.id,
+      recipientCount: counts.willReceive,
+      mode: "live",
+      message: result.processed > 0
+        ? `Your email went out to ${counts.willReceive} people. Delivery results show under Sent messages.`
+        : `Your email to ${counts.willReceive} people is going out now. Delivery results show under Sent messages.`,
+    });
   },
 );

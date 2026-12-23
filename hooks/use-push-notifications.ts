@@ -45,11 +45,11 @@ export function usePushNotifications() {
 
   async function enablePush() {
     if (!checkSupport()) {
-      toast.error("Push notifications are not supported in this browser");
+      toast.error("This browser can't show alerts. Try a different browser.");
       return false;
     }
     if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
-      toast.error("Push is not configured — add VAPID keys to your environment");
+      toast.error("Phone and browser alerts are not set up yet.");
       return false;
     }
     setLoading(true);
@@ -57,7 +57,7 @@ export function usePushNotifications() {
       const perm = await Notification.requestPermission();
       setPermission(perm as PushPermission);
       if (perm !== "granted") {
-        toast.error("Notification permission denied");
+        toast.error("Alerts are blocked. Turn on notifications for TouseOS in your settings.");
         setLoading(false);
         return false;
       }
@@ -88,11 +88,11 @@ export function usePushNotifications() {
         await supabase.from("profiles").update({ notification_push: true }).eq("id", user.id);
       }
       setSubscribed(true);
-      toast.success("Push notifications enabled");
+      toast.success("Alerts are on for this device");
       setLoading(false);
       return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to enable push");
+    } catch {
+      toast.error("Alerts could not be turned on. Try again.");
       setLoading(false);
       return false;
     }
@@ -124,8 +124,8 @@ export function usePushNotifications() {
       toast.success("Push notifications disabled");
       setLoading(false);
       return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to disable push");
+    } catch {
+      toast.error("Alerts could not be turned off. Try again.");
       setLoading(false);
       return false;
     }

@@ -31,7 +31,7 @@ export async function PATCH(
       .eq("room_id", roomId)
       .eq("user_id", userId);
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
     return NextResponse.json({ updated: true });
   }
 
@@ -45,7 +45,7 @@ export async function PATCH(
       onConflict: "room_id,user_id",
       ignoreDuplicates: true,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
     return NextResponse.json({ added: addMemberIds.length });
   }
 

@@ -7,6 +7,7 @@ import { formatChapterSms } from "@/lib/sms-branding";
 import { getPlatformSecretSync, ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { createServiceClient } from "@/lib/supabase/server";
 import { normalizePhone } from "@/lib/phone";
+import { publicAppUrl } from "@/lib/supabase/public-config";
 
 let twilioClient: ReturnType<typeof twilio> | null = null;
 
@@ -39,7 +40,7 @@ export interface SendSmsResult {
 export async function sendSms(
   to: string,
   body: string,
-  opts?: { orgName?: string; orgId?: string },
+  opts?: { orgName?: string; orgId?: string; trackDelivery?: boolean },
 ): Promise<SendSmsResult> {
   await ensurePlatformSecretsLoaded();
   const client = getTwilioClient();
@@ -47,7 +48,7 @@ export async function sendSms(
     return {
       sid: "",
       status: "failed",
-      error: "Twilio is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_MESSAGING_SERVICE_SID (or TWILIO_PHONE_NUMBER).",
+      error: "Texting is not configured yet.",
     };
   }
 
@@ -66,7 +67,13 @@ export async function sendSms(
   const brandedBody = formatChapterSms(body, opts?.orgName);
 
   try {
-    const msg = await client.messages.create({ ...messageFrom(), to: phone, body: brandedBody });
+    const statusCallback = opts?.trackDelivery ? deliveryReportUrl() : null;
+    const msg = await client.messages.create({
+      ...messageFrom(),
+      to: phone,
+      body: brandedBody,
+      ...(statusCallback ? { statusCallback } : {}),
+    });
     return { sid: msg.sid, status: msg.status };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
@@ -74,11 +81,24 @@ export async function sendSms(
   }
 }
 
+/**
+ * Where Twilio reports whether a text reached the phone. Twilio accepting a
+ * text only means it was queued; delivery failures arrive later here.
+ */
+export function deliveryReportUrl(): string | null {
+  try {
+    const url = publicAppUrl("/api/twilio/status");
+    return url.startsWith("https://") ? url : null; // Twilio cannot reach a local address
+  } catch {
+    return null;
+  }
+}
+
 export async function sendMassSms(
   recipients: Array<{ phone: string; name: string }>,
   body: string,
   templateVars?: Record<string, string>,
-  opts?: { orgName?: string; orgId?: string },
+  opts?: { orgName?: string; orgId?: string; trackDelivery?: boolean },
 ): Promise<SendSmsResult[]> {
   if (!isTwilioConfigured()) {
     return recipients.map(() => ({
@@ -88,24 +108,24 @@ export async function sendMassSms(
     }));
   }
 
-  const results: SendSmsResult[] = [];
-
-  for (const recipient of recipients) {
+  const personalize = (recipient: { phone: string; name: string }) => {
     let personalizedBody = body;
     if (templateVars) {
       Object.entries(templateVars).forEach(([key, val]) => {
-        personalizedBody = personalizedBody.replace(
-          new RegExp(`{{${key}}}`, "g"),
-          val,
-        );
+        personalizedBody = personalizedBody.replace(new RegExp(`{{${key}}}`, "g"), val);
       });
     }
-    personalizedBody = personalizedBody.replace("{{name}}", recipient.name);
+    return personalizedBody.replace("{{name}}", recipient.name);
+  };
 
-    const result = await sendSms(recipient.phone, personalizedBody, opts);
-    results.push(result);
-
-    await new Promise((r) => setTimeout(r, 10));
+  // A few at a time, so a request texting a team does not run out of time.
+  // Chapter-wide sends go through the scheduled-message job instead.
+  const results: SendSmsResult[] = new Array(recipients.length);
+  const CONCURRENCY = 5;
+  for (let i = 0; i < recipients.length; i += CONCURRENCY) {
+    const slice = recipients.slice(i, i + CONCURRENCY);
+    const sent = await Promise.all(slice.map((r) => sendSms(r.phone, personalize(r), opts)));
+    sent.forEach((r, j) => { results[i + j] = r; });
   }
 
   return results;
@@ -163,3 +183,39 @@ export async function isOrgInQuietHours(orgId: string, date = new Date()): Promi
   }
   return isWithinQuietHoursIn(date, timeZone);
 }
+
+/** Plain reasons for Twilio delivery error codes. */
+const TWILIO_ERROR_REASONS: Record<string, string> = {
+  "21211": "The phone number on file is not valid.",
+  "21610": "This person replied STOP and does not get texts.",
+  "21614": "The number on file cannot get texts.",
+  "30003": "The phone was off or out of service.",
+  "30004": "The phone's carrier or owner blocked the text.",
+  "30005": "The number on file does not exist.",
+  "30006": "The number on file is a landline or cannot get texts.",
+  "30007": "The phone's carrier filtered the text.",
+  "30008": "The text could not be delivered.",
+};
+
+/** Plain reason for a failed text. */
+export function deliveryFailureReason(code: string | null | undefined): string {
+  return (code && TWILIO_ERROR_REASONS[code]) || "The text could not be delivered.";
+}
+
+/** Maps Twilio's status to ours; null when it says nothing new. */
+export function mapTwilioStatus(status: string | null | undefined): "sent" | "delivered" | "failed" | null {
+  switch ((status ?? "").toLowerCase()) {
+    case "delivered":
+    case "read":
+      return "delivered";
+    case "failed":
+    case "undelivered":
+    case "canceled":
+      return "failed";
+    case "sent":
+      return "sent";
+    default:
+      return null; // accepted, queued, sending, scheduled
+  }
+}
+
