@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FC } from "react";
 import Link from "next/link";
 import { KeyRound, ExternalLink } from "lucide-react";
 import { Alert, Badge, Card, CardHeader, ProgressBar } from "@/components/ui";
-import { can, type RoleName } from "@/lib/permissions";
+import type { RoleName } from "@/lib/permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 
 interface KeyStatus {
   id: string;
@@ -18,11 +19,12 @@ interface IntegrationKeysStatusPanelProps {
   role: RoleName;
 }
 
-export function IntegrationKeysStatusPanel({ role }: IntegrationKeysStatusPanelProps) {
+export const IntegrationKeysStatusPanel: FC<IntegrationKeysStatusPanelProps> = () => {
   const [rows, setRows] = useState<KeyStatus[]>([]);
   const [stripeReachable, setStripeReachable] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
-  const isAdmin = can(role, "manage_org_settings");
+  const { can } = usePermissions();
+  const isAdmin = can("manage_org_settings");
 
   useEffect(() => {
     fetch("/api/integrations/status")
@@ -84,4 +86,4 @@ export function IntegrationKeysStatusPanel({ role }: IntegrationKeysStatusPanelP
       )}
     </Card>
   );
-}
+};

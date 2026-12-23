@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Card } from "@/components/ui";
+import { Alert, Badge, Card, ErrorState, PageSkeleton, Section } from "@/components/ui";
 import { StripeIntegrationCard } from "@/components/integrations/stripe-integration-card";
 import { TwilioIntegrationCard } from "@/components/integrations/twilio-integration-card";
 import { ResendIntegrationCard } from "@/components/integrations/resend-integration-card";
 import { BankConnectCard } from "@/components/finance/bank-connect-card";
 import { IntegrationKeysStatusPanel } from "@/components/integrations/integration-keys-status-panel";
 import { isFinanceOfficerRole } from "@/lib/finance-access";
-import { can, type RoleName } from "@/lib/permissions";
+import type { RoleName } from "@/lib/permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 
 interface IntegrationsHubProps {
   orgId: string | null;
@@ -18,6 +19,9 @@ interface IntegrationsHubProps {
 }
 
 export function IntegrationsHub({ orgId, stripeAccountId, role }: IntegrationsHubProps) {
+  const [launch, setLaunch] = useState<{ affected: string[]; steps: string[]; cardPayments: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [stripe, setStripe] = useState<{
     platformConfigured: boolean;
@@ -31,38 +35,51 @@ export function IntegrationsHub({ orgId, stripeAccountId, role }: IntegrationsHu
   }>>([]);
 
   useEffect(() => {
-    fetch("/api/integrations/status")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.integrations) setRows(data.integrations);
-        if (data?.stripe) {
-          setStripe({
-            platformConfigured: Boolean(data.stripe.platformConfigured),
-            reachable: data.stripe.reachable ?? null,
-          });
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    setLoading(true);
+    setFailed(false);
+    setLaunch(null);
+    const get = async (url: string) => {
+      const response = await fetch(url, options);
+      if (!response.ok) throw new Error();
+      return response.json();
+    };
+    Promise.all([
+      get("/api/integrations/status"),
+      orgId ? get(`/api/integrations/launch?org_id=${encodeURIComponent(orgId)}`) : null,
+    ]).then(([data, setup]) => {
+      setRows(data.integrations ?? []);
+      setStripe(data.stripe);
+      setLaunch(setup);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [orgId, retry]);
 
   const stripeRow = rows.find((r) => r.id === "stripe");
   const twilioRow = rows.find((r) => r.id === "twilio");
   const resendRow = rows.find((r) => r.id === "resend");
-  const isAdmin = can(role, "manage_org_settings");
+  const { can, loading: accessLoading } = usePermissions();
+  const isAdmin = can("manage_org_settings");
   const isFinanceOfficer = isFinanceOfficerRole(role);
-  const canTestSms = can(role, "send_mass_texts");
+  const canTestSms = can("send_mass_texts");
 
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Checking integrations…</p>;
-  }
+  if (loading || accessLoading) return <PageSkeleton />;
+  if (failed) return <ErrorState title="Could not load chapter setup" onRetry={() => setRetry((value) => value + 1)} />;
 
   return (
     <div className="space-y-6">
-      <Alert
-        type="info"
-        title="How integrations work"
-        description="Connect your chapter bank and Stripe from this page. Server keys (Plaid, Stripe, Twilio) are configured by your platform admin."
-      />
+      {launch && (
+        <Section title="Chapter setup">
+          {launch.steps.map((step) => <p key={step} className="border-b border-border py-2 text-sm">{step}</p>)}
+          {launch.affected.length > 0 && <Alert type="warning" title="Some automatic work is delayed"
+            description={`${launch.affected.join(", ")} may be late. Contact the platform team if you need help.`} />}
+        </Section>
+      )}
 
       {orgId && isFinanceOfficer ? (
         <BankConnectCard orgId={orgId} variant="compact" />
@@ -74,7 +91,9 @@ export function IntegrationsHub({ orgId, stripeAccountId, role }: IntegrationsHu
         </Card>
       ) : null}
 
-      {orgId && isAdmin ? (
+      {launch && !launch.cardPayments ? (
+        <p className="border-b border-border py-2 text-sm">Card payments are coming later.</p>
+      ) : orgId && isAdmin ? (
         <StripeIntegrationCard
           orgId={orgId}
           stripeAccountId={stripeAccountId}

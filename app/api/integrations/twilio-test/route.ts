@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendSms } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
 
   if (!isTwilioConfigured()) {
     return NextResponse.json(
-      { error: "Twilio is not configured. Add TWILIO_* env vars on the server." },
+      { error: "Texting is not set up yet." },
       { status: 503 },
     );
   }
@@ -21,18 +21,8 @@ export async function POST(request: Request) {
   const { orgId } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!membership || !can(role, "send_mass_texts")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+  if (denied) return denied;
 
   // Phone numbers are private (migration 218); this returns the caller's own row.
   const { data: profile } = await supabase
