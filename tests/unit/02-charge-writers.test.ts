@@ -65,6 +65,19 @@ describe("trip charges", () => {
     expect(chargeClients()).toEqual(["service", "service"]);
   });
 
+  // Who may charge a team trip: manage_travel or manage_payments.
+  it.each([
+    ["captain", 201],
+    ["travel_coordinator", 201],
+    ["treasurer", 201],
+    ["player", 403],
+    ["equipment_manager", 403],
+  ] as const)("a team's %s gets %i when charging a trip", async (role, status) => {
+    signInAs(role, "active", "club_sports");
+    expect((await chargeSportsTrip(request({}), trip)).status).toBe(status);
+    expect(chargeClients()).toEqual(status === 201 ? ["service", "service"] : []);
+  });
+
   it.each(["pending_invite", "removed", "suspended"])("someone whose membership is %s cannot charge anyone", async (status) => {
     signInAs("captain", status, "club_sports");
     expect((await chargeSportsTrip(request({}), trip)).status).toBe(403);
