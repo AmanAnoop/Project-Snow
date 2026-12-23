@@ -14,6 +14,12 @@ import {
 import { formatDate, getStatusColor } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/permissions";
 import type { MemberProfile, Payment } from "@/types";
+import {
+  applyProfileVisibility,
+  mergePrivateDetails,
+  MEMBER_PUBLIC_COLUMNS,
+  type MemberPrivateDetails,
+} from "@/lib/member-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +35,25 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   const canSeeSensitive = can(viewerRole, "edit_roster") || can(viewerRole, "view_payments") || can(viewerRole, "manage_payments");
 
 
-  const [memberRes, paymentsRes
-, rsvpsRes] = await Promise.all([
-    supabase.from("member_profiles").select("*").eq("id", id).single(),
+  // Phone, birthday, emergency contacts and notes come from
+  // member_private_details: the member themselves and officers only
+  // (migration 210).
+  const [memberRes, paymentsRes, rsvpsRes, privateRes, officerRes] = await Promise.all([
+    supabase.from("member_profiles").select(MEMBER_PUBLIC_COLUMNS).eq("id", id).maybeSingle(),
     supabase.from("payments").select("amount, paid_amount, status, due_date, created_at").eq("member_id", id).order("due_date", { ascending: false }).limit(10),
     supabase.from("event_rsvps").select("id, status, checked_in, events(title, starts_at, type)").eq("member_id", id).order("created_at", { ascending: false }).limit(10),
+    supabase.rpc("member_private_details", { p_org_id: viewerMembership.orgId, p_member_ids: [id] }),
+    supabase.rpc("is_org_officer", { p_org_id: viewerMembership.orgId }),
   ]);
 
-  if (!memberRes.data) notFound();
-  if (memberRes.data.org_id !== viewerMembership.orgId) notFound();
-  const member = memberRes.data as MemberProfile & {
+  const row = memberRes.data as unknown as MemberProfile | null;
+  if (!row) notFound();
+  if (row.org_id !== viewerMembership.orgId) notFound();
+  const [visibleRow] = applyProfileVisibility(
+    mergePrivateDetails([row], privateRes.data as MemberPrivateDetails[] | null),
+    { userId: user.id, isOfficer: officerRes.data === true },
+  );
+  const member = visibleRow as MemberProfile & {
     bio?: string; pronouns?: string; interests?: string[];
     instagram_url?: string; linkedin_url?: string; profile_visibility?: string;
   };

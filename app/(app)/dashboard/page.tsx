@@ -64,6 +64,11 @@ export default async function DashboardPage() {
   const viewingAsMember = reallyOfficer && (await cookies()).get(VIEW_AS_MEMBER_COOKIE)?.value === "1";
   const isOfficer = reallyOfficer && !viewingAsMember;
 
+  // A seat handoff the president confirmed for a date that has now come is
+  // carried out here, before Home reads who holds what (migration 215).
+  const { error: handoffError } = await supabase.rpc("run_due_seat_handoffs", { p_org_id: orgId });
+  if (handoffError) console.error("[home] could not run due seat handoffs", handoffError.message);
+
   const data = await loadDashboardData(supabase, {
     orgId,
     orgType,
@@ -74,7 +79,7 @@ export default async function DashboardPage() {
     members, events, announcements, tasks, myProfile,
     photos, pnmLeads, sportsTrips, waivers, sportsTryouts,
     clubApplications, attendanceTrend, engagementTrend, deadlineItems,
-    setupSteps, stats, health, finance,
+    setupSteps, stats, health, finance, financeComplete,
   } = data;
 
   const { breakdown, composite } = health;
@@ -123,7 +128,8 @@ export default async function DashboardPage() {
   const showGettingStarted = isOfficer && setupSteps.some((s) => !s.done);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
-  const owers: OverviewOwer[] = finance.members
+  // Chapter-wide dues only for people who can read every charge.
+  const owers: OverviewOwer[] = !financeComplete ? [] : finance.members
     .filter((o) => o.outstanding > 0)
     .sort((a, b) => Number(b.overdueAmount > 0) - Number(a.overdueAmount > 0) || b.outstanding - a.outstanding)
     .flatMap((o) => {
@@ -178,6 +184,7 @@ export default async function DashboardPage() {
 
       {isOfficer && (
         <OfficerOverview
+          showDues={financeComplete}
           collected={totalCollected}
           expected={totalExpected}
           outstanding={outstanding}
@@ -213,7 +220,11 @@ export default async function DashboardPage() {
                   <Alert
                     type="warning"
                     title="Compliance attention needed"
-                    description={`${formsIncomplete} members with incomplete forms · ${overdueCount} members overdue on dues · ${pendingReimbs} pending reimbursements`}
+                    description={[
+                      `${formsIncomplete} members with incomplete forms`,
+                      ...(financeComplete ? [`${overdueCount} members overdue on dues`] : []),
+                      `${pendingReimbs} pending reimbursements`,
+                    ].join(" · ")}
                   />
                 )}
               </>
@@ -245,7 +256,7 @@ export default async function DashboardPage() {
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { label: "Forms complete", ok: formsIncomplete === 0, detail: formsIncomplete === 0 ? "All members current" : `${formsIncomplete} incomplete` },
-                    { label: "Dues current", ok: overdueCount === 0, detail: overdueCount === 0 ? "No overdue" : `${overdueCount} overdue` },
+                    ...(financeComplete ? [{ label: "Dues current", ok: overdueCount === 0, detail: overdueCount === 0 ? "No overdue" : `${overdueCount} overdue` }] : []),
                     { label: "Reimbursements", ok: pendingReimbs === 0, detail: pendingReimbs === 0 ? "None pending" : `${pendingReimbs} pending` },
                     { label: "Budget", ok: budgetPct <= 90 || budgetTotal === 0, detail: budgetTotal > 0 ? `${budgetPct}% used` : "Not configured" },
                   ].map((item) => (
@@ -356,7 +367,7 @@ export default async function DashboardPage() {
             <StatCard title="Active members" value={members.filter((m) => m.membership_status === "active" || m.membership_status === "new_member").length} icon={<Users size={16} />} />
             <StatCard title="Membership apps" value={clubApplications.filter((a) => a.status === "applied").length} icon={<Zap size={16} />} />
             <StatCard title="Service hours" value={totalClubHours.toFixed(1)} icon={<Heart size={16} />} />
-            <StatCard title="Collection rate" value={`${collectionRate}%`} icon={<DollarSign size={16} />} />
+            {financeComplete && <StatCard title="Collection rate" value={`${collectionRate}%`} icon={<DollarSign size={16} />} />}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
