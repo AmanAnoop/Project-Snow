@@ -74,6 +74,12 @@ Run these SQL files **in strict numeric order** in the Supabase SQL Editor (or `
 | 069 | `migrations/069_invite_claim_on_join.sql` | **Yes — fix.** Joining links the roster row a member was invited or imported as (no more duplicates) and applies a non-executive invited role. Needs 063. Safe to re-run. |
 | 065 | `migrations/065_derived_member_status.sql` | **Yes — fix.** Roster payment status and attendance rate are derived from payments and check-ins (they never updated before). Backfills existing rows. Safe to re-run. |
 
+Migrations 070 and up are not listed one by one: apply every file in `migrations/` in number order.
+
+**New migrations must use a number higher than every migration already on `main`.** Merging to `main` deploys them to production, and Supabase refuses a file numbered below the last one it applied. The highest number is 218, so the next one is 219, whatever range an agent was given.
+
+**Do not apply a repo migration to production by hand or through a tool.** That records it under a timestamp instead of its file number, and every later deploy then stops with "Remote migration versions not found in local migrations directory".
+
 **If migration 034 failed partway** (error: `function is_org_finance_officer does not exist`), run `057_finance_officer_rls.sql` to repair finance policies.
 
 After apply:

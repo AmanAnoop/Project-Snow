@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     user_agent: request.headers.get("user-agent"),
   }, { onConflict: "user_id,endpoint" });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
   return NextResponse.json({ success: true });
 }
 
