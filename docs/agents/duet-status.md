@@ -6,15 +6,15 @@ Times are UTC. No sensitive details here.
 <!-- agent-08:start -->
 ## Agent 08: Events, risk and travel
 
-- **Assignment:** Agent 08 fix list (events, risk, travel). Migrations 150-159 (used 150-156).
-- **Branch:** `duet/agent-08-events-risk-travel` (from `integration`, latest `integration` merged in)
+- **Assignment:** Agent 08 fix list (events, risk, travel), item 8 and the 08 permission step. Migrations 150-159 (used 150-158).
+- **Branch:** `duet/agent-08-permissions` (from `integration` at 85d7cea, pushed, no PR, for the combined Agent 14 branch). Earlier: `duet/agent-08-events-risk-travel` (#177, merged) and `duet/agent-08-private-columns` (in #186).
 - **Started:** 2026-12-22T23:53Z
-- **Updated:** 2026-12-23T01:00Z
-- **State:** PR merged into `integration` by Aman at 2026-12-23T00:37Z (merge commit c6cfedb). Ten of eleven fixes and all four finish items done.
-- **Claims check:** `docs/agents/claims.md` does not exist on `integration`; no open PR or issue claims 08 work, so nothing was yielded.
-- **Blockers:** item 8 (one-night door access) waits on Agent 03. Permission interfaces wait for `foundation-ready.md` (not present).
-- **PR:** https://github.com/AmanAnoop/Project-Snow/pull/177 (merged)
-- **Follow-up (2026-12-23T01:00Z):** branch `duet/agent-08-private-columns` (from `integration`), migration 157 so door check-in keeps working once Agent 14's private member details lock lands. Pushed for the combined branch; no separate PR, per Aman's request for one combined push.
+- **Updated:** 2026-12-23T02:10Z
+- **State:** Item 8 and the permission step done and checked locally (typecheck, lint, 532 unit tests, local route tests 8 of 8, build, 19 database test files with 652 checks). Migration 158.
+- **Access changes:** door check-in, walk-ins and ticket scans need `scan_tickets` for that event: seats with `scan_tickets` and one-night helpers named by the President or owner gain it; treasurer, alumni chair, standards chair, advisor, travel coordinator, equipment manager and safety officer lose it. Event polls and survey results need `manage_events` (same roles lose them). One-night incident helpers see and update only that event's reports. Trips keep `manage_travel` or `edit_roster`. Recruit lists, votes and survey answers stay as private as before.
+- **Claims check:** `docs/agents/claims.md` not on `integration`; nothing yielded.
+- **Blockers:** none.
+- **PR:** #177 (merged). Permission branch has no PR by request.
 <!-- agent-08:end -->
 
 <!-- agent-14:start -->
