@@ -36,8 +36,8 @@ Times are UTC. No sensitive details here.
 - **Assignment:** Agent 05 fix list (messages, alerts, chats). Migrations 120-123 used (range 120-129).
 - **Branch:** `duet/agent-05-messages-alerts` (from `integration`, integration merged in at 2026-12-23T00:55Z)
 - **Started:** 2026-12-22T23:53Z
-- **Updated:** 2026-12-23T01:05Z
-- **State:** PR open, all twelve fixes done; waiting for CI and review
+- **Updated:** 2026-12-23T01:10Z
+- **State:** PR open, all twelve fixes done; follow-up for private phone numbers pushed to the same PR
 - **Claims check:** `docs/agents/claims.md` does not exist on `integration`; nothing was yielded.
 - **Blockers:** permission interfaces wait for `foundation-ready.md` (not present).
 - **Merge order:** Agent 14 merges after this PR.
