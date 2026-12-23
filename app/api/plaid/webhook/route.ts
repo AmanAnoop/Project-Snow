@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ingestPlaidTransactions } from "@/lib/finance-plaid-sync";
+import { isBankSyncOn } from "@/lib/plaid";
 import { isValidPlaidWebhook } from "@/lib/webhook-verify";
 
 /** Plaid transaction sync — webhook-driven, not polled from the client. */
 export async function POST(request: Request) {
+  if (!isBankSyncOn()) return NextResponse.json({ received: true, ignored: true });
   const rawBody = await request.text();
   if (!(await isValidPlaidWebhook(rawBody, request.headers.get("plaid-verification")))) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });

@@ -10,7 +10,18 @@ import {
 
 import { getPlatformSecretSync } from "@/lib/platform-secrets";
 import { isPlaidConfigured } from "@/lib/integrations";
-export { isPlaidConfigured };
+import { publicAppUrl } from "@/lib/supabase/public-config";
+
+/**
+ * Bank sync stays off, whatever keys are saved. Nothing below reaches Plaid
+ * while this is false.
+ */
+const BANK_SYNC_ON: boolean = false;
+export const BANK_SYNC_OFF = "Bank sync is turned off on TouseOS for now. Dues and budgets work without it.";
+
+export function isBankSyncOn(): boolean {
+  return BANK_SYNC_ON && isPlaidConfigured();
+}
 
 function plaidEnv() {
   const env = (getPlatformSecretSync("PLAID_ENV") ?? "sandbox").toLowerCase();
@@ -22,7 +33,7 @@ function plaidEnv() {
 let client: PlaidApi | null = null;
 
 export function getPlaidClient(): PlaidApi | null {
-  if (!isPlaidConfigured()) return null;
+  if (!isBankSyncOn()) return null;
   if (!client) {
     const configuration = new Configuration({
       basePath: plaidEnv(),
@@ -45,11 +56,11 @@ export async function createPlaidLinkToken(opts: {
 }) {
   const plaid = getPlaidClient();
   if (!plaid) {
-    return { error: "Plaid is not configured. Set PLAID_CLIENT_ID and PLAID_SECRET." };
+    return { error: BANK_SYNC_OFF };
   }
 
   const webhook = process.env.PLAID_WEBHOOK_URL
-    ?? `${process.env.NEXT_PUBLIC_APP_URL}/api/plaid/webhook`;
+    ?? publicAppUrl("/api/plaid/webhook");
 
   const res = await plaid.linkTokenCreate({
     user: { client_user_id: `${opts.userId}:${opts.orgId}` },
@@ -66,7 +77,7 @@ export async function createPlaidLinkToken(opts: {
 
 export async function exchangePlaidPublicToken(publicToken: string) {
   const plaid = getPlaidClient();
-  if (!plaid) return { error: "Plaid not configured" };
+  if (!plaid) return { error: BANK_SYNC_OFF };
 
   const exchange = await plaid.itemPublicTokenExchange({ public_token: publicToken });
   const accessToken = exchange.data.access_token;
@@ -95,7 +106,7 @@ export async function syncPlaidTransactionsForOrg(opts: {
   cursor?: string | null;
 }) {
   const plaid = getPlaidClient();
-  if (!plaid) return { error: "Plaid not configured", added: [] as PlaidTx[], cursor: null };
+  if (!plaid) return { error: BANK_SYNC_OFF, added: [] as PlaidTx[], cursor: null };
 
   const added: PlaidTx[] = [];
   let cursor = opts.cursor ?? undefined;
@@ -127,7 +138,7 @@ export async function syncPlaidTransactionsForOrg(opts: {
 
 export async function fetchPlaidBalances(accessToken: string) {
   const plaid = getPlaidClient();
-  if (!plaid) return { error: "Plaid not configured" };
+  if (!plaid) return { error: BANK_SYNC_OFF };
 
   const res = await plaid.accountsBalanceGet({ access_token: accessToken });
   let current = 0;

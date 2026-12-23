@@ -6,9 +6,9 @@ import {
   AlertTriangle, Banknote, Download, RefreshCw, Send, Wallet,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { toastResponseError } from "@/lib/client/mutate";
+import { mutate, toastResponseError } from "@/lib/client/mutate";
 import {
-  Alert, Badge, Button, Card, Input, ProgressBar, Select, StatCard,
+  Alert, Badge, Button, Card, ConfirmDialog, ErrorState, Input, ProgressBar, Select, StatCard,
 } from "@/components/ui";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -19,19 +19,15 @@ interface DashboardData {
   settings: Record<string, unknown> | null;
   needsSetup: boolean;
   plaid: {
+    on: boolean;
     status: string;
     institutionName?: string;
     lastSyncedAt?: string;
-    balanceCurrent?: number;
     expired?: boolean;
   };
-  stripe: {
-    enabled: boolean;
-    onboardingComplete: boolean;
-    chargesEnabled: boolean;
-  };
+  cards: { canPay: boolean; reason: string | null };
   stats: {
-    bankBalance: number;
+    bankBalance: number | null;
     duesCollected: number;
     duesOutstanding: number;
     totalSpent: number;
@@ -46,7 +42,7 @@ interface DashboardData {
     pct: number;
     health: "green" | "yellow" | "red";
   }>;
-  projectedEndBalance?: number;
+  projectedEndBalance?: number | null;
 }
 
 interface TxRow {
@@ -81,6 +77,7 @@ export function FinanceDashboard({
   const [filterSource, setFilterSource] = useState("all");
   const [filterCategory, setFilterCategory] = useState("");
   const [search, setSearch] = useState("");
+  const [remindCount, setRemindCount] = useState<number | null>(null);
   const [reminding, setReminding] = useState(false);
 
   const loadDashboard = useCallback(async () => {
@@ -105,7 +102,7 @@ export function FinanceDashboard({
     if (res.ok) {
       const json = await res.json();
       setTransactions(json.transactions ?? []);
-    }
+    } else void toastResponseError(res, "We couldn't load the transactions.");
   }, [orgId, filterSource, filterCategory, search, isFinanceOfficer]);
 
   useEffect(() => {
@@ -116,17 +113,19 @@ export function FinanceDashboard({
     loadTransactions();
   }, [loadTransactions]);
 
-  async function remindUnpaid() {
+  async function askRemind() {
     setReminding(true);
-    const res = await fetch("/api/finance/dues/remind", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId }),
-    });
+    const r = await mutate<{ people: number }>("/api/payments/remind", { body: { orgId, preview: true } }, { failure: "We couldn't count who to remind. Try again." });
     setReminding(false);
-    const json = await res.json().catch(() => ({}));
-    if (res.ok) toast.success(`Reminders sent to ${json.sent ?? 0} members`);
-    else toast.error(json.error ?? "Reminder failed");
+    if (!r.ok) return;
+    if (r.data.people === 0) toast("Nobody needs a reminder.");
+    else setRemindCount(r.data.people);
+  }
+
+  async function sendRemind() {
+    const r = await mutate<{ message: string }>("/api/payments/remind", { body: { orgId, expectedCount: remindCount } }, { silent: true, failure: "No reminders were sent. Try again." });
+    if (!r.ok) return r.error;
+    toast.success(r.data.message);
   }
 
   async function recategorize(txId: string, categoryKey: string) {
@@ -139,15 +138,15 @@ export function FinanceDashboard({
       toast.success("Category updated");
       loadTransactions();
       loadDashboard();
-    }
+    } else void toastResponseError(res, "The category wasn't saved. Try again.");
   }
 
   if (!isFinanceOfficer) {
     return (
       <Alert
         type="info"
-        title="Bank & Stripe tools"
-        description="Connecting Plaid and Stripe is limited to finance officers. You can still view budgets, forecasts, and line items on the tabs above."
+        title="Dues and card payments"
+        description="These are limited to finance officers. You can still view budgets, forecasts, and line items on the tabs above."
       />
     );
   }
@@ -156,12 +155,15 @@ export function FinanceDashboard({
     return <p className="text-sm text-muted-foreground py-4">Loading bank & dues summary…</p>;
   }
 
+  if (!data) {
+    return <ErrorState title="Could not load the finance summary" description="Check your connection and try again." onRetry={loadDashboard} />;
+  }
+
   const bankDisconnected = data?.plaid.status === "disconnected" || data?.plaid.expired;
   const showOverview = view === "all" || view === "overview";
   const showTransactions = view === "all" || view === "transactions";
 
   const plaidBanner = data?.plaid.expired || data?.plaid.status === "error";
-  const stripeIncomplete = data?.stripe.enabled && !data?.stripe.onboardingComplete;
 
   return (
     <div className="space-y-6">
@@ -170,10 +172,9 @@ export function FinanceDashboard({
           <Alert
             type="info"
             title="Finish finance setup"
-            description="Connect Stripe and your chapter bank to bring in dues and transactions automatically. Budgets work without it."
+            description="Set your semester dues and budget. You can add card payments later."
             action={<Button size="sm" variant="secondary" onClick={onOpenSetup}>Finish setup</Button>}
           />
-          <BankConnectCard orgId={orgId} variant="compact" onConnected={loadDashboard} />
         </div>
       )}
 
@@ -192,33 +193,28 @@ export function FinanceDashboard({
         </div>
       )}
 
-      {stripeIncomplete && (
-        <div className="space-y-2">
-          <Alert
-            type="info"
-            title="Complete Stripe Connect onboarding"
-            description="Dues collection is disabled until Stripe onboarding is finished."
-          />
-          <Button size="sm" onClick={onOpenSetup}>Continue setup</Button>
-        </div>
+      {showOverview && !data.cards.canPay && (
+        <Alert type="info" title="Card payments are off" description={`${data.cards.reason ?? ""} Dues, plans, reminders and logging cash or checks all work.`.trim()} />
       )}
 
       {data?.stats.balanceAlert && (
         <Alert
           type="warning"
           title="Balance below threshold"
-          description={`Current balance ${formatCurrency(data.stats.bankBalance)} is below your alert threshold.`}
+          description={`Current balance ${formatCurrency(data.stats.bankBalance ?? 0)} is below your alert threshold.`}
         />
       )}
 
       {showOverview && (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title="Bank balance"
-          value={formatCurrency(data?.stats.bankBalance ?? 0)}
-          icon={<Banknote />}
-          delta={data?.plaid.lastSyncedAt ? `Synced ${formatDate(data.plaid.lastSyncedAt)}` : undefined}
-        />
+        {data.stats.bankBalance != null && (
+          <StatCard
+            title="Bank balance"
+            value={formatCurrency(data.stats.bankBalance)}
+            icon={<Banknote />}
+            delta={data.plaid.lastSyncedAt ? `Synced ${formatDate(data.plaid.lastSyncedAt)}` : undefined}
+          />
+        )}
         <StatCard
           title="Dues collected"
           value={formatCurrency(data?.stats.duesCollected ?? 0)}
@@ -229,11 +225,9 @@ export function FinanceDashboard({
           value={formatCurrency(data?.stats.duesOutstanding ?? 0)}
           icon={<AlertTriangle />}
         />
-        <StatCard
-          title="Spent this semester"
-          value={formatCurrency(data?.stats.totalSpent ?? 0)}
-          icon={<Banknote />}
-        />
+        {data.stats.bankBalance != null && (
+          <StatCard title="Spent this semester" value={formatCurrency(data.stats.totalSpent)} icon={<Banknote />} />
+        )}
       </div>
       )}
 
@@ -242,7 +236,7 @@ export function FinanceDashboard({
         <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => { loadDashboard(); loadTransactions(); }}>
           Refresh
         </Button>
-        <Button variant="secondary" loading={reminding} icon={<Send className="h-4 w-4" />} onClick={remindUnpaid}>
+        <Button variant="secondary" loading={reminding} icon={<Send className="h-4 w-4" />} onClick={askRemind}>
           Remind unpaid
         </Button>
         <a
@@ -309,8 +303,8 @@ export function FinanceDashboard({
             onChange={(e) => setFilterSource(e.target.value)}
             options={[
               { value: "all", label: "All sources" },
-              { value: "plaid", label: "Bank (Plaid)" },
-              { value: "stripe", label: "Dues (Stripe)" },
+              { value: "plaid", label: "Bank" },
+              { value: "stripe", label: "Card payments" },
               { value: "manual", label: "Manual" },
             ]}
           />
@@ -330,7 +324,7 @@ export function FinanceDashboard({
           />
         </div>
         {transactions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No transactions yet. Connect Plaid or collect dues via Stripe.</p>
+          <p className="text-sm text-muted-foreground">No transactions yet. Card payments show here once they are on.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="ds-table w-full text-sm">
@@ -378,6 +372,14 @@ export function FinanceDashboard({
         )}
       </Card>
       )}
+      <ConfirmDialog
+        open={remindCount !== null}
+        onClose={() => setRemindCount(null)}
+        title={`Remind ${remindCount ?? 0} ${remindCount === 1 ? "person" : "people"}?`}
+        description="Each person who owes gets one message, in the app and by email, with everything they owe added up."
+        confirmLabel="Send reminders"
+        onConfirm={sendRemind}
+      />
     </div>
   );
 }

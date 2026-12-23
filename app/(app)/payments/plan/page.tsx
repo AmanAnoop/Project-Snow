@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { ChevronLeft, Calendar, CreditCard } from "lucide-react";
 import toast from "react-hot-toast";
-import { useOrg } from "@/hooks/use-org";
+import { toastResponseError } from "@/lib/client/mutate";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   Alert, Badge, Button, Card, EmptyState,
   Modal, PageHeader, Select,
@@ -25,7 +26,8 @@ interface PaymentPlanRow {
 }
 
 export default function PaymentPlansPage() {
-  const { orgId } = useOrg();
+  const { orgId, can } = usePermissions();
+  const canManage = can("manage_payments");
   const [plans, setPlans] = useState<PaymentPlanRow[]>([]);
   const [eligible, setEligible] = useState<PaymentWithMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,7 @@ export default function PaymentPlansPage() {
     ]);
 
     if (plansRes.ok) setPlans(await plansRes.json());
+    else void toastResponseError(plansRes, "We couldn't load the payment plans.");
     if (paymentsRes.ok) {
       const payments = (await paymentsRes.json()) as PaymentWithMember[];
       setEligible(
@@ -84,7 +87,7 @@ export default function PaymentPlansPage() {
         <PageHeader
           title="Payment plans"
           description="Split outstanding balances into installment schedules"
-          action={
+          action={!canManage ? undefined :
             <Button size="sm" icon={<CreditCard size={14} />} onClick={() => setCreateOpen(true)} disabled={eligible.length === 0}>
               New plan
             </Button>
@@ -106,9 +109,9 @@ export default function PaymentPlansPage() {
         <EmptyState
           icon={<Calendar size={24} />}
           title="No payment plans yet"
-          description="Create a plan for a member with an outstanding balance."
+          description={canManage ? "Create a plan for a member with an outstanding balance." : "Ask your treasurer if you need to pay in parts."}
           action={
-            eligible.length > 0 ? (
+            canManage && eligible.length > 0 ? (
               <Button size="sm" onClick={() => setCreateOpen(true)}>Create first plan</Button>
             ) : (
               <Link href="/payments"><Button size="sm" variant="secondary">View payments</Button></Link>

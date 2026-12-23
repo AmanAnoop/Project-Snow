@@ -1,12 +1,21 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { createNotification } from "@/lib/notifications";
 import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
 
 /** Who may see and decide hardship requests (besides the requester). Matches the RLS in migration 075. */
 const HARDSHIP_REVIEWER_ROLES = ["owner", "president", "treasurer"];
+
+/** The finance permission, and one of the roles above: the vice president has only the first. */
+async function requireHardshipReviewer(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
+  const denied = await requirePermission(supabase, orgId, "manage_payments");
+  if (denied) return denied;
+  const role = await getMemberRole(supabase, userId, orgId);
+  if (role && HARDSHIP_REVIEWER_ROLES.includes(role)) return null;
+  return NextResponse.json({ error: "Treasurer or president access required" }, { status: 403 });
+}
 
 async function notifyHardshipReviewers(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -43,17 +52,8 @@ export async function GET(request: Request) {
   const orgId = searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  if (!membership || !HARDSHIP_REVIEWER_ROLES.includes(String(membership.role))) {
-    return NextResponse.json({ error: "Treasurer or president access required" }, { status: 403 });
-  }
+  const denied = await requireHardshipReviewer(supabase, user.id, orgId);
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("hardship_requests")
@@ -169,17 +169,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_payments") || !HARDSHIP_REVIEWER_ROLES.includes(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireHardshipReviewer(supabase, user.id, String(orgId));
+  if (denied) return denied;
 
   const { data: existing } = await supabase
     .from("hardship_requests")

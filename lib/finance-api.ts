@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getFinanceOfficerRole } from "@/lib/finance-access";
+import { requirePermission } from "@/lib/api-org-role";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
 import { DEFAULT_EXPENSE_LINES, DEFAULT_INCOME_LINES } from "@/lib/budget-sync";
 
@@ -15,10 +15,8 @@ export async function requireFinanceOfficer(orgId: string): Promise<FinanceAuth>
   if (!user) {
     return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
-  const role = await getFinanceOfficerRole(supabase, user.id, orgId);
-  if (!role) {
-    return { ok: false, response: NextResponse.json({ error: "Finance officer access required (president, VP, or treasurer)" }, { status: 403 }) };
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_payments");
+  if (denied) return { ok: false, response: denied };
   return { ok: true, supabase, userId: user.id, orgId };
 }
 

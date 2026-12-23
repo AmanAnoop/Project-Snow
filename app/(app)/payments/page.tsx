@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Plus, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
-import { toastResponseError } from "@/lib/client/mutate";
+import { mutate } from "@/lib/client/mutate";
 import {
   ActionMenu, Badge, Button, EmptyState, ErrorState,
   Input, Modal, PageHeader, ProgressBar, Section, Select,
@@ -17,17 +17,20 @@ import type { MemberProfile } from "@/types";
 import { PaymentDetailModal } from "@/components/payments/payment-detail-modal";
 import { MemberDuesTable, buildMemberDuesRows } from "@/components/payments/member-dues-table";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
-import { StripeDestinationBanner } from "@/components/payments/stripe-destination-banner";
-import { StripeReconciliationPanel } from "@/components/payments/stripe-reconciliation-panel";
+import { CardPaymentsNotice } from "@/components/payments/card-payments-notice";
+import { PaymentCheckPanel } from "@/components/payments/payment-check-panel";
+import { useCardPayments } from "@/components/payments/use-card-payments";
 import { ReminderComposerModal } from "@/components/payments/reminder-composer-modal";
-import { can } from "@/lib/permissions";
+import { lateFeeDue } from "@/lib/payment-checkout";
 import { computeLedger } from "@/lib/finance-ledger";
 import type { FinanceSnapshot } from "@/lib/metrics/finance";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 
 export default function PaymentsPage() {
   const router = useRouter();
-  const { orgId, userId, role: myRole, orgTimeZone } = useOrg();
+  const { orgId, userId, orgTimeZone } = useOrg();
+  const { can } = usePermissions();
   const [payments, setPayments] = useState<PaymentWithMember[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [planCount, setPlanCount] = useState(0);
@@ -46,8 +49,14 @@ export default function PaymentsPage() {
   const [selectedPayment, setSelectedPayment] = useState<PaymentWithMember | null>(null);
   const [manualForm, setManualForm] = useState({ paymentId: "", amount: "", method: "cash", notes: "" });
   const [reminderOpen, setReminderOpen] = useState(false);
-  const [stripeCheckoutEnabled, setStripeCheckoutEnabled] = useState(false);
-  const [finance, setFinance] = useState<FinanceSnapshot | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { cards } = useCardPayments(orgId);
+  const stripeCheckoutEnabled = Boolean(cards?.canPay);
+  // One per open form, so sending it twice saves it once.
+  const chargeKey = useRef(crypto.randomUUID());
+  const manualKey = useRef(crypto.randomUUID());
+  const confirmedReturn = useRef(false);
+  const [finance, setFinance] = useState<(FinanceSnapshot & { scope?: "chapter" | "own" }) | null>(null);
 
   const loadPayments = useCallback(async (oid: string) => {
     setLoading(true);
@@ -58,12 +67,12 @@ export default function PaymentsPage() {
       fetch(`/api/payments/plans?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/finance/summary?org_id=${encodeURIComponent(oid)}`),
     ]);
-    setFinance(financeRes.ok ? ((await financeRes.json()) as FinanceSnapshot) : null);
+    setFinance(financeRes.ok ? ((await financeRes.json()) as FinanceSnapshot & { scope: "chapter" | "own" }) : null);
     if (paymentsRes.ok) {
       setPayments((await paymentsRes.json()) as PaymentWithMember[]);
-    } else {
-      setLoadFailed(true);
     }
+    // Without the shared totals this page would show numbers no other page shows.
+    if (!paymentsRes.ok || !financeRes.ok) setLoadFailed(true);
     if (memberRes.ok) setMembers((await memberRes.json()) as MemberProfile[]);
     if (plansRes.ok) {
       const plans = await plansRes.json();
@@ -79,16 +88,26 @@ export default function PaymentsPage() {
     loadPayments(orgId);
   }, [orgId, userId, loadPayments]);
 
+  // Back from the payment page. Being back proves nothing: ask what happened.
   useEffect(() => {
-    if (!orgId) {
-      setStripeCheckoutEnabled(false);
+    if (!orgId || confirmedReturn.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get("checkout");
+    if (!ref && !params.get("cancelled")) return;
+    confirmedReturn.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (!ref) {
+      toast("Payment cancelled. Nothing was charged.");
       return;
     }
-    fetch(`/api/stripe/connect?org_id=${orgId}`)
-      .then((r) => r.json())
-      .then((d) => setStripeCheckoutEnabled(Boolean(d.chargesEnabled)))
-      .catch(() => setStripeCheckoutEnabled(false));
-  }, [orgId]);
+    void mutate<{ status: string }>("/api/payments/confirm", { body: { checkoutRef: ref } }, { failure: "We couldn't check your payment yet. It will show here once it is confirmed." }).then((r) => {
+      if (!r.ok) return;
+      if (r.data.status === "paid") toast.success("Payment received. Your receipt is ready.");
+      else if (r.data.status === "processing") toast.success("Your bank payment is processing. It can take a few days to clear.");
+      else toast.error("The payment didn't go through. Nothing was recorded.");
+      void loadPayments(orgId);
+    });
+  }, [orgId, loadPayments]);
 
   useEffect(() => {
     if (!userId) return;
@@ -96,8 +115,9 @@ export default function PaymentsPage() {
     setMyMemberId(me?.id ?? null);
   }, [userId, members]);
 
-  const canViewAll = can(myRole, "view_payments") || can(myRole, "manage_payments") || can(myRole, "manage_budget");
-  const canManage = can(myRole, "manage_payments");
+  // The database decides who sees the whole chapter; the screen only follows.
+  const canViewAll = finance ? finance.scope === "chapter" : can("manage_payments");
+  const canManage = can("manage_payments");
 
   const visiblePayments = canViewAll
     ? payments
@@ -114,67 +134,44 @@ export default function PaymentsPage() {
   const owingCount = summary.membersOwing;
   const overdueIds = new Set(localLedger.charges.filter((c) => c.overdue).map((c) => c.id));
   const overdue = visiblePayments.filter((p) => overdueIds.has(p.id));
-  const nextUnpaid = visiblePayments.find((p) => p.status === "overdue") ?? visiblePayments.find((p) => p.status === "pending" || p.status === "partial");
+  const nextUnpaid = visiblePayments.find((p) => p.status === "overdue" && !p.processing) ?? visiblePayments.find((p) => ["pending", "partial", "failed"].includes(p.status) && !p.processing);
 
   async function payWithCard(p: PaymentWithMember) {
-    const res = await fetch("/api/stripe/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paymentId: p.id, email: p.member_profiles?.email }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.url) window.open(data.url, "_blank");
-    else toast.error(data.error ?? "Could not start checkout");
+    const r = await mutate<{ url: string }>("/api/stripe/checkout", { body: { paymentId: p.id, email: p.member_profiles?.email } }, { failure: "The payment page didn't open. Nothing was charged." });
+    if (r.ok) window.location.href = r.data.url;
   }
 
   async function createCharge() {
     if (!orgId || !charge.title || !charge.amount) return;
-    const res = await fetch("/api/payments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orgId,
-        title: charge.title,
-        amount: charge.amount,
-        category: charge.category,
-        dueDate: charge.dueDate,
-        lateFee: charge.lateFee,
-        recurring: charge.recurring,
-        recurringInterval: charge.recurringInterval,
-      }),
-    });
-    if (res.ok) {
-      toast.success("Charge created");
-      setCreateOpen(false);
-      setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
-      loadPayments(orgId);
-    } else void toastResponseError(res, "Failed to create charge");
+    setSaving(true);
+    const r = await mutate<{ membersCharged: number }>("/api/payments", { body: { orgId, ...charge, requestKey: chargeKey.current } }, { failure: "The charge wasn't created. Try again." });
+    setSaving(false);
+    if (!r.ok) return;
+    toast.success(`Charged ${r.data.membersCharged} ${r.data.membersCharged === 1 ? "member" : "members"}`);
+    setCreateOpen(false);
+    setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
+    void loadPayments(orgId);
   }
-
 
   async function logManualPayment() {
     if (!orgId || !manualForm.paymentId || !manualForm.amount) return;
-    const res = await fetch("/api/payments/manual", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId, ...manualForm, amount: parseFloat(manualForm.amount) }),
-    });
-    if (res.ok) {
-      toast.success("Payment logged");
-      setManualOpen(false);
-      setManualForm({ paymentId: "", amount: "", method: "cash", notes: "" });
-      loadPayments(orgId);
-    } else {
-      const err = await res.json();
-      toast.error(err.error ?? "Failed");
-    }
+    setSaving(true);
+    const r = await mutate("/api/payments/manual", { body: { orgId, ...manualForm, amount: parseFloat(manualForm.amount), requestKey: manualKey.current } }, { success: "Payment logged. The receipt is on the charge.", failure: "The payment wasn't logged. Try again." });
+    setSaving(false);
+    if (!r.ok) return;
+    setManualOpen(false);
+    setManualForm({ paymentId: "", amount: "", method: "cash", notes: "" });
+    void loadPayments(orgId);
   }
 
-  function copyParentLink(p: PaymentWithMember) {
-    const token = (p as PaymentWithMember & { parent_pay_token?: string }).parent_pay_token;
-    const url = `${window.location.origin}/pay/${token ?? p.id}`;
-    navigator.clipboard.writeText(url);
-    toast.success("Parent payment link copied");
+  async function copyParentLink(p: PaymentWithMember) {
+    if (!p.parent_pay_token) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/pay/${p.parent_pay_token}`);
+      toast.success("Parent payment link copied");
+    } catch {
+      toast.error("Your browser didn't let us copy the link.");
+    }
   }
 
   function exportPayments() {
@@ -203,7 +200,7 @@ export default function PaymentsPage() {
               </Button>
             )}
             {canManage && (
-              <Button variant={owingCount > 0 ? "secondary" : "primary"} size="sm" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
+              <Button variant={owingCount > 0 ? "secondary" : "primary"} size="sm" icon={<Plus size={14} />} onClick={() => { chargeKey.current = crypto.randomUUID(); setCreateOpen(true); }}>
                 New charge
               </Button>
             )}
@@ -211,11 +208,12 @@ export default function PaymentsPage() {
               label="More"
               variant="secondary"
               items={[
-                ...(canManage ? [{ label: "Log cash or check", onClick: () => setManualOpen(true) }] : []),
+                ...(canManage ? [{ label: "Log cash or check", onClick: () => { manualKey.current = crypto.randomUUID(); setManualOpen(true); } }] : []),
+                ...(canManage ? [{ label: "Treasurer handoff", onClick: () => router.push("/payments/handoff") }] : []),
                 { label: "Payment plans", onClick: () => router.push("/payments/plan") },
                 { label: "Request hardship help", onClick: () => router.push("/payments/hardship") },
                 { label: "Reimbursements", onClick: () => router.push("/reimbursements") },
-                ...(can(myRole, "manage_budget") || can(myRole, "view_payments")
+                ...(can("manage_budget") || can("view_payments")
                   ? [{ label: "Budget", onClick: () => router.push("/finance") }]
                   : []),
                 { label: "Export (CSV)", onClick: exportPayments },
@@ -259,7 +257,7 @@ export default function PaymentsPage() {
             </div>
           </dl>
 
-          {orgId && <StripeDestinationBanner orgId={orgId} canManage={canManage} />}
+          <CardPaymentsNotice cards={cards} canManage={canManage} />
           {canManage && <HardshipReviewPanel orgId={orgId} />}
 
           <Section
@@ -284,7 +282,7 @@ export default function PaymentsPage() {
               />
             )}
           </Section>
-          {orgId && canManage && <StripeReconciliationPanel orgId={orgId} />}
+          {orgId && canManage && <PaymentCheckPanel orgId={orgId} onChanged={() => loadPayments(orgId)} />}
         </>
       ) : (
         <>
@@ -308,13 +306,13 @@ export default function PaymentsPage() {
               )}
               {outstanding > 0 && nextUnpaid && stripeCheckoutEnabled && (
                 <Button variant="accent" className="mt-4 w-full sm:w-auto" onClick={() => payWithCard(nextUnpaid)}>
-                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)))}
+                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)) + lateFeeDue(nextUnpaid))}
                 </Button>
               )}
             </section>
           )}
 
-          {orgId && <StripeDestinationBanner orgId={orgId} canManage={canManage} />}
+          <CardPaymentsNotice cards={cards} canManage={canManage} />
 
           <Section title="Charges">
             {loading ? (
@@ -344,7 +342,7 @@ export default function PaymentsPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createCharge} disabled={!charge.title || !charge.amount}>Create</Button>
+            <Button onClick={createCharge} loading={saving} disabled={!charge.title || !charge.amount}>Create</Button>
           </>
         }
       >
@@ -425,6 +423,7 @@ export default function PaymentsPage() {
 
 
       <PaymentDetailModal
+        cardsOn={stripeCheckoutEnabled}
         open={Boolean(selectedPayment)}
         onClose={() => setSelectedPayment(null)}
         orgId={orgId}
@@ -437,14 +436,13 @@ export default function PaymentsPage() {
         open={reminderOpen}
         onClose={() => setReminderOpen(false)}
         orgId={orgId}
-        payments={payments}
         members={members}
         onSent={() => orgId && loadPayments(orgId)}
       />
 
-      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Log cash or check" description="Record a payment you took outside the app." footer={<><Button variant="secondary" onClick={() => setManualOpen(false)}>Cancel</Button><Button onClick={logManualPayment}>Log payment</Button></>}>
+      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title="Log cash or check" description="Record a payment you took outside the app." footer={<><Button variant="secondary" onClick={() => setManualOpen(false)}>Cancel</Button><Button onClick={logManualPayment} loading={saving} disabled={!manualForm.paymentId || !manualForm.amount}>Log payment</Button></>}>
         <div className="space-y-3">
-          <Select label="Payment" value={manualForm.paymentId} onChange={(e) => setManualForm({ ...manualForm, paymentId: e.target.value })} options={payments.filter((p) => p.status !== "paid").map((p) => ({ value: p.id, label: `${p.member_profiles?.full_name ?? "Member"}: ${formatCurrency(Math.max(0, Number(p.amount) - Number(p.paid_amount)))} left` }))} placeholder="Choose a charge" />
+          <Select label="Payment" value={manualForm.paymentId} onChange={(e) => setManualForm({ ...manualForm, paymentId: e.target.value })} options={payments.filter((p) => ["pending", "partial", "overdue", "failed"].includes(p.status)).map((p) => ({ value: p.id, label: `${p.member_profiles?.full_name ?? "Member"}: ${formatCurrency(Math.max(0, Number(p.amount) - Number(p.paid_amount)))} left` }))} placeholder="Choose a charge" />
           <Input label="Amount received ($)" type="number" value={manualForm.amount} onChange={(e) => setManualForm({ ...manualForm, amount: e.target.value })} />
           <Select label="Method" value={manualForm.method} onChange={(e) => setManualForm({ ...manualForm, method: e.target.value })} options={[{ value: "cash", label: "Cash" }, { value: "check", label: "Check" }, { value: "venmo", label: "Venmo/Zelle" }]} />
           <Input label="Notes" value={manualForm.notes} onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })} />

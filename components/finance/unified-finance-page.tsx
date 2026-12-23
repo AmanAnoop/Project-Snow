@@ -7,8 +7,7 @@ import { FinanceDashboard } from "@/components/finance/finance-dashboard";
 import { FinanceForecastsSection } from "@/components/finance/finance-forecasts-section";
 import { FinanceSetupWizard } from "@/components/finance/setup-wizard";
 import { BudgetWorkspace } from "@/components/budget/budget-workspace";
-import { canViewFinancePage, isFinanceOfficerRole } from "@/lib/finance-access";
-import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -26,7 +25,9 @@ function isFinanceTab(value: string | null): value is FinanceTab {
 export function UnifiedFinancePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { orgId, role, loading: orgLoading } = useOrg();
+  const { orgId, can, loading: orgLoading } = usePermissions();
+  const isOfficer = can("manage_payments");
+  const canView = isOfficer || can("manage_budget") || can("view_payments");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [stripeStatus, setStripeStatus] = useState({ connected: false, chargesEnabled: false });
 
@@ -43,13 +44,13 @@ export function UnifiedFinancePage() {
 
   useEffect(() => {
     if (orgLoading) return;
-    if (!canViewFinancePage(role)) {
+    if (!canView) {
       router.replace("/dashboard");
     }
-  }, [orgLoading, role, router]);
+  }, [orgLoading, canView, router]);
 
   useEffect(() => {
-    if (!orgId || !isFinanceOfficerRole(role)) return;
+    if (!orgId || !isOfficer) return;
     fetch(`/api/finance/setup?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -62,20 +63,19 @@ export function UnifiedFinancePage() {
           });
         }
       });
-  }, [orgId, role, tab]);
+  }, [orgId, isOfficer, tab]);
 
-  if (orgLoading || !orgId || !canViewFinancePage(role)) {
+  if (orgLoading || !orgId || !canView) {
     return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
   }
 
-  const isOfficer = isFinanceOfficerRole(role);
   const visibleTabs = isOfficer ? [...TABS] : TABS.filter((t) => t.id !== "transactions");
 
   return (
     <div className="ds-page-stack">
       <PageHeader
         title="Budget & Finance"
-        description="Charts, budget lines, bank activity, and dues — all in one place."
+        description="Budget lines, forecasts and dues in one place."
         action={isOfficer ? (
           <button
             type="button"
@@ -120,9 +120,6 @@ export function UnifiedFinancePage() {
 
       {isOfficer && (
         <>
-          <p className="text-center text-xs text-muted-foreground">
-            Connect your bank anytime under Settings → Integrations.
-          </p>
           <FinanceSetupWizard
             orgId={orgId}
             open={wizardOpen}

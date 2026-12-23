@@ -29,7 +29,6 @@ import { PerMemberCostPanel } from "@/components/budget/per-member-cost-panel";
 import { computeEventPnl } from "@/lib/event-pnl";
 import { computePerMemberCost } from "@/lib/per-member-cost";
 import type { MemberProfile } from "@/types";
-import { can } from "@/lib/permissions";
 import { getProductId } from "@/lib/org-product";
 import { computeReimbursementAgingAlerts } from "@/lib/reimbursement-aging";
 import { buildBudgetReportHtml, downloadBudgetReportHtml } from "@/lib/budget-export";
@@ -43,6 +42,7 @@ import {
 import type { PaymentForCost, ReimbForCost } from "@/lib/per-member-cost";
 import { Alert } from "@/components/ui";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 
 type Budget = BudgetRecord;
 type BudgetLine = BudgetRecord["budget_lines"][number];
@@ -56,7 +56,10 @@ interface BudgetWorkspaceProps {
 }
 
 export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
-  const { orgId, role: myRole, orgName, orgType, loading: orgLoading } = useOrg();
+  const { orgId, orgName, orgType, loading: orgLoading } = useOrg();
+  const { can, loading: accessLoading } = usePermissions();
+  const canEditBudget = can("manage_budget");
+  const canViewBudget = canEditBudget || can("view_payments") || can("manage_payments");
 
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [loading, setLoading] = useState(true);
@@ -207,10 +210,10 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
   }, [orgId, selectedBudget?.id]);
 
   useEffect(() => {
-    if (!orgId || !selectedBudget?.id || !can(myRole, "manage_budget") || loading) return;
+    if (!orgId || !selectedBudget?.id || !canEditBudget || loading) return;
     void syncFullBudget({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when budget/org loads only
-  }, [orgId, selectedBudget?.id, myRole, loading]);
+  }, [orgId, selectedBudget?.id, canEditBudget, loading]);
 
   useEffect(() => {
     if (orgId) load(orgId, { includeArchived: showArchived });
@@ -429,8 +432,6 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
   const netActual = totalActualIncome - totalActualExpense;
   const budgetUsedPct = totalBudgetedExpense > 0 ? Math.round((totalActualExpense / totalBudgetedExpense) * 100) : 0;
   const showHousingLink = getProductId(orgType) === "greek";
-  const canViewBudget = can(myRole, "manage_budget") || can(myRole, "view_payments") || can(myRole, "manage_payments");
-  const canEditBudget = can(myRole, "manage_budget");
   const reimbAgingAlerts = computeReimbursementAgingAlerts(reimbs);
   const alerts = [...computeBudgetAlerts(lines), ...reimbAgingAlerts.map((a) => ({
     id: a.id,
@@ -448,7 +449,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
     totalActualExpense,
   );
 
-  if (!loading && !canViewBudget) {
+  if (!loading && !accessLoading && !canViewBudget) {
     return (
       <Alert type="warning" title="Access restricted" description="You need treasurer or officer budget permissions to view budget lines." />
     );
