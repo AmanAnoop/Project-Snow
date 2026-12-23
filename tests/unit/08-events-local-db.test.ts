@@ -182,7 +182,7 @@ describe.skipIf(!enabled)("Agent 08 against a local database", () => {
     as("member");
     const res = await call(POST as never, `/api/events/${EVENT}/checkin`, { action: "check_in", kind: "member", id: memberIds[0] }, { id: EVENT });
     expect(res.status).toBe(403);
-    // Changed on purpose (migration 158): the door now needs door access for
+    // Changed on purpose (migration 220, written as 158): the door now needs door access for
     // this event, not the old officer check, so the refusal reads differently.
     expect(res.body.error).toBe("You don't have permission to do this.");
   });

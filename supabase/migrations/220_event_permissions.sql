@@ -1,3 +1,5 @@
+-- Renumbered from 158 to 220 when combined: production refuses a migration numbered
+-- below the last one it applied (219 is on main). See supabase/APPLY_MIGRATIONS.md.
 -- 158: events, risk and travel use the shared permission checks, and named
 -- helpers get one-night door access (Agent 08). Safe to run twice.
 --
