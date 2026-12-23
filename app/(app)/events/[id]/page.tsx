@@ -15,6 +15,7 @@ import { eventCoverSrc } from "@/lib/event-cover";
 import EventRsvpButton from "./rsvp-button";
 import { EventDetailActions } from "@/components/events/event-detail-actions";
 import { EventPollsPanel } from "@/components/events/event-polls-panel";
+import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
@@ -165,6 +166,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
           <EventCommentsPanel eventId={id} />

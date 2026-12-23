@@ -244,5 +244,49 @@ SELECT is((SELECT status FROM events WHERE id = '08300000-0000-0000-0000-0000000
 SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000011","role":"authenticated"}', true);
 SELECT is((SELECT count(*) FROM events WHERE id = '08300000-0000-0000-0000-000000000009'), 0::bigint, 'members cannot see it once approval is withdrawn');
 
+-- ═══ Survey after the event (156) ════════════════════════════
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '', true);
+INSERT INTO events (id, org_id, title, type, starts_at, status, created_by) VALUES
+  ('08300000-0000-0000-0000-000000000020', '08aaaaaa-0000-0000-0000-000000000000', 'Last week', 'brotherhood', now() - interval '2 days', 'past', '08000000-0000-0000-0000-000000000001'),
+  ('08300000-0000-0000-0000-000000000021', '08aaaaaa-0000-0000-0000-000000000000', 'Next week', 'brotherhood', now() + interval '7 days', 'upcoming', '08000000-0000-0000-0000-000000000001');
+INSERT INTO event_rsvps (event_id, member_id, user_id, status, checked_in) VALUES
+  ('08300000-0000-0000-0000-000000000020', '08200000-0000-0000-0000-000000000011', '08000000-0000-0000-0000-000000000011', 'going', true),
+  ('08300000-0000-0000-0000-000000000021', '08200000-0000-0000-0000-000000000011', '08000000-0000-0000-0000-000000000011', 'going', false);
+SET LOCAL ROLE authenticated;
+
+SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000011","role":"authenticated"}', true);
+SELECT lives_ok($$INSERT INTO event_survey_responses (event_id, org_id, user_id, rating, comment)
+  VALUES ('08300000-0000-0000-0000-000000000020', '08aaaaaa-0000-0000-0000-000000000000', '08000000-0000-0000-0000-000000000011', 4, 'Good food')$$,
+  'someone who came can answer the survey');
+SELECT throws_ok($$INSERT INTO event_survey_responses (event_id, org_id, user_id, rating)
+  VALUES ('08300000-0000-0000-0000-000000000020', '08aaaaaa-0000-0000-0000-000000000000', '08000000-0000-0000-0000-000000000011', 5)$$,
+  '23505', NULL, 'one answer per person (a second one replaces it through the route)');
+SELECT throws_ok($$INSERT INTO event_survey_responses (event_id, org_id, user_id, rating)
+  VALUES ('08300000-0000-0000-0000-000000000021', '08aaaaaa-0000-0000-0000-000000000000', '08000000-0000-0000-0000-000000000011', 5)$$,
+  '42501', NULL, 'nobody can answer before the event starts');
+SELECT throws_ok($$SELECT public.event_survey_summary('08300000-0000-0000-0000-000000000020')$$,
+  'P0002', NULL, 'members cannot read the results');
+
+SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000012","role":"authenticated"}', true);
+SELECT throws_ok($$INSERT INTO event_survey_responses (event_id, org_id, user_id, rating)
+  VALUES ('08300000-0000-0000-0000-000000000020', '08aaaaaa-0000-0000-0000-000000000000', '08000000-0000-0000-0000-000000000012', 1)$$,
+  '42501', NULL, 'someone who did not come cannot answer');
+SELECT throws_ok($$INSERT INTO event_survey_responses (event_id, org_id, user_id, rating)
+  VALUES ('08300000-0000-0000-0000-000000000020', '08aaaaaa-0000-0000-0000-000000000000', '08000000-0000-0000-0000-000000000011', 1)$$,
+  '42501', NULL, 'nobody can answer as someone else');
+SELECT is((SELECT count(*) FROM event_survey_responses), 0::bigint, 'members cannot read other people''s answers');
+
+SELECT set_config('request.jwt.claims', '{"sub":"08000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+SELECT is(public.event_survey_summary('08300000-0000-0000-0000-000000000020'),
+  '{"average": 4.0, "comments": ["Good food"], "by_rating": {"4": 1}, "responses": 1}'::jsonb,
+  'officers see the results without names');
+SELECT is((SELECT count(*) FROM event_survey_responses), 0::bigint, 'officers do not see who answered what');
+
+-- ═══ Weekly series (155) ═════════════════════════════════════
+SELECT lives_ok($$INSERT INTO events (org_id, title, type, starts_at, status, created_by, series_id)
+  VALUES ('08aaaaaa-0000-0000-0000-000000000000', 'Meeting 2', 'chapter_meeting', now() + interval '8 days', 'upcoming', '08000000-0000-0000-0000-000000000001', '08300000-0000-0000-0000-000000000001')$$,
+  'an officer can create the next meeting in a weekly series');
+
 SELECT * FROM finish();
 ROLLBACK;
