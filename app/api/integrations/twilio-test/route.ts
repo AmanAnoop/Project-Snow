@@ -34,14 +34,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // Phone numbers are private (migration 218); this returns the caller's own row.
   const { data: profile } = await supabase
-    .from("member_profiles")
-    .select("phone, full_name")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
+    .rpc("my_member_profile", { p_org_id: orgId })
     .maybeSingle();
 
-  const phone = profile?.phone?.trim();
+  const phone = (profile as { phone?: string | null } | null)?.phone?.trim();
   if (!phone) {
     return NextResponse.json(
       { error: "Add your phone number on your profile before sending a test SMS." },
