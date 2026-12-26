@@ -31,6 +31,7 @@ beforeEach(() => {
   people = {
     today: "2027-03-16",
     living: [{ roomId: "r2", memberId: "m1", name: "Fake Alex" }],
+    upcoming: [],
     waiting: [{ memberId: "m2", name: "Fake Blake" }, { memberId: "m3", name: "Fake Casey" }],
   };
   assignReply = () => new Response(JSON.stringify({ id: "new" }), { status: 201 });
@@ -128,6 +129,35 @@ describe("placing people in beds", () => {
     people.living.push({ roomId: "r2", memberId: "m9", name: "Fake Drew" });
     await openPeople();
     expect(screen.getByRole("button", { name: "Room 102: Fake Alex, Fake Drew. Over by 1." })).toBeTruthy();
+  });
+
+  it("counts someone moving in later as a taken bed", async () => {
+    people.upcoming = [{ roomId: "r1", memberId: "m7", name: "Fake Sam", moveIn: "Apr 1, 2027" }];
+    await openPeople();
+    expect(screen.getByRole("button", { name: "Room 101: 1 open bed. Fake Sam moves in Apr 1, 2027." })).toBeTruthy();
+    people.upcoming.push({ roomId: "r1", memberId: "m8", name: "Fake Kai", moveIn: "Apr 2, 2027" });
+  });
+
+  it("won't place someone in a bed held for a later move-in", async () => {
+    people.upcoming = [{ roomId: "r1", memberId: "m7", name: "Fake Sam", moveIn: "Apr 1, 2027" }, { roomId: "r1", memberId: "m8", name: "Fake Kai", moveIn: "Apr 2, 2027" }];
+    await openPeople();
+    fireEvent.click(screen.getByRole("button", { name: /Fake Blake/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Room 101: Full\./ }));
+    expect(await screen.findByText("Room 101 is full (2 beds). Pick another room.")).toBeTruthy();
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps rooms reachable by keyboard before a person is picked, and focus after a save", async () => {
+    await openPeople();
+    const room = screen.getByRole("button", { name: /^Room 101/ }) as HTMLButtonElement;
+    expect(room.disabled).toBe(false);
+    expect(room.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(room);
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Fake Blake" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Room 101/ }));
+    await screen.findByText("Fake Blake is in Room 101 from today.");
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Tap a person, then tap their room\./));
   });
 
   it("members never see names or the people tools", async () => {

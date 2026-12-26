@@ -32,6 +32,8 @@ export interface BuilderRoom {
 export interface BuilderPeople {
   /** Stays active today: one per person in a room. */
   living: Array<{ roomId: string; memberId: string; name: string }>;
+  /** Stays that start after today: their beds are taken. */
+  upcoming: Array<{ roomId: string; memberId: string; name: string; moveIn: string }>;
   /** Active members with no current or upcoming room. */
   waiting: Array<{ memberId: string; name: string }>;
   /** The chapter's today, as YYYY-MM-DD: new stays start then. */
@@ -155,6 +157,9 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
   }, [people, justPlaced]);
   const waiting = (people?.waiting ?? []).filter((w) => !(w.memberId in justPlaced));
   const occupantsOf = (roomId: string) => living.filter((l) => l.roomId === roomId);
+  const comingTo = (roomId: string) => (people?.upcoming ?? []).filter((u) => u.roomId === roomId);
+  /** Beds taken now or by someone moving in later: a new open-ended stay overlaps both. */
+  const takenIn = (roomId: string) => occupantsOf(roomId).length + comingTo(roomId).length;
 
   const say = (message: string) => setNotice(message);
   function startBusy() { busyRef.current = true; setBusy(true); }
@@ -308,7 +313,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
     const room = roomById.get(roomId);
     const name = people.waiting.find((w) => w.memberId === memberId)?.name ?? "This member";
     const label = `Room ${room?.room_number ?? ""}`.trim();
-    if (room && occupantsOf(roomId).length >= room.capacity) {
+    if (room && takenIn(roomId) >= room.capacity) {
       say(`${label} is full (${bedsLabel(room.capacity)}). Pick another room.`);
       return;
     }
@@ -334,6 +339,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
       setJustPlaced((map) => ({ ...map, [memberId]: roomId }));
       say(`${name} is in ${label} from today.`);
       onRoomsChanged();
+      focusLater(() => instructionRef.current?.focus());
       return;
     }
     const error: string = body?.error ?? (res ? "Couldn't give them the room. Try again." : "Couldn't reach the server. Check your connection and try again.");
@@ -348,12 +354,14 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
     }
     say(`${name} wasn't placed. ${error}`);
     toast.error(error);
+    focusLater(() => instructionRef.current?.focus());
   }
 
   function pickPerson(memberId: string | null) {
+    if (!memberId && rentChoice) say("Not placed.");
     setPickedPerson(memberId);
     setRentChoice(null);
-    if (memberId) focusLater(() => instructionRef.current?.focus());
+    focusLater(() => instructionRef.current?.focus());
   }
 
   /** Arrow keys move between squares; Escape puts the room down. */
@@ -569,9 +577,11 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                 picked && !isPicked && "opacity-70",
               );
               const occupants = placingPeople ? occupantsOf(s.roomId) : [];
+              const coming = placingPeople ? comingTo(s.roomId) : [];
               const capacity = room?.capacity ?? 0;
-              const open = capacity - occupants.length;
+              const open = capacity - occupants.length - coming.length;
               const fill = !room ? "" : open > 0 ? `${open} open ${open === 1 ? "bed" : "beds"}` : open === 0 ? "Full" : `Over by ${-open}`;
+              const comingText = coming.map((c) => `${c.name || "Someone"} moves in ${c.moveIn}`).join(", ");
               const content = placingPeople ? (
                 <>
                   <span className="font-medium">{label}</span>
@@ -579,6 +589,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                     {occupants.map((o) => <Avatar key={o.memberId} name={o.name || "?"} size="xs" />)}
                   </span>
                   <span className={cn(open < 0 ? "font-medium text-error" : "text-muted")}>{fill}</span>
+                  {comingText && <span className="text-muted">{comingText}</span>}
                 </>
               ) : (
                 <>
@@ -595,9 +606,9 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                     style={style}
                     data-room={s.roomId}
                     className={cn(cls, open < 0 && "border-error")}
-                    aria-label={`${label}: ${names ? `${names}. ` : ""}${fill}.${pickedName ? ` Put ${pickedName} here.` : ""}`}
-                    disabled={busy || !pickedPerson}
-                    onClick={() => pickedPerson && void placePerson(pickedPerson, s.roomId)}
+                    aria-label={`${label}: ${names ? `${names}. ` : ""}${fill}.${comingText ? ` ${comingText}.` : ""}${pickedName ? ` Put ${pickedName} here.` : ""}`}
+                    aria-disabled={busy || !pickedPerson}
+                    onClick={() => { if (pickedPerson && !busyRef.current) void placePerson(pickedPerson, s.roomId); }}
                   >
                     {content}
                   </button>
@@ -642,7 +653,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                       className={cn(pickedPerson === w.memberId && "ring-2 ring-[var(--color-org-text)]")}
                       onClick={() => pickPerson(pickedPerson === w.memberId ? null : w.memberId)}
                     >
-                      <Avatar name={w.name} size="xs" /> {w.name}
+                      <span aria-hidden="true"><Avatar name={w.name} size="xs" /></span> {w.name}
                     </Button>
                   </li>
                 ))}
