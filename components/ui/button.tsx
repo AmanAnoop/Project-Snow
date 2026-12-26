@@ -22,9 +22,16 @@ export const buttonVariants = cva(
         ghost: "bg-transparent text-foreground hover:bg-bg-subtle",
         danger: "bg-error text-white hover:opacity-90",
       },
+      // On a touch screen every button can be tapped across at least 44px
+      // (DESIGN.md). Medium grows to 44px. Small grows to 40px, and its tap
+      // area reaches 2px past its top and bottom edges to make 44px. With a
+      // mouse they stay as drawn.
       size: {
-        sm: "h-8 px-3 text-xs",
-        md: "h-10 px-4",
+        sm:
+          "relative h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-10 " +
+          "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 " +
+          "[@media(pointer:coarse)]:after:-inset-y-0.5 [@media(pointer:coarse)]:after:content-['']",
+        md: "h-10 px-4 [@media(pointer:coarse)]:min-h-11",
         lg: "h-11 px-6 text-sm",
       },
     },
