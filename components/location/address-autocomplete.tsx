@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
+import { NotReady } from "@/components/ui/not-ready";
 
 interface Suggestion {
   address: string;
@@ -23,6 +24,8 @@ export function AddressAutocomplete({
   const [query, setQuery] = useState(value);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
+  // Search can be off (not set up) or fail. Either way, say so: the typed address still counts.
+  const [searchState, setSearchState] = useState<"ok" | "off" | "failed">("ok");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -47,11 +50,18 @@ export function AddressAutocomplete({
       return;
     }
     debounceRef.current = setTimeout(async () => {
-      const res = await fetch(`/api/locations/geocode?q=${encodeURIComponent(q)}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSuggestions((data.suggestions ?? []) as Suggestion[]);
+      try {
+        const res = await fetch(`/api/locations/geocode?q=${encodeURIComponent(q)}`);
+        const data = res.ok ? ((await res.json()) as { suggestions?: Suggestion[]; notReady?: boolean }) : null;
+        if (!data) {
+          setSearchState("failed");
+          return;
+        }
+        setSearchState(data.notReady ? "off" : "ok");
+        setSuggestions(data.suggestions ?? []);
         setOpen(true);
+      } catch {
+        setSearchState("failed");
       }
     }, 280);
   }
@@ -86,8 +96,17 @@ export function AddressAutocomplete({
             search(e.target.value);
           }}
           onFocus={() => suggestions.length > 0 && setOpen(true)}
+          onBlur={() => {
+            // Picking a suggestion doesn't blur first, so this is a typed address. Keep it.
+            const typed = query.trim();
+            if (typed !== value.trim()) onSelect({ address: typed, venueName: "" });
+          }}
         />
       </div>
+      {searchState === "off" && <NotReady service="address_search" meanwhile="You can type the address yourself." className="mt-1" />}
+      {searchState === "failed" && (
+        <p role="status" className="mt-1 text-[13px] text-muted">Couldn&apos;t search addresses just now. You can type the address yourself.</p>
+      )}
       {open && suggestions.length > 0 && (
         <ul className="ds-autocomplete-list" role="listbox">
           {suggestions.map((s) => (
