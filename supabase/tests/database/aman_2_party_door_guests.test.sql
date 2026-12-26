@@ -1,4 +1,4 @@
--- Party door tables (migration 282, #233): guest settings, guest statuses and
+-- Party door tables (migration 292, #233): guest settings, guest statuses and
 -- the door log. Each read and write as the social chair (guest lists), the
 -- secretary (scanner only), a plain member, a suspended officer, another
 -- chapter's owner and someone signed out.
