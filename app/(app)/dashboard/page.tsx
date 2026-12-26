@@ -6,6 +6,9 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 import { loadNeedsYouExtras, planNeedsYou, type NeedsYouCard } from "@/lib/dashboard-needs-you";
 import { NeedsYou } from "@/components/dashboard/needs-you";
+import { loadFirstDay, type FirstStep, type Seat } from "@/lib/dashboard-first-day";
+import { stepsAvailableTo } from "@/lib/reimbursement-routing";
+import { FirstDay } from "@/components/dashboard/first-day";
 import type { Permission } from "@/lib/permissions";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { loadDashboardData } from "@/lib/dashboard-data";
@@ -154,6 +157,7 @@ export default async function DashboardPage() {
   // With `officer_home` on, officers get "what needs you" cards, picked from
   // their own permissions, in place of the general list.
   let needsYou: NeedsYouCard[] | null = null;
+  let firstDay: { seat: Seat; steps: FirstStep[] } | null = null;
   if (isOfficer) {
     // A switch that can't be read counts as off, as in the app layout.
     let officerHome = false;
@@ -172,6 +176,25 @@ export default async function DashboardPage() {
       const can = (permission: Permission) => granted.has(permission);
       const now = new Date();
       const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
+      // Getting started already guides a brand-new chapter, so this waits until that's done.
+      const actor = { userId: user.id, role: myRole };
+      firstDay = showGettingStarted ? null : await loadFirstDay(supabase, {
+        orgId,
+        userId: user.id,
+        timeZone: activeMembership.orgTimeZone,
+        now,
+        can,
+        facts: {
+          owers: owers.length,
+          outstanding,
+          reimbursementsToApprove: failed ? 0 : extras.reimbursements.filter((r) => stepsAvailableTo(r, actor).length > 0).length,
+          hasBudget: data.readFailed.budgets ? null : setupSteps.find((step) => step.id === "budget")?.done ?? null,
+          upcomingEvents: data.readFailed.events ? null : events.length,
+          draftEvents: failed ? 0 : extras.heldEvents.filter((e) => e.status === "draft" && !e.awaiting_risk_approval).length,
+          heldForRisk: failed ? 0 : extras.heldEvents.filter((e) => e.awaiting_risk_approval).length,
+          activeRecruits: pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length,
+        },
+      });
       needsYou = failed ? null : planNeedsYou(
         {
           now,
@@ -236,6 +259,8 @@ export default async function DashboardPage() {
           timeZone={timeZone}
         />
       )}
+
+      {isOfficer && firstDay && <FirstDay seatTitle={firstDay.seat.title} steps={firstDay.steps} />}
 
       {isOfficer && needsYou && (
         <NeedsYou
