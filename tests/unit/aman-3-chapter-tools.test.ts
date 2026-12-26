@@ -15,7 +15,7 @@ describe("chapter tools on Home", () => {
     expect(ids(tools)).toEqual(["join-qr", "import", "seats", "repeat", "survey", "handoff", "receipts"]);
     expect(Object.fromEntries(tools.map((t) => [t.id, t.href]))).toEqual({
       "join-qr": "/roster/join-night",
-      import: "/roster",
+      import: "/roster?import=1",
       seats: "/admin/seats",
       repeat: "/events/new?full=1",
       survey: "/events/e1",
@@ -44,6 +44,6 @@ describe("chapter tools on Home", () => {
     render(createElement(ChapterTools, { tools: chapterTools({ role: "president", can: can("edit_roster"), lastEventId: null }) }));
     expect(screen.getByRole("heading", { name: "Chapter tools" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Join QR code/ }).getAttribute("href")).toBe("/roster/join-night");
-    expect(screen.getByText("Add a roster from a spreadsheet, and undo it")).toBeTruthy();
+    expect(screen.getByText("Add a roster from a spreadsheet, or undo the last one")).toBeTruthy();
   });
 });

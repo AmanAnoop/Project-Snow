@@ -24,7 +24,8 @@ export function chapterTools({ role, can, lastEventId }: Who): ChapterTool[] {
   const tools: ChapterTool[] = [];
   if (can("edit_roster")) {
     tools.push({ id: "join-qr", label: "Join QR code", detail: "Show it so new members join on their phones", href: "/roster/join-night" });
-    tools.push({ id: "import", label: "Import members", detail: "Add a roster from a spreadsheet, and undo it", href: "/roster" });
+    // ?import=1 puts the import and undo buttons on the roster page itself.
+    tools.push({ id: "import", label: "Import members", detail: "Add a roster from a spreadsheet, or undo the last one", href: "/roster?import=1" });
   }
   // The seats page is for the president and owners, the same as the page's own check.
   if (role === "owner" || role === "president") {
@@ -38,7 +39,7 @@ export function chapterTools({ role, can, lastEventId }: Who): ChapterTool[] {
     tools.push({ id: "handoff", label: "Treasurer handoff", detail: "Pass the books to the next treasurer", href: "/payments/handoff" });
   }
   if (can("view_payments") || can("manage_payments")) {
-    tools.push({ id: "receipts", label: "Payment receipts", detail: "Open any paid charge to see its receipt", href: "/payments" });
+    tools.push({ id: "receipts", label: "Payment receipts", detail: "Open a member to see their receipts", href: "/payments" });
   }
   return tools;
 }

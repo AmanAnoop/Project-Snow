@@ -181,7 +181,7 @@ export default async function DashboardPage() {
       const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
       // The last event that has happened, for its survey. A failed read just leaves that link out.
       const { data: lastEvent, error: lastEventError } = can("manage_events")
-        ? await supabase.from("events").select("id").eq("org_id", orgId).lt("starts_at", now.toISOString()).order("starts_at", { ascending: false }).limit(1).maybeSingle()
+        ? await supabase.from("events").select("id").eq("org_id", orgId).lt("starts_at", now.toISOString()).not("status", "in", "(draft,cancelled)").order("starts_at", { ascending: false }).limit(1).maybeSingle()
         : { data: null, error: null };
       if (lastEventError) console.error("[home] could not read the last event", lastEventError.message);
       tools = chapterTools({ role: myRole, can, lastEventId: lastEvent ? String(lastEvent.id) : null });
