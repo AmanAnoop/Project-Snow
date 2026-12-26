@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { checkFastEvent, sendForApproval } from "@/app/api/events/fast-event";
 import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { resolveEventCoverUrl } from "@/lib/event-cover";
@@ -145,17 +146,32 @@ export async function POST(request: Request) {
     if (!sameFastEvent(made, details)) {
       return NextResponse.json({ error: "This event was already saved with other details. Reload the page to see it." }, { status: 409 });
     }
-    // A first try that may still be running finishes its own setup.
-    const age = Date.now() - new Date(String(made.created_at ?? 0)).getTime();
-    if (!(age >= RETRY_SETUP_AFTER_MS)) {
+    // One request at a time finishes an event's setup. Claiming it is a single
+    // conditional update that also resets updated_at, so of several late
+    // retries only one gets the row back. A first try that may still be running
+    // counts too: the event is too fresh to claim.
+    const cutoff = Date.now() - RETRY_SETUP_AFTER_MS;
+    const { data: claimed, error: claimError } = await supabase.from("events")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", made.id)
+      .lt("updated_at", new Date(cutoff).toISOString())
+      .select()
+      .maybeSingle();
+    if (claimError) return dbError(claimError, { where: "events.retry", fallback: "Your event is saved, but we couldn't finish setting it up. Try again." });
+    if (!claimed) {
       // 202: saved, setup may still be finishing. The page asks again after
-      // RETRY_SETUP_AFTER_MS with the same key to finish anything left.
+      // retryAfterMs with the same key to finish anything left.
+      const wait = new Date(String(made.updated_at ?? 0)).getTime() - cutoff;
       return NextResponse.json(
-        { ...made, series: null, heldForApproval: Boolean(made.awaiting_risk_approval), blueprint: null, setupPending: true, retryAfterMs: RETRY_SETUP_AFTER_MS - Math.max(0, age) },
+        {
+          ...made, series: null, heldForApproval: Boolean(made.awaiting_risk_approval), blueprint: null, setupPending: true,
+          // Not positive when another retry claimed it just now.
+          retryAfterMs: wait > 0 ? Math.min(wait, RETRY_SETUP_AFTER_MS) : RETRY_SETUP_AFTER_MS,
+        },
         { status: 202 },
       );
     }
-    data = made;
+    data = claimed;
     retried = true;
   } else if (inserted.error) {
     return NextResponse.json({ error: inserted.error.message }, { status: 500 });
@@ -189,14 +205,17 @@ export async function POST(request: Request) {
     const timeZone = await loadOrgTimeZone(supabase, orgId);
     const times = weeklyOccurrences(String(startsAt), endsAt ? String(endsAt) : null, weeks, timeZone).slice(1);
     const { error: linkError } = await supabase.from("events").update({ series_id: data.id }).eq("id", data.id);
-    // On a retry, the weeks the first try already made are kept, not made again.
-    const already = retried && !linkError
-      ? ((await supabase.from("events").select("*").eq("series_id", data.id).neq("id", data.id)).data ?? []) as Array<Record<string, unknown>>
-      : [];
+    // On a retry, the weeks the first try already made are kept, not made
+    // again. When they can't be read, none are added.
+    const before = retried && !linkError
+      ? await supabase.from("events").select("*").eq("series_id", data.id).neq("id", data.id)
+      : { data: [], error: null };
+    const stop = linkError ?? before.error;
+    const already = (stop ? [] : before.data ?? []) as Array<Record<string, unknown>>;
     const madeAt = new Set(already.map((e) => new Date(String(e.starts_at)).getTime()));
     const missing = times.filter((t) => !madeAt.has(new Date(t.starts_at).getTime()));
-    const { data: added, error: copyError } = linkError
-      ? { data: null, error: linkError }
+    const { data: added, error: copyError } = stop
+      ? { data: null, error: stop }
       : missing.length
         ? await supabase.from("events")
           .insert(missing.map((t) => ({ ...details, starts_at: t.starts_at, ends_at: t.ends_at, series_id: data.id })))

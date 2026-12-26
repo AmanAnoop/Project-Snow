@@ -16,6 +16,10 @@ const state = {
   alreadySent: 0,
   /** Weekly copies the first try already made. */
   copies: [] as Record<string, unknown>[],
+  /** The weekly copies can't be read. */
+  copiesFail: false,
+  /** Claiming an event to finish its setup fails. */
+  claimFails: false,
   /** Alerts recorded as really sent (message_deliveries rows marked sent). */
   sentRows: [] as Array<{ id: string }>,
 };
@@ -39,6 +43,8 @@ function save(row: Record<string, unknown>) {
 function table(name: string) {
   let result: { data: unknown; error: unknown } = { data: null, error: null };
   let seriesRead = false;
+  let claim: { data: unknown; error: unknown } | null = null;
+  let changes: Record<string, unknown> | null = null;
   const query = {
     insert(row: Record<string, unknown> | Record<string, unknown>[]) {
       if (name !== "events") return query;
@@ -50,7 +56,16 @@ function table(name: string) {
       }
       return query;
     },
-    update: () => { result = { data: null, error: null }; return query; },
+    update: (values: Record<string, unknown>) => { changes = values; result = { data: null, error: null }; return query; },
+    /** The claim: one step, like the database's conditional update, so only one caller gets the row. */
+    lt: (column: string, value: string) => {
+      const row = state.existing;
+      if (state.claimFails) { claim = { data: null, error: { code: "57014", message: "canceling statement" } }; return query; }
+      const free = Boolean(row) && new Date(String(row![column])).getTime() < new Date(value).getTime();
+      if (free) state.existing = { ...row, ...changes };
+      claim = { data: free ? state.existing : null, error: null };
+      return query;
+    },
     select: () => query,
     eq: () => query,
     in: () => query,
@@ -60,12 +75,12 @@ function table(name: string) {
     maybeSingle: async () => {
       if (name === "platform_settings") return { data: { value: state.platform }, error: null };
       if (name === "organizations") return { data: { settings: state.chapter }, error: null };
-      return { data: state.existing, error: null };
+      return claim ?? { data: state.existing, error: null };
     },
     then: (done: (value: unknown) => unknown) => Promise.resolve(
       name === "org_members" ? { data: state.members, error: null }
       : name === "message_deliveries" ? { data: state.sentRows, error: null }
-      : seriesRead ? { data: state.copies, error: null }
+      : seriesRead ? (state.copiesFail ? { data: null, error: { code: "57014", message: "canceling statement" } } : { data: state.copies, error: null })
       : result,
     ).then(done),
   };
@@ -86,7 +101,7 @@ const MINUTE_AGO = new Date(Date.now() - 60_000).toISOString();
 function savedParty(over: Record<string, unknown> = {}) {
   return {
     id: KEY, org_id: ORG, created_by: "social", title: "Mixer", type: "mixer", starts_at: "2027-01-09T02:00:00+00:00", ends_at: null,
-    alcohol: true, off_campus: false, expected_attendance: 80, status: "draft", awaiting_risk_approval: true, created_at: MINUTE_AGO, ...over,
+    alcohol: true, off_campus: false, expected_attendance: 80, status: "draft", awaiting_risk_approval: true, created_at: MINUTE_AGO, updated_at: MINUTE_AGO, ...over,
   };
 }
 async function publish(body: Record<string, unknown> = {}) {
@@ -101,7 +116,7 @@ beforeEach(() => {
   Object.assign(state, {
     allowed: true, platform: { fast_events: true }, chapter: { platform_modules: { fast_events: true } },
     members: [{ user_id: "pres", role: "president" }, { user_id: "own", role: "owner" }, { user_id: "adv", role: "advisor" }],
-    existing: null, inserted: [], delivered: 1, alreadySent: 0, copies: [], sentRows: [],
+    existing: null, inserted: [], delivered: 1, alreadySent: 0, copies: [], copiesFail: false, claimFails: false, sentRows: [],
   });
   told.length = 0;
   blueprint.mockClear();
@@ -212,7 +227,7 @@ describe("publishing a fast event", () => {
     expect(body.approval).toBe("president");
   });
   it("leaves setup to a first try that may still be running", async () => {
-    state.existing = savedParty({ created_at: new Date().toISOString() });
+    state.existing = savedParty({ created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     const { status, body } = await publish();
     expect(status).toBe(202);
     expect(body).toMatchObject({ id: KEY, heldForApproval: true, series: null, setupPending: true });
@@ -234,6 +249,36 @@ describe("publishing a fast event", () => {
     }
     expect(blueprint).not.toHaveBeenCalled();
     expect(state.inserted).toEqual([]);
+  });
+  it("lets one of several late retries at the same moment finish the setup", async () => {
+    state.existing = savedParty({ type: "chapter_meeting", alcohol: false, status: "upcoming", awaiting_risk_approval: false });
+    const weekly = { type: "chapter_meeting", alcohol: false, repeatWeeks: 3 };
+    const answers = await Promise.all([publish(weekly), publish(weekly), publish(weekly)]);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 202, 202]);
+    expect(state.inserted).toHaveLength(2);
+    expect(blueprint).toHaveBeenCalledTimes(3);
+    for (const { status, body } of answers) {
+      if (status === 202) expect(body).toMatchObject({ id: KEY, setupPending: true, retryAfterMs: 30_000 });
+    }
+    // Straight afterwards it still isn't done a second time.
+    expect((await publish(weekly)).status).toBe(202);
+    expect(state.inserted).toHaveLength(2);
+  });
+  it("adds no weekly copies when it can't read which ones exist", async () => {
+    state.existing = savedParty({ type: "chapter_meeting", alcohol: false, status: "upcoming", awaiting_risk_approval: false });
+    state.copiesFail = true;
+    const { status, body } = await publish({ type: "chapter_meeting", alcohol: false, repeatWeeks: 3 });
+    expect(status).toBe(200);
+    expect(body.series).toEqual({ weeks: 3, created: 1, failed: 2 });
+    expect(state.inserted).toEqual([]);
+  });
+  it("finishes nothing when the event can't be claimed", async () => {
+    state.existing = savedParty();
+    state.claimFails = true;
+    const { status, body } = await publish();
+    expect([status, body.error]).toEqual([500, "Your event is saved, but we couldn't finish setting it up. Try again."]);
+    expect(blueprint).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
   });
   it("makes only the weekly copies the first try didn't", async () => {
     state.existing = savedParty({ type: "chapter_meeting", title: "Mixer", alcohol: false, expected_attendance: 80, status: "upcoming", awaiting_risk_approval: false });
