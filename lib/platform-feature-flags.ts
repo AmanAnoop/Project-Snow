@@ -1,5 +1,40 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+/**
+ * New features. Each one is off for everyone until the platform admin turns
+ * it on, first for the platform and then for one chapter at a time.
+ *
+ * A switch with its own pages lists them in lib/platform-feature-routes.ts,
+ * which hides them from menus and refuses them by address. A switch that adds
+ * to an existing page has no address to hide: the page checks
+ * resolveOrgFeatureFlags() with that chapter's settings.
+ */
+export const RELEASE_SWITCHES = [
+  // Release 1
+  "fast_events", "short_menu", "officer_home", "action_search", "boards", "house_builder",
+  "safe_rides", "sports_practice", "handoff_details", "recruitment_closeout",
+  // Release 2
+  "absences", "good_standing", "room_draft", "shifts", "party_door",
+  // Release 3
+  "safety_checkin", "chapter_service", "points_goals", "academics", "rush_kiosk", "bid_night",
+  "location_checkin", "chapter_committees", "chat_extras", "task_builder", "case_extras",
+  "file_requests", "billing_extras", "fundraising",
+  // Release 4
+  "shared_events", "handoff_binder", "one_line_events", "dues_forecast", "alumni_help",
+  "family_tree", "event_recap", "seat_preview", "chore_board", "study_checkin", "officer_ai",
+  // Release 5
+  "native_app", "password_vault", "mailing_lists", "daily_games", "full_books", "sheets",
+  "id_check", "outside_ai", "meals", "chapter_site",
+] as const;
+
+export type ReleaseSwitch = (typeof RELEASE_SWITCHES)[number];
+
+/**
+ * Not chosen chapter by chapter: there is one phone app in the stores, and it
+ * opens before anyone has signed in or picked a chapter.
+ */
+const WHOLE_PLATFORM_SWITCHES: readonly ReleaseSwitch[] = ["native_app"];
+
 export const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
   greekmatch: true,
   interchapter: true,
@@ -8,6 +43,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
   social_content_pack: true,
   university_admin: true,
   vendors: true,
+  ...Object.fromEntries(RELEASE_SWITCHES.map((name) => [name, false])),
 };
 
 /**
@@ -24,6 +60,7 @@ export const OPT_IN_MODULES: readonly string[] = [
   "ai_assistant",
   "university_admin",
   "vendors",
+  ...RELEASE_SWITCHES.filter((name) => !WHOLE_PLATFORM_SWITCHES.includes(name)),
 ];
 
 /** Key inside organizations.settings. Platform-owned: only the platform admin API writes it. */
