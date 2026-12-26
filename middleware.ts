@@ -39,7 +39,12 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/design-lab") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
-    pathname.startsWith("/manifest")
+    pathname.startsWith("/manifest") ||
+    // The service worker and its offline page hold nothing private, and a
+    // browser refuses a service worker that redirects, so signed-out phones
+    // must reach them to get updates.
+    pathname === "/sw.js" ||
+    pathname === "/offline.html"
   );
 }
 
