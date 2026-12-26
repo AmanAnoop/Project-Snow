@@ -152,13 +152,24 @@ export async function createHousingRentCharges(
 
   // Every rent charge these members already have, on any of their stays, so a
   // move made after rent was posted doesn't charge the same month twice.
-  const periods = [...monthsBetween(term.start, term.end), semesterPeriodKey(term)];
+  // Semester charges have their own key; a short run (the daily one) also looks
+  // for semesters that started on the first of a month in the year before.
+  const months = monthsBetween(term.start, term.end);
+  const semesterKeys = new Set([semesterPeriodKey(term)]);
+  if (months.length < 3) {
+    const [y, m] = term.start.split("-").map(Number);
+    for (let back = 0; back < 12; back += 1) {
+      const d = new Date(Date.UTC(y, m - 1 - back, 1));
+      semesterKeys.add(semesterPeriodKey({ start: d.toISOString().slice(0, 10) }));
+    }
+  }
+  const periods = [...months, ...semesterKeys];
   const { data: existingRows, error: existingError } = await fetchAllRows<{
-    id: string; housing_assignment_id: string | null; rent_period: string | null; member_id: string;
+    id: string; housing_assignment_id: string | null; rent_period: string | null; member_id: string; amount: number | null;
   }>(() =>
     charges
       .from("payments")
-      .select("id, housing_assignment_id, rent_period, member_id")
+      .select("id, housing_assignment_id, rent_period, member_id, amount")
       .eq("org_id", orgId)
       .in("rent_period", periods)
       .in("member_id", [...new Set(assignments.map((a) => a.memberId))]));
@@ -167,7 +178,9 @@ export async function createHousingRentCharges(
   const posted = existingRows ?? [];
   const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
   const chargedForMember = new Map<string, string>();
+  const semesterAmounts = new Map<string, number>();
   for (const p of posted) {
+    if (p.rent_period?.startsWith("term:") && p.amount != null) semesterAmounts.set(`${p.member_id}|${p.rent_period}`, Number(p.amount));
     if (!p.rent_period) continue;
     const key = `${p.member_id}|${p.rent_period}`;
     // A charge whose room was removed (assignment gone) still counts as charged.
@@ -175,7 +188,7 @@ export async function createHousingRentCharges(
     else if (!chargedForMember.has(key)) chargedForMember.set(key, "");
   }
 
-  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember });
+  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember, semesterAmounts });
   const plan = dueToday == null ? fullPlan : {
     charges: fullPlan.charges.filter((c) => dueToday.has(c.assignmentId)),
     skipped: fullPlan.skipped.filter((x) => dueToday.has(x.assignmentId)),

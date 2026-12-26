@@ -174,6 +174,8 @@ export function planRentCharges(
      * member was already charged for. Include the stay's own charges too.
      */
     chargedForMember?: Map<string, string>;
+    /** Amounts of the semester charges in `chargedForMember`, by the same key. */
+    semesterAmounts?: Map<string, number>;
   } = {},
 ): { charges: PlannedCharge[]; skipped: SkippedAssignment[]; alreadyCharged: number } {
   const charges: PlannedCharge[] = [];
@@ -194,16 +196,35 @@ export function planRentCharges(
     }
   };
   // Charges already posted on any of the member's stays, or on a room since removed.
-  // A semester charge covers the whole term: its amount is fixed once posted.
   for (const [key, holderId] of options.chargedForMember ?? []) {
     const cut = key.indexOf("|");
     const memberId = key.slice(0, cut);
     const period = key.slice(cut + 1);
     const holder = assignments.find((x) => x.id === holderId);
     const room = holder ? roomOf(holder) : "another room";
-    if (period === termKey) holdMonths(memberId, termMonths, room);
-    else if (termMonths.includes(period)) holdMonths(memberId, [period], room);
+    if (!period.startsWith("term:")) {
+      if (termMonths.includes(period)) holdMonths(memberId, [period], room);
+      continue;
+    }
+    const start = period.slice(5);
+    if (!isDateKey(start) || start > term.end) continue;
+    // A semester charge at room rent covered the months it was charged for, from
+    // the start of that stay; a set price (or a stay we can't see) covers its
+    // whole semester, which is this run's term or, for an earlier key, the
+    // standard semester it starts in.
+    const amount = options.semesterAmounts?.get(key);
+    let covered: string[];
+    if (holder && holder.rentAmount == null && Number(holder.roomRent) > 0 && amount != null) {
+      const from = holder.moveIn ? maxKey(start, holder.moveIn) : start;
+      const months = Math.round(amount / Number(holder.roomRent));
+      covered = monthsBetween(from, holder.moveOut ?? termContaining(start).end).slice(0, months);
+    } else {
+      covered = monthsBetween(start, period === termKey ? term.end : termContaining(start).end);
+    }
+    holdMonths(memberId, covered.filter((month) => termMonths.includes(month)), room);
   }
+  /** Set-price semester stays that couldn't be charged in full; their reason is written last. */
+  const splitTerms: Array<{ stay: AssignmentForRent; months: string[] }> = [];
 
   // Earlier stays first, so a member's first room of the month (or term) holds the charge.
   const ordered = [...assignments].sort((x, y) => (x.moveIn ?? "").localeCompare(y.moveIn ?? ""));
@@ -233,7 +254,7 @@ export function planRentCharges(
       }
       // A set semester price can't be split, so a part-charged term is left to the officer.
       if (flat && free.length < stayMonths.length) {
-        skipped.push({ assignmentId: a.id, reason: `part of ${term.label} is already charged in ${firstHeld}, so charge the rest by hand` });
+        splitTerms.push({ stay: a, months: stayMonths });
         continue;
       }
       // A set price covers the whole term; room rent covers the months it was charged for.
@@ -277,6 +298,18 @@ export function planRentCharges(
         note: `${room} · ${monthLabel(period)}`,
       });
     }
+  }
+
+  // Written after every stay is planned, so the reason names only what is still uncharged.
+  for (const { stay: a, months } of splitTerms) {
+    const left = months.filter((month) => !heldBy.has(`${a.memberId}|${month}`));
+    const rooms = [...new Set(months.map((month) => heldBy.get(`${a.memberId}|${month}`)).filter(Boolean))].join(" and ");
+    skipped.push({
+      assignmentId: a.id,
+      reason: left.length === 0
+        ? `already charged for ${term.label} in ${rooms}`
+        : `the set ${term.label} price can't be split, so charge ${left.map(monthLabel).join(", ")} for ${roomOf(a)} by hand`,
+    });
   }
 
   return { charges, skipped, alreadyCharged };
