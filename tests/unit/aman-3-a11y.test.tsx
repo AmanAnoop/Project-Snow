@@ -17,9 +17,13 @@ import { MyTodos } from "@/components/dashboard/my-todos";
 import { NeedsAttention } from "@/components/dashboard/needs-attention";
 import { PeoplePicker, QuickChoices, QuickSheet } from "@/components/ui";
 
-/** Every axe rule that can run without a real browser. Colour contrast is checked from the tokens below. */
+/**
+ * Every axe rule that can run without a real browser. Colour contrast is
+ * checked from the tokens below. Touch size needs real layout, so it is left
+ * to a browser check.
+ */
 async function violations(node: Element) {
-  const result = await axe.run(node, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+  const result = await axe.run(node, { rules: { "color-contrast": { enabled: false }, region: { enabled: false }, "target-size": { enabled: false } } });
   return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 }
 
@@ -80,13 +84,17 @@ describe("accessibility of the shell and Home", () => {
     expect(await violations(screen.getByRole("dialog"))).toEqual([]);
   });
 
-  it("the bottom bar's items are reachable by keyboard and say where you are", () => {
-    render(<BottomNav orgType="fraternity" onMore={() => {}} />);
+  it("the bottom bar's items can be reached by keyboard and say where you are", () => {
+    const onMore = vi.fn();
+    render(<BottomNav orgType="fraternity" onMore={onMore} />);
     const links = screen.getAllByRole("link");
     expect(links.every((a) => a.getAttribute("href") && a.tabIndex !== -1)).toBe(true);
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Alerts, 3 unread" })).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" });
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more.tabIndex).not.toBe(-1);
+    fireEvent.click(more);
+    expect(onMore).toHaveBeenCalled();
   });
 });
 
@@ -106,7 +114,20 @@ describe("colour contrast of the text tokens", () => {
     return (x + 0.05) / (y + 0.05);
   };
 
+  /** color-mix(in srgb, color pct%, base), as the badges draw their background. */
+  const mix = (color: string, pct: number, base: string) => {
+    const part = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+    return "#" + [1, 3, 5].map((i) => Math.round(part(color, i) * pct + part(base, i) * (1 - pct)).toString(16).padStart(2, "0")).join("");
+  };
+
   for (const [theme, block] of [["light", light], ["dark", dark]] as const) {
+    it(`meets 4.5 to 1 for every badge's text on its own tint in ${theme} mode`, () => {
+      for (const [tone, pct] of [["success", 0.12], ["warning", 0.12], ["error", 0.1], ["info", 0.1]] as const) {
+        const color = token(block, tone);
+        expect(ratio(color, mix(color, pct, token(block, "bg"))), `${theme} ${tone} badge`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
     it(`meets 4.5 to 1 for every text color on every background in ${theme} mode`, () => {
       for (const text of ["text-primary", "text-secondary", "text-tertiary", "success", "warning", "error"]) {
         for (const bg of ["bg", "bg-subtle", "bg-raised"]) {
