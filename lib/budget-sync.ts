@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllRows } from "@/lib/supabase/paging";
 
 export interface PaymentRow {
   id: string;
@@ -9,7 +10,7 @@ export interface PaymentRow {
   title?: string | null;
 }
 
-type PaymentWithItem = {
+export type PaymentWithItem = {
   id: string;
   amount: number | string;
   paid_amount: number | string;
@@ -227,10 +228,12 @@ export async function applyBudgetSync(
   if (!budget) throw new Error("Budget not found");
 
   const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
-    supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId),
-    supabase.from("philanthropy_campaigns").select("raised_amount").eq("org_id", orgId),
-    supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId),
+    fetchAllRows<PaymentWithItem & { id: string }>(() => supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId)),
+    fetchAllRows<{ id: string; raised_amount?: number }>(() => supabase.from("philanthropy_campaigns").select("id, raised_amount").eq("org_id", orgId)),
+    fetchAllRows<ReimbursementRow & { id: string }>(() => supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId)),
   ]);
+  // Saving totals made from part of the rows would be worse than not syncing.
+  for (const part of [paymentsRes, campaignsRes, reimbsRes]) if (part.error) throw new Error(part.error.message);
   const eventId = (budget as { event_id?: string | null }).event_id ?? null;
 
   const payments = normalizePaymentsForLedger((paymentsRes.data ?? []) as PaymentWithItem[]);

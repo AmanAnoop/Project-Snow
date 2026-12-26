@@ -1,100 +1,39 @@
 import { NextResponse } from "next/server";
-import { requireFinanceOfficer, getServiceDb } from "@/lib/finance-api";
-import { getConnectAccountStatus, isStripeConnectEnabled } from "@/lib/stripe-connect";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
+import { chargeActiveMembers } from "@/lib/payments/charges";
+import { createServiceClient } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
-  const body = await request.json();
-  const orgId = String(body.orgId ?? "");
-  if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
-
-  const auth = await requireFinanceOfficer(orgId);
-  if (!auth.ok) return auth.response;
-
-  const amount = Number(body.amount);
-  const dueDate = body.dueDate as string | undefined;
-  const title = String(body.title ?? "Semester dues").trim();
-  const lateFee = Math.max(0, Number(body.lateFee ?? 0));
-
-  if (!amount || Number.isNaN(amount)) {
-    return NextResponse.json({ error: "amount required" }, { status: 400 });
-  }
-
-  const { data: org } = await auth.supabase
-    .from("organizations")
-    .select("stripe_account_id")
-    .eq("id", orgId)
-    .single();
-
-  if (isStripeConnectEnabled() && org?.stripe_account_id) {
-    try {
-      const status = await getConnectAccountStatus(org.stripe_account_id);
-      if (!status.chargesEnabled || !status.detailsSubmitted) {
-        return NextResponse.json({
-          error: "Complete Stripe Connect onboarding before collecting dues",
-          stripeIncomplete: true,
-        }, { status: 400 });
-      }
-    } catch {
-      return NextResponse.json({ error: "Stripe account unavailable" }, { status: 503 });
+/** Charges semester dues. Works with card payments off: members can pay by cash or check. */
+export const POST = orgRoute(
+  {
+    body: z.object({
+      orgId: uuid,
+      amount: z.coerce.number().min(0.01).max(1_000_000),
+      dueDate: z.string().date().optional(),
+      title: z.string().trim().min(1).max(200).default("Semester dues"),
+      lateFee: z.coerce.number().min(0).max(100_000).default(0),
+      requestKey: uuid.optional(),
+    }),
+    authorize: requires("manage_payments"),
+  },
+  async ({ user, orgId, body }) => {
+    const service = await createServiceClient();
+    const { item, membersCharged, repeated } = await chargeActiveMembers(service, { ...body, orgId, category: "dues" });
+    if (!repeated) {
+      const { error } = await service.from("finance_org_settings").upsert({
+        org_id: orgId, semester_dues_amount: body.amount, semester_dues_due_date: body.dueDate ?? null, updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      const logged = await service.from("audit_logs").insert({
+        org_id: orgId, actor_id: user.id, action: "semester_dues_launched", resource_type: "payment_items", resource_id: item.id,
+        metadata: { title: body.title, amount: body.amount, members: membersCharged },
+      });
+      if (logged.error) throw logged.error;
+      void triggerBudgetSyncForOrg(orgId, user.id);
     }
-  }
-
-  const service = await getServiceDb();
-
-  const { data: item, error: itemError } = await service.from("payment_items").insert({
-    org_id: orgId,
-    title,
-    amount,
-    category: "dues",
-    due_date: dueDate ?? null,
-  }).select().single();
-
-  if (itemError) return NextResponse.json({ error: itemError.message }, { status: 500 });
-
-  const { data: members } = await service
-    .from("member_profiles")
-    .select("id, user_id, full_name")
-    .eq("org_id", orgId)
-    .in("membership_status", ["active", "new_member"]);
-
-  const rows = (members ?? []).map((m) => ({
-    org_id: orgId,
-    member_id: m.id,
-    payment_item_id: item.id,
-    amount,
-    paid_amount: 0,
-    status: "pending",
-    due_date: dueDate ?? null,
-    late_fee: lateFee,
-  }));
-
-  if (rows.length) {
-    const { error: payErr } = await service.from("payments").insert(rows);
-    if (payErr) return NextResponse.json({ error: payErr.message }, { status: 500 });
-  }
-
-  await service.from("finance_org_settings").upsert({
-    org_id: orgId,
-    semester_dues_amount: amount,
-    semester_dues_due_date: dueDate ?? null,
-    updated_at: new Date().toISOString(),
-  });
-
-  await service.from("audit_logs").insert({
-    org_id: orgId,
-    actor_id: auth.userId,
-    action: "semester_dues_launched",
-    resource_type: "payment_items",
-    resource_id: item.id,
-    metadata: { title, amount, members: rows.length },
-  });
-
-  void triggerBudgetSyncForOrg(orgId, auth.userId);
-
-  return NextResponse.json({
-    success: true,
-    paymentItemId: item.id,
-    membersCharged: rows.length,
-  }, { status: 201 });
-}
+    return NextResponse.json({ success: true, paymentItemId: item.id, membersCharged }, { status: repeated ? 200 : 201 });
+  },
+);

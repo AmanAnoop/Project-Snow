@@ -1,46 +1,43 @@
-import { NextResponse } from "next/server";
-import { isAuthorizedCronRequest } from "@/lib/cron-auth";
-import { createClient } from "@supabase/supabase-js";
+import { collectPages, cronJob, notifyOnce } from "@/lib/cron-auth";
+import { resolveTimeZone, todayInZone } from "@/lib/datetime";
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase service credentials missing");
-  return createClient(url, key);
-}
-
-export async function GET(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!isAuthorizedCronRequest(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : "http://localhost:3000";
-
-  const supabase = getServiceClient();
-  const { data: orgs } = await supabase.from("organizations").select("id").limit(500);
-
+export const GET = cronJob("forms-due", async (supabase) => {
+  const orgs = await collectPages((first, last) => supabase.from("organizations")
+    .select("id, timezone").order("id").range(first, last));
+  const now = new Date();
   let reminded = 0;
-  for (const org of orgs ?? []) {
-    try {
-      const res = await fetch(`${baseUrl}/api/forms/remind`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(cronSecret ? { Authorization: `Bearer ${cronSecret}` } : {}),
-        },
-        body: JSON.stringify({ orgId: org.id }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        reminded += Number(data.notified ?? data.reminded ?? 0);
+
+  for (const org of orgs) {
+    const forms = await collectPages((first, last) => supabase.from("forms")
+      .select("id, title").eq("org_id", org.id).eq("is_required", true).order("id").range(first, last));
+    if (!forms.length) continue;
+    const members = await collectPages((first, last) => supabase.from("member_profiles")
+      .select("id, user_id").eq("org_id", org.id).in("membership_status", ["active", "new_member"])
+      .not("user_id", "is", null).order("id").range(first, last));
+    const today = todayInZone(resolveTimeZone(org.timezone), now);
+
+    for (let offset = 0; offset < members.length; offset += 100) {
+      const batch = members.slice(offset, offset + 100);
+      const responses = await collectPages((first, last) => supabase.from("form_responses")
+        .select("form_id, member_id, forms!inner(org_id, is_required)")
+        .eq("forms.org_id", org.id).eq("forms.is_required", true)
+        .in("member_id", batch.map(({ id }) => id)).order("id").range(first, last));
+      const submitted = new Set(responses.map(({ member_id, form_id }) => `${member_id}:${form_id}`));
+      for (const member of batch) {
+        const missing = forms.filter((form) => !submitted.has(`${member.id}:${form.id}`));
+        if (!missing.length) continue;
+        const titles = missing.slice(0, 3).map((form) => form.title).join(", ");
+        const more = missing.length > 3 ? ` +${missing.length - 3} more` : "";
+        if (await notifyOnce(supabase, "forms-due", today, {
+          orgId: org.id,
+          userId: member.user_id,
+          type: "form_missing",
+          title: "Form completion reminder",
+          body: `Please complete: ${titles}${more}`,
+          link: missing.length === 1 ? `/forms/${missing[0].id}/fill` : "/forms",
+        })) reminded += 1;
       }
-    } catch {
-      // skip org on failure
     }
   }
-
-  return NextResponse.json({ reminded, orgsScanned: orgs?.length ?? 0, at: new Date().toISOString() });
-}
+  return { reminded, orgsScanned: orgs.length, at: now.toISOString() };
+});

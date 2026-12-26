@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireFinanceOfficer, getServiceDb, ensureSemesterBudgetFromFinance } from "@/lib/finance-api";
-import { getConnectAccountStatus, isStripeConnectEnabled } from "@/lib/stripe-connect";
+import { loadCardPaymentStatus } from "@/lib/payments/switch";
 
 export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
@@ -15,42 +15,19 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .maybeSingle();
 
-  const { data: org } = await auth.supabase
-    .from("organizations")
-    .select("stripe_account_id, settings")
-    .eq("id", orgId)
-    .single();
-
-  let stripe = {
-    enabled: isStripeConnectEnabled(),
-    connected: false,
-    chargesEnabled: false,
-    detailsSubmitted: false,
-    dashboardUrl: null as string | null,
+  const cards = await loadCardPaymentStatus(orgId);
+  const stripe = {
+    enabled: cards.platformMode !== "off",
+    connected: Boolean(cards.accountId),
+    chargesEnabled: cards.canRehearse,
+    detailsSubmitted: cards.canRehearse,
   };
 
-  if (org?.stripe_account_id && stripe.enabled) {
-    try {
-      const status = await getConnectAccountStatus(org.stripe_account_id);
-      stripe = {
-        enabled: true,
-        connected: true,
-        chargesEnabled: status.chargesEnabled,
-        detailsSubmitted: status.detailsSubmitted,
-        dashboardUrl: `https://dashboard.stripe.com/${org.stripe_account_id}`,
-      };
-    } catch {
-      stripe.connected = Boolean(org.stripe_account_id);
-    }
-  }
-
   const needsSetup = !settings?.setup_completed_at;
-  const plaidExpired = settings?.plaid_status === "expired" || settings?.plaid_status === "error";
 
   return NextResponse.json({
     settings: settings ?? null,
     needsSetup,
-    plaidExpired,
     stripe,
     setupPath: settings?.setup_path ?? null,
   });
@@ -73,7 +50,6 @@ export async function POST(request: Request) {
   const lateFeeDaysAfterDue = body.lateFeeDaysAfterDue != null ? Number(body.lateFeeDaysAfterDue) : undefined;
   const balanceAlertThreshold = body.balanceAlertThreshold != null ? Number(body.balanceAlertThreshold) : undefined;
   const complete = Boolean(body.complete);
-  const importRoster = Boolean(body.importRoster);
 
   const patch: Record<string, unknown> = {
     org_id: orgId,
@@ -107,37 +83,6 @@ export async function POST(request: Request) {
       label: semesterLabel,
       totalBudget: totalBudgetTarget,
     });
-  }
-
-  if (complete && importRoster && semesterDuesAmount != null && semesterDuesAmount > 0) {
-    const service = await getServiceDb();
-    const { data: members } = await service
-      .from("member_profiles")
-      .select("id")
-      .eq("org_id", orgId)
-      .in("membership_status", ["active", "new_member"]);
-
-    const { data: item } = await service.from("payment_items").insert({
-      org_id: orgId,
-      title: settings?.semester_label ?? "Semester dues",
-      amount: semesterDuesAmount,
-      category: "dues",
-      due_date: semesterDuesDueDate ?? null,
-    }).select("id").single();
-
-    if (item && members?.length) {
-      const rows = members.map((m) => ({
-        org_id: orgId,
-        member_id: m.id,
-        payment_item_id: item.id,
-        amount: semesterDuesAmount,
-        paid_amount: 0,
-        status: "pending",
-        due_date: semesterDuesDueDate ?? null,
-        late_fee: Number(settings?.late_fee_amount ?? 0),
-      }));
-      await service.from("payments").insert(rows);
-    }
   }
 
   return NextResponse.json({ settings });

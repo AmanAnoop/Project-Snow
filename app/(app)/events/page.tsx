@@ -217,7 +217,7 @@ export default function EventsPage() {
         <>
           <ul className="m-0 list-none p-0">
             {filtered.slice(0, 50).map((event) => (
-              <EventRow key={event.id} event={event} canCheckIn={!permLoading && can("manage_events")} />
+              <EventRow key={event.id} event={event} canCheckIn={!permLoading && can("scan_tickets")} />
             ))}
           </ul>
           {filtered.length > 50 && (

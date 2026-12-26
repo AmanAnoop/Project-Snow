@@ -4,81 +4,37 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Download } from "lucide-react";
-import { Button, Card, PageHeader } from "@/components/ui";
-import { downloadCsv } from "@/lib/utils";
+import { Button, Card, ErrorState, PageHeader } from "@/components/ui";
 import { useOrg } from "@/hooks/use-org";
-import {
-  REPORT_META,
-  buildBudgetReport,
-  buildDuesReport,
-  buildPnmReport,
-  buildRosterReport,
-  buildTasksReport,
-  buildUnpaidBalancesReport,
-  type ReportRow,
-} from "@/lib/report-builders";
-
-async function loadReport(type: string, orgId: string, orgName: string): Promise<ReportRow[]> {
-  switch (type) {
-    case "roster": {
-      const { rows } = await buildRosterReport(orgId, orgName);
-      return rows;
-    }
-    case "unpaid-balances":
-      return buildUnpaidBalancesReport(orgId);
-    case "dues":
-      return buildDuesReport(orgId);
-    case "tasks":
-      return buildTasksReport(orgId);
-    case "pnm":
-      return buildPnmReport(orgId);
-    case "budget":
-      return buildBudgetReport(orgId);
-    case "semester-rewind": {
-      const res = await fetch(`/api/reports/semester-rewind?orgId=${encodeURIComponent(orgId)}`);
-      const data = res.ok ? await res.json() : { summary: {} };
-      const s = data.summary ?? {};
-      return [{
-        "Total Revenue": Number(s.totalRevenue ?? 0),
-        "Total Expenses": Number(s.totalExpenses ?? 0),
-        "Unpaid Balances": Number(s.unpaidBalances ?? 0),
-        "Avg Attendance %": Number(s.avgAttendance ?? 0),
-        "Events Hosted": Number(s.eventsHosted ?? 0),
-        "Task Completion %": Number(s.taskCompletion ?? 0),
-        "PNM Conversion %": s.pnmConversion != null ? Number(s.pnmConversion) : "N/A",
-      }];
-    }
-    case "nme-progress": {
-      const res = await fetch(`/api/nme/progress-report?org_id=${encodeURIComponent(orgId)}`);
-      const data = res.ok ? await res.json() : { rows: [] };
-      return (data.rows ?? []).map((r: Record<string, unknown>) => ({
-        Member: String(r.full_name),
-        Email: String(r.email),
-        "Required done": `${r.required_complete}/${r.required_total}`,
-        Complete: r.all_done ? "Yes" : "No",
-      }));
-    }
-    default:
-      return [];
-  }
-}
+import { usePermissions } from "@/hooks/use-permissions";
+import { downloadReportCsv, loadReport, REPORT_META, type ReportRow } from "@/lib/report-builders";
+import toast from "react-hot-toast";
 
 export default function ReportDetailPage() {
   const params = useParams();
   const type = String(params.type);
   const { orgId, orgName } = useOrg();
-  const meta = REPORT_META[type];
+  const meta = Object.hasOwn(REPORT_META, type) ? REPORT_META[type] : undefined;
+  const { can, loading: permissionsLoading } = usePermissions();
+  const allowed = can("view_reports");
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!orgId || !meta) return;
+    if (!orgId || !meta || permissionsLoading || !allowed) return;
+    const controller = new AbortController();
+    setRows([]);
+    setFailed(false);
     setLoading(true);
-    loadReport(type, orgId, orgName).then((r) => {
-      setRows(r);
-      setLoading(false);
+    loadReport(type, orgId, controller.signal).then(setRows).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
     });
-  }, [orgId, orgName, type, meta]);
+    return () => controller.abort();
+  }, [orgId, type, meta, retry, permissionsLoading, allowed]);
 
   if (!meta) {
     return (
@@ -88,6 +44,8 @@ export default function ReportDetailPage() {
       </div>
     );
   }
+
+  if (!permissionsLoading && !allowed) return <ErrorState title="You do not have access to reports" />;
 
   const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
 
@@ -103,15 +61,17 @@ export default function ReportDetailPage() {
           <Button
             size="sm"
             icon={<Download size={14} />}
-            disabled={rows.length === 0}
-            onClick={() => downloadCsv(`${orgName}-${type}.csv`, rows)}
+            disabled={loading || rows.length === 0}
+            onClick={() => { downloadReportCsv(`${orgName}-${type}.csv`, rows); toast.success("Report downloaded."); }}
           >
             Export CSV
           </Button>
         }
       />
       <Card padding="none">
-        {loading ? (
+        {failed ? (
+          <ErrorState title="Could not load the report" onRetry={() => setRetry((value) => value + 1)} />
+        ) : loading ? (
           <div className="p-8 text-center text-muted-foreground text-sm">Loading preview…</div>
         ) : rows.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground text-sm">No data for this report.</div>

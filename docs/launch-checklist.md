@@ -5,10 +5,10 @@ Use this before inviting a live chapter or university pilot.
 
 ## Environment
 
-- [ ] Supabase project provisioned; migrations **001 → 058** applied (see `supabase/migrations/` and `supabase/APPLY_MIGRATIONS.md`)
+- [ ] Supabase project provisioned and every migration listed at `GET /api/ready` applied
 - [ ] `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` set
 - [ ] `NEXT_PUBLIC_APP_URL` matches production domain
-- [ ] Stripe keys + webhook endpoint (`checkout.session.completed`, `account.updated`, `payment_intent.payment_failed`)
+- [ ] Stripe keys + webhook endpoint listed in [the launch runbook](launch-runbook.md)
 - [x] `.env.example` documents all integration keys
 - [x] `npm run launch:check` script validates required env locally
 - [x] `GET /api/ready` returns env + webhook + cron documentation

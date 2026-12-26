@@ -20,7 +20,7 @@ async function assertPlatformAdmin() {
   if (!isPlatformImpersonationEnabled()) {
     return {
       error: NextResponse.json(
-        { error: "Set PLATFORM_IMPERSONATION_ENABLED=true to use view-as-chapter" },
+        { error: "Support access is turned off." },
         { status: 403 },
       ),
     };
@@ -119,7 +119,8 @@ export async function DELETE() {
   // it works even when the cookies have already expired. The function removes
   // the temporary membership and writes the audit entry.
   const service = await createServiceClient();
-  await service.rpc("end_impersonation_sessions", { p_admin: user!.id });
+  const { error } = await service.rpc("end_impersonation_sessions", { p_admin: user!.id });
+  if (error) return NextResponse.json({ error: "Could not end the support session." }, { status: 500 });
 
   cookieStore.delete(IMPERSONATE_ORG_COOKIE);
   cookieStore.delete(IMPERSONATE_CREATED_COOKIE);

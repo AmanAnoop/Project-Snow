@@ -4,7 +4,7 @@
  * Usage: npm run launch:check
  */
 
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, readdirSync } from "fs";
 import { resolve } from "path";
 
 function loadKeysFile() {
@@ -89,8 +89,11 @@ if (process.env.NODE_ENV === "production") {
   }
 }
 
-console.log("\nMigrations: apply supabase/migrations/001 through 058 in order.");
-console.log("See supabase/APPLY_MIGRATIONS.md for the full table.");
+const migrations = readdirSync(resolve(process.cwd(), "supabase/migrations"))
+  .filter((name) => /^\d+_.+\.sql$/.test(name))
+  .sort((a, b) => Number(a.split("_")[0]) - Number(b.split("_")[0]) || a.localeCompare(b));
+console.log(`\nMigrations: apply ${migrations.length} files in order through ${migrations.at(-1)}.`);
+console.log("See supabase/APPLY_MIGRATIONS.md for instructions.");
 console.log("Ops endpoint after deploy: GET /api/ready\n");
 
 if (failed > 0) {

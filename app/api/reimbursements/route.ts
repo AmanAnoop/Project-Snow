@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { can, type RoleName } from "@/lib/permissions";
+import { getMemberRole, requirePermission } from "@/lib/api-org-role";
+import { requireAnyPermission } from "@/lib/finance-permissions";
+import type { Permission } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
+import { dbError as readError } from "@/lib/api/errors";
+import { receiptPathInOrg } from "@/lib/receipt-access";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import {
   approve,
   budgetLineAllowed,
@@ -13,22 +18,12 @@ import {
   type ApprovalStep,
 } from "@/lib/reimbursement-routing";
 
-async function membershipForOrg(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
-
-function canReviewReimbursements(role: RoleName): boolean {
-  return can(role, "manage_payments") || can(role, "manage_budget");
-}
+/** Who may approve, pay, send back or delete requests. The approval steps ask for more. */
+const REVIEW: Permission[] = ["manage_payments", "manage_budget"];
 
 type Row = Record<string, unknown>;
+const newestFirst = (rows: Row[]) => rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+const BAD_RECEIPT = "That receipt could not be used. Upload the file again.";
 
 /** Who approved (names) and which budget line, for showing on each row. */
 async function decorate(supabase: Awaited<ReturnType<typeof createClient>>, rows: Row[]): Promise<Row[]> {
@@ -65,25 +60,17 @@ export async function GET(request: Request) {
   const orgId = searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await membershipForOrg(supabase, user.id, orgId);
-  if (!can(role, "view_payments") && !can(role, "manage_payments") && !can(role, "manage_budget")) {
-    const { data: own } = await supabase
-      .from("reimbursements")
-      .select("*")
-      .eq("org_id", orgId)
-      .eq("submitted_by", user.id)
-      .order("created_at", { ascending: false });
-    return NextResponse.json(await decorate(supabase, (own ?? []) as Row[]));
+  const denied = await requireAnyPermission(supabase, orgId, "view_payments", ...REVIEW);
+  if (denied && denied.status !== 403) return denied;
+  if (denied) {
+    const own = await fetchAllRows<Row>(() => supabase.from("reimbursements").select("*").eq("org_id", orgId).eq("submitted_by", user.id));
+    if (own.error) return readError(own.error, { where: "GET /api/reimbursements" });
+    return NextResponse.json(await decorate(supabase, newestFirst(own.data)));
   }
 
-  const { data, error } = await supabase
-    .from("reimbursements")
-    .select("*")
-    .eq("org_id", orgId)
-    .order("created_at", { ascending: false });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(await decorate(supabase, (data ?? []) as Row[]));
+  const all = await fetchAllRows<Row>(() => supabase.from("reimbursements").select("*").eq("org_id", orgId));
+  if (all.error) return readError(all.error, { where: "GET /api/reimbursements" });
+  return NextResponse.json(await decorate(supabase, newestFirst(all.data)));
 }
 
 export async function POST(request: Request) {
@@ -97,10 +84,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, amount, category, and description required" }, { status: 400 });
   }
 
-  const role = await membershipForOrg(supabase, user.id, orgId);
-  if (!can(role, "view_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, String(orgId), "view_roster");
+  if (denied) return denied;
+
+  const receiptPath = receiptUrl ? receiptPathInOrg(String(orgId), receiptUrl) : null;
+  if (receiptUrl && !receiptPath) return NextResponse.json({ error: BAD_RECEIPT }, { status: 400 });
 
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
 
@@ -123,7 +111,7 @@ export async function POST(request: Request) {
     amount: parseFloat(String(amount)),
     category,
     description,
-    receipt_url: receiptUrl || null,
+    receipt_url: receiptPath,
     status: "submitted",
   }).select().single();
 
@@ -195,9 +183,7 @@ export async function PATCH(request: Request) {
   }
 
   const orgId = String(existing.org_id);
-  const role = await membershipForOrg(supabase, user.id, orgId);
   const isRequester = String(existing.submitted_by) === user.id;
-  const actor = { userId: user.id, role };
 
   let updates: Record<string, unknown> = {};
   let message = "Request updated";
@@ -210,7 +196,9 @@ export async function PATCH(request: Request) {
     if (action === "attach_receipt") {
       const url = typeof body.receiptUrl === "string" ? body.receiptUrl.trim() : "";
       if (!url) return NextResponse.json({ error: "Upload a receipt first." }, { status: 400 });
-      updates.receipt_url = url;
+      const path = receiptPathInOrg(orgId, url);
+      if (!path) return NextResponse.json({ error: BAD_RECEIPT }, { status: 400 });
+      updates.receipt_url = path;
       message = "Receipt added";
     }
     if (action === "resubmit" || existing.status === "needs_info") {
@@ -218,7 +206,10 @@ export async function PATCH(request: Request) {
       message = action === "resubmit" ? "Sent back for approval" : "Receipt added and sent back for approval";
     }
   } else {
-    if (!canReviewReimbursements(role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const denied = await requireAnyPermission(supabase, orgId, ...REVIEW);
+    if (denied) return denied;
+    // The treasurer and president steps go by role, so two people still sign.
+    const actor = { userId: user.id, role: (await getMemberRole(supabase, user.id, orgId)) ?? "general_member" };
 
     if (action === "set_budget_line") {
       if (existing.status === "paid") {
@@ -338,10 +329,8 @@ export async function DELETE(request: Request) {
   const orgId = searchParams.get("org_id");
   if (!id || !orgId) return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
 
-  const role = await membershipForOrg(supabase, user.id, orgId);
-  if (!canReviewReimbursements(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ...REVIEW);
+  if (denied) return denied;
 
   const { data: existing } = await supabase
     .from("reimbursements")

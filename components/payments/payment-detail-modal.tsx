@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isPastDue, lateFeeDue } from "@/lib/payment-checkout";
 import Link from "next/link";
-import { Copy, CreditCard, DollarSign, ExternalLink, RotateCcw, X } from "lucide-react";
+import { Copy, CreditCard, DollarSign, RotateCcw, X } from "lucide-react";
 import toast from "react-hot-toast";
-import { Badge, Button, Card, Modal, Select, Input } from "@/components/ui";
+import { Badge, Button, Card, ConfirmDialog, Modal, Select, Input } from "@/components/ui";
+import { ReceiptList } from "@/components/payments/receipt-list";
+import type { PaymentWithMember } from "@/components/payments/payment-list";
+import { mutate } from "@/lib/client/mutate";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import type { Payment, MemberProfile } from "@/types";
-
-export type PaymentWithMember = Payment & { member_profiles: MemberProfile | null };
 
 interface PaymentDetailModalProps {
   open: boolean;
@@ -18,79 +18,80 @@ interface PaymentDetailModalProps {
   payment: PaymentWithMember | null;
   onRefresh?: () => void;
   canManage?: boolean;
+  /** Card payments work in this chapter. */
+  cardsOn?: boolean;
 }
 
-export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false }: PaymentDetailModalProps) {
+const STATUS_WORDS: Record<string, string> = { pending: "Due", failed: "Due", partial: "Part paid", overdue: "Overdue", paid: "Paid", waived: "Waived", refunded: "Refunded", cancelled: "Cancelled" };
+
+export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false, cardsOn = false }: PaymentDetailModalProps) {
   const [loading, setLoading] = useState(false);
-  const [stripeReady, setStripeReady] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundBy, setRefundBy] = useState<"card" | "hand">("hand");
+  const refundKey = useRef("");
   const [manualForm, setManualForm] = useState({ amount: "", method: "cash", notes: "" });
   const [lateFeeInput, setLateFeeInput] = useState("");
 
+  // One per opened form, so sending it twice logs one payment.
+  const requestKey = useRef("");
+  const paymentId = payment?.id;
   useEffect(() => {
-    if (!open || !orgId) {
-      setStripeReady(false);
-      return;
-    }
-    fetch(`/api/stripe/connect?org_id=${orgId}`)
-      .then((r) => r.json())
-      .then((d) => setStripeReady(Boolean(d.chargesEnabled)))
-      .catch(() => setStripeReady(false));
-  }, [open, orgId]);
+    if (!open) return;
+    requestKey.current = crypto.randomUUID();
+    setManualForm({ amount: "", method: "cash", notes: "" });
+    setLateFeeInput("");
+  }, [open, paymentId]);
 
   if (!payment) return null;
   const p: PaymentWithMember = payment;
 
 
-  function copyParentLink() {
-    const token = (p as PaymentWithMember & { parent_pay_token?: string }).parent_pay_token;
-    const url = `${window.location.origin}/pay/${token ?? p.id}`;
-    navigator.clipboard.writeText(url);
-    toast.success("Parent payment link copied");
+  const unpaid = ["pending", "overdue", "partial", "failed"].includes(p.status);
+  const hadCard = Boolean(p.stripe_payment_intent_id);
+  const byCard = hadCard && refundBy === "card";
+
+  async function copyParentLink() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/pay/${p.parent_pay_token}`);
+      toast.success("Parent payment link copied");
+    } catch {
+      toast.error("Your browser didn't let us copy the link.");
+    }
   }
 
   async function payWithStripe() {
     setLoading(true);
-    try {
-      const res = await fetch("/api/stripe/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentId: p.id, email: p.member_profiles?.email }),
-      });
-      const data = await res.json();
-      if (data.url) window.open(data.url, "_blank");
-      else toast.error(data.error ?? "Failed to start checkout");
-    } finally {
-      setLoading(false);
-    }
+    const r = await mutate<{ url: string }>("/api/stripe/checkout", { body: { paymentId: p.id, email: p.member_profiles?.email } }, { failure: "The payment page didn't open. Nothing was charged." });
+    setLoading(false);
+    if (r.ok) window.location.href = r.data.url;
   }
 
   async function logManualPayment() {
     if (!orgId || !manualForm.amount) return;
     setLoading(true);
-    try {
-      const res = await fetch("/api/payments/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orgId,
-          paymentId: p.id,
-          amount: parseFloat(manualForm.amount),
-          method: manualForm.method,
-          notes: manualForm.notes,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success("Payment logged");
-        setManualForm({ amount: "", method: "cash", notes: "" });
-        onRefresh?.();
-        onClose();
-      } else {
-        toast.error(data.error ?? "Failed");
-      }
-    } finally {
-      setLoading(false);
-    }
+    const r = await mutate("/api/payments/manual", {
+      body: { orgId, paymentId: p.id, ...manualForm, amount: parseFloat(manualForm.amount), requestKey: requestKey.current },
+    }, { success: "Payment logged. The receipt is on the charge.", failure: "The payment wasn't logged. Try again." });
+    setLoading(false);
+    if (!r.ok) return;
+    onRefresh?.();
+    onClose();
+  }
+
+  async function saveLateFee() {
+    if (!orgId) return;
+    setLoading(true);
+    const r = await mutate("/api/payments/late-fee", { body: { orgId, paymentId: p.id, lateFee: parseFloat(lateFeeInput) } }, { success: "Late fee updated", failure: "The late fee wasn't saved. Try again." });
+    setLoading(false);
+    if (r.ok) onRefresh?.();
+  }
+
+  async function refund() {
+    const r = await mutate<{ refunded: number; pending?: boolean; message?: string }>("/api/payments/refund", { body: { paymentId: p.id, orgId, stripeRefund: byCard, requestKey: refundKey.current } }, { silent: true, failure: "The refund didn't go through." });
+    if (!r.ok) return r.error;
+    if (r.data.pending) toast(r.data.message ?? "The refund is not confirmed yet.", { duration: 8000 });
+    else toast.success(`${formatCurrency(r.data.refunded)} refunded`);
+    onRefresh?.();
   }
 
   const remaining = Math.max(0, Number(p.amount) - Number(p.paid_amount));
@@ -114,7 +115,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
       footer={
         <>
           <Button variant="secondary" onClick={onClose} icon={<X size={14} />}>Close</Button>
-          {(p.status === "pending" || p.status === "overdue" || p.status === "partial") && stripeReady && (
+          {unpaid && !p.processing && cardsOn && (
             <Button onClick={payWithStripe} loading={loading} icon={<CreditCard size={14} />}>
               Pay with card
             </Button>
@@ -141,27 +142,21 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-sm text-muted-foreground">
             <p>Due: <span className="text-foreground">{p.due_date ? formatDate(p.due_date) : "—"}</span></p>
-            <p>Status: <span className="text-foreground">{p.status}</span></p>
+            <p>Status: <span className="text-foreground">{p.processing ? "Bank payment processing" : STATUS_WORDS[p.status] ?? p.status}</span></p>
           </div>
           <Badge
-            label={p.status}
-            color={p.status === "paid" ? "green" : p.status === "overdue" ? "red" : p.status === "pending" ? "yellow" : "gray"}
+            label={p.processing ? "Processing" : STATUS_WORDS[p.status] ?? p.status}
+            color={p.processing ? "yellow" : p.status === "paid" ? "green" : p.status === "overdue" ? "red" : p.status === "pending" ? "yellow" : "gray"}
             dot
           />
         </div>
 
 
-        {p.receipt_url && (
-          <a
-            href={p.receipt_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-sm text-greek-600 hover:underline"
-          >
-            <ExternalLink size={14} />
-            View Stripe receipt
-          </a>
+        {p.processing && (
+          <p className="m-0 text-sm text-muted-foreground">A bank payment is on its way. It counts once the bank clears it, usually within a few days.</p>
         )}
+
+        {orgId && <ReceiptList orgId={orgId} paymentId={p.id} />}
 
         {duePast && (lateFeeAmount > 0 || canManage) && (
           <Card padding="sm">
@@ -181,28 +176,7 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
                   variant="secondary"
                   loading={loading}
                   disabled={!orgId || !lateFeeInput}
-                  onClick={async () => {
-                    if (!orgId) return;
-                    setLoading(true);
-                    try {
-                      const res = await fetch("/api/payments/late-fee", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          orgId,
-                          paymentId: p.id,
-                          lateFee: parseFloat(lateFeeInput),
-                        }),
-                      });
-                      const data = await res.json();
-                      if (res.ok) {
-                        toast.success("Late fee updated");
-                        onRefresh?.();
-                      } else toast.error(data.error ?? "Failed");
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}
+                  onClick={saveLateFee}
                 >
                   Save
                 </Button>
@@ -217,9 +191,11 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
         )}
 
         <div className="flex gap-2 flex-wrap">
-          <Button variant="secondary" size="sm" onClick={copyParentLink} icon={<Copy size={14} />}>
-            Copy parent link
-          </Button>
+          {p.parent_pay_token && unpaid && (
+            <Button variant="secondary" size="sm" onClick={copyParentLink} icon={<Copy size={14} />}>
+              Copy parent link
+            </Button>
+          )}
 
           {canManage && Number(p.paid_amount) > 0 && (
             <Button
@@ -227,23 +203,10 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
               variant="secondary"
               icon={<RotateCcw size={14} />}
               loading={loading}
-              onClick={async () => {
-                if (!orgId || !confirm("Record a refund for this payment?")) return;
-                setLoading(true);
-                try {
-                  const res = await fetch("/api/payments/refund", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ paymentId: p.id, orgId, stripeRefund: Boolean(p.stripe_payment_intent_id) }),
-                  });
-                  const data = await res.json();
-                  if (res.ok) {
-                    toast.success("Refund recorded");
-                    onRefresh?.();
-                  } else toast.error(data.error ?? "Failed");
-                } finally {
-                    setLoading(false);
-                }
+              onClick={() => {
+                refundKey.current = crypto.randomUUID();
+                setRefundBy(hadCard ? "card" : "hand");
+                setRefundOpen(true);
               }}
             >
               Refund
@@ -291,6 +254,26 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
         </Card>
         )}
       </div>
+      <ConfirmDialog
+        open={refundOpen}
+        onClose={() => setRefundOpen(false)}
+        danger
+        title={byCard ? "Refund this card payment?" : "Record a refund?"}
+        description={byCard
+          ? "The latest card payment goes back to whoever paid it, and the charge is updated. This can't be undone."
+          : `This records that you gave back ${formatCurrency(Number(p.paid_amount))} in person. It does not send any money.`}
+        confirmLabel={byCard ? "Refund payment" : "Record refund"}
+        onConfirm={refund}
+      >
+        {hadCard && (
+          <Select
+            label="How the money goes back"
+            value={refundBy}
+            onChange={(e) => { refundKey.current = crypto.randomUUID(); setRefundBy(e.target.value as "card" | "hand"); }}
+            options={[{ value: "card", label: "To the card or bank that paid" }, { value: "hand", label: "I gave it back in person" }]}
+          />
+        )}
+      </ConfirmDialog>
     </Modal>
   );
 }

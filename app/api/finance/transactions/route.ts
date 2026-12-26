@@ -1,6 +1,19 @@
 import { NextResponse } from "next/server";
 import { requireFinanceOfficer } from "@/lib/finance-api";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
+import { dbError } from "@/lib/api/errors";
+import { fetchAllRows } from "@/lib/supabase/paging";
+
+interface TransactionRow {
+  id: string;
+  source: string;
+  occurred_at: string;
+  amount: number;
+  description: string | null;
+  merchant_name: string | null;
+  category_key: string | null;
+  status: string;
+}
 
 function formatCsvRow(row: Record<string, string | number | null | undefined>) {
   return Object.values(row).map((v) => {
@@ -25,29 +38,31 @@ export async function GET(request: Request) {
   const exportCsv = url.searchParams.get("export") === "csv";
   const limit = Math.min(500, Math.max(1, parseInt(url.searchParams.get("limit") ?? "100", 10)));
 
-  let query = auth.supabase
-    .from("finance_transactions")
-    .select("id, source, external_id, occurred_at, amount, description, merchant_name, category_key, status, pending_review, payment_id, member_id")
-    .eq("org_id", orgId)
-    .order("occurred_at", { ascending: false })
-    .limit(limit);
+  const build = () => {
+    let query = auth.supabase
+      .from("finance_transactions")
+      .select("id, source, external_id, occurred_at, amount, description, merchant_name, category_key, status, pending_review, payment_id, member_id")
+      .eq("org_id", orgId);
+    if (source && ["plaid", "stripe", "manual"].includes(source)) query = query.eq("source", source);
+    if (category) query = query.eq("category_key", category);
+    if (from) query = query.gte("occurred_at", from);
+    if (to) query = query.lte("occurred_at", to);
+    return query;
+  };
 
-  if (source && ["plaid", "stripe", "manual"].includes(source)) {
-    query = query.eq("source", source);
-  }
-  if (category) query = query.eq("category_key", category);
-  if (from) query = query.gte("occurred_at", from);
-  if (to) query = query.lte("occurred_at", to);
-
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  let rows = data ?? [];
-  if (q) {
-    rows = rows.filter((r) => {
-      const hay = `${r.description ?? ""} ${r.merchant_name ?? ""} ${r.amount}`.toLowerCase();
-      return hay.includes(q);
-    });
+  let rows: TransactionRow[];
+  if (exportCsv || q) {
+    // A download or a search has to cover everything, not just the latest page.
+    const all = await fetchAllRows<TransactionRow>(build);
+    if (all.error) return dbError(all.error, { where: "GET /api/finance/transactions" });
+    rows = all.data
+      .filter((r) => !q || `${r.description ?? ""} ${r.merchant_name ?? ""} ${r.amount}`.toLowerCase().includes(q))
+      .sort((x, y) => y.occurred_at.localeCompare(x.occurred_at));
+    if (!exportCsv) rows = rows.slice(0, limit);
+  } else {
+    const { data, error } = await build().order("occurred_at", { ascending: false }).limit(limit);
+    if (error) return dbError(error, { where: "GET /api/finance/transactions" });
+    rows = data ?? [];
   }
 
   if (exportCsv) {

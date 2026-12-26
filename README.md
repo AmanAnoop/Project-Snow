@@ -140,7 +140,7 @@ npm run launch:check    # verify required keys before deploy
 | `STRIPE_WEBHOOK_SECRET` | For dues | Payment confirmation |
 | `RESEND_API_KEY` | For email | Email blasts & scheduled email |
 | `TWILIO_*` | For SMS | PNM mass texting |
-| `CRON_SECRET` | Production | Protect `/api/cron/process-scheduled` |
+| `CRON_SECRET` | Production | Authorize scheduled jobs |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional | Browser push notifications |
 | `VAPID_PRIVATE_KEY` | Optional | Server-side Web Push delivery |
 | `VAPID_SUBJECT` | Optional | mailto: contact for VAPID (default support@touseos.com) |
@@ -174,12 +174,12 @@ After deploy, hit `GET /api/ready` on your production URL (returns 200 when requ
 
 ## Production webhooks
 
-- **Stripe** → `POST /api/stripe/webhook` (`checkout.session.completed`, `payment_intent.payment_failed`)
+- **Stripe** → `POST /api/stripe/webhook` with the events listed in [the launch runbook](docs/launch-runbook.md)
 - **Twilio** → `POST /api/twilio/webhook` (STOP/HELP/opt-out)
 
 ## Vercel cron
 
-`vercel.json` runs `/api/cron/process-scheduled` every 15 minutes. Set `CRON_SECRET` and pass it as `Authorization: Bearer <secret>`.
+`vercel.json` holds the schedule, and `GET /api/ready` shows the deployed job list. Set `CRON_SECRET` and pass it as `Authorization: Bearer <secret>`. Check **Platform Admin → Launch setup** for recent runs and delays.
 
 ---
 

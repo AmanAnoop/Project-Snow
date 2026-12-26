@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isStripeConnectEnabled } from "@/lib/stripe-connect";
 import { getIntegrationStatuses, isStripeConfigured, warmIntegrationSecrets } from "@/lib/integrations";
 
 /** Live integration readiness for settings and comms (no secrets). */
@@ -12,7 +13,7 @@ export async function GET() {
   const integrations = getIntegrationStatuses();
 
   let stripeReachable = false;
-  if (isStripeConfigured()) {
+  if (isStripeConnectEnabled()) {
     try {
       const { stripe } = await import("@/lib/stripe");
       await stripe.balance.retrieve();

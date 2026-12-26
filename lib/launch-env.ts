@@ -5,6 +5,19 @@
 
 import { getPlatformSecretSync } from "@/lib/platform-secrets";
 
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import vercel from "../vercel.json";
+
+export const scheduledJobs = vercel.crons;
+
+export function getMigrationInventory() {
+  const files = readdirSync(join(process.cwd(), "supabase", "migrations"))
+    .filter((name) => /^\d+_.+\.sql$/.test(name))
+    .sort((a, b) => Number(a.split("_")[0]) - Number(b.split("_")[0]) || a.localeCompare(b));
+  return { files, latest: files.at(-1) ?? null, doc: "supabase/APPLY_MIGRATIONS.md" };
+}
+
 export type LaunchEnvCheck = {
   key: string;
   label: string;
@@ -45,10 +58,14 @@ const PRODUCTION: Array<{ key: string; label: string; hint?: string }> = [
 
 const OPTIONAL: Array<{ key: string; label: string }> = [
   { key: "RESEND_API_KEY", label: "Resend (email blasts)" },
-  { key: "TWILIO_ACCOUNT_SID", label: "Twilio SMS" },
+  { key: "RESEND_FROM_EMAIL", label: "Email sender address" },
+  { key: "TWILIO_ACCOUNT_SID", label: "Twilio account" },
+  { key: "TWILIO_AUTH_TOKEN", label: "Twilio access key" },
+  { key: "TWILIO_PHONE_NUMBER / TWILIO_MESSAGING_SERVICE_SID", label: "Text message sender" },
   { key: "ANTHROPIC_API_KEY", label: "Anthropic Claude (all AI features)" },
   { key: "NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN", label: "Mapbox (hometown autocomplete)" },
-  { key: "PLAID_CLIENT_ID", label: "Plaid (bank connect)" },
+  { key: "PLAID_CLIENT_ID", label: "Bank linking account" },
+  { key: "PLAID_SECRET", label: "Bank linking access key" },
   { key: "NEXT_PUBLIC_VAPID_PUBLIC_KEY", label: "Web push (public)" },
   { key: "VAPID_PRIVATE_KEY", label: "Web push (private)" },
 ];
@@ -90,7 +107,7 @@ export function getLaunchEnvChecks(): LaunchEnvCheck[] {
       key: item.key,
       label: item.label,
       required: isProd,
-      ok: isSet(item.key),
+      ok: Boolean(process.env.CRON_SECRET?.trim()),
       hint: item.hint,
     });
   }
@@ -100,7 +117,7 @@ export function getLaunchEnvChecks(): LaunchEnvCheck[] {
       key: item.key,
       label: item.label,
       required: false,
-      ok: isSet(item.key),
+      ok: item.key.split(" / ").some(isSet),
     });
   }
 

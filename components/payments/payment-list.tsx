@@ -1,11 +1,15 @@
 "use client";
 
 import { Avatar, Badge, Button, Skeleton } from "@/components/ui";
+import { lateFeeDue } from "@/lib/payment-checkout";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Payment, MemberProfile } from "@/types";
 
 export type PaymentWithMember = Payment & {
   member_profiles: MemberProfile | null;
+  /** A bank payment for this charge has started but not cleared. */
+  processing?: boolean;
+  parent_pay_token?: string | null;
   payment_items?: { title?: string; category?: string; event_id?: string | null } | { title?: string; category?: string; event_id?: string | null }[] | null;
 };
 
@@ -47,8 +51,10 @@ export function PaymentList({ payments, loading, stripeCheckoutEnabled = false, 
         const chargeTitle = item?.title ?? (item?.category ? item.category.replace(/_/g, " ") : "Dues");
         const memberName = p.member_profiles?.full_name ?? "Member";
         const balance = Math.max(0, Number(p.amount) - Number(p.paid_amount));
-        const unpaid = p.status === "pending" || p.status === "overdue" || p.status === "partial";
-        const canPayNow = unpaid && Boolean(onPayStripe) && stripeCheckoutEnabled;
+        // What the payment page will ask for, late fee included.
+        const toPay = balance + lateFeeDue(p);
+        const unpaid = ["pending", "overdue", "partial", "failed"].includes(p.status);
+        const canPayNow = unpaid && !p.processing && Boolean(onPayStripe) && stripeCheckoutEnabled;
         return (
           <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-2">
             <button
@@ -67,21 +73,21 @@ export function PaymentList({ payments, loading, stripeCheckoutEnabled = false, 
                 </span>
               </span>
               <Badge
-                label={p.status === "pending" ? "Due" : p.status === "partial" ? "Part paid" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}
-                color={p.status === "paid" ? "green" : p.status === "overdue" ? "red" : p.status === "pending" || p.status === "partial" ? "yellow" : "gray"}
+                label={p.processing ? "Processing" : p.status === "pending" || p.status === "failed" ? "Due" : p.status === "partial" ? "Part paid" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}
+                color={p.processing ? "yellow" : p.status === "paid" ? "green" : p.status === "overdue" ? "red" : unpaid ? "yellow" : "gray"}
               />
               <span className="w-20 shrink-0 text-right font-mono text-[13px] tabular-nums text-foreground">
                 {formatCurrency(unpaid ? balance : Number(p.amount))}
               </span>
             </button>
-            {(canPayNow || (unpaid && onCopyParentLink)) && (
+            {(canPayNow || (unpaid && onCopyParentLink && p.parent_pay_token)) && (
               <span className="flex w-full gap-2 sm:w-auto">
                 {canPayNow && (
                   <Button size="sm" variant={ownView ? "secondary" : "accent"} className="flex-1 sm:flex-none" onClick={() => onPayStripe?.(p)}>
-                    Pay {formatCurrency(balance)}
+                    Pay {formatCurrency(toPay)}
                   </Button>
                 )}
-                {unpaid && onCopyParentLink && (
+                {unpaid && onCopyParentLink && p.parent_pay_token && (
                   <Button variant="ghost" size="sm" className="flex-1 sm:flex-none" onClick={() => onCopyParentLink(p)}>
                     Copy link for a parent
                   </Button>

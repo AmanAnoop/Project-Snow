@@ -10,7 +10,6 @@ import { AvatarStack, Badge, ProgressBar } from "@/components/ui";
 import { ChevronLeft, ExternalLink } from "lucide-react";
 import { EventHeroActions } from "@/components/events/event-hero-actions";
 import { EventDetailLocationSection } from "@/components/events/event-detail-location-section";
-import { can } from "@/lib/permissions";
 import { eventCoverSrc } from "@/lib/event-cover";
 import EventRsvpButton from "./rsvp-button";
 import { EventDetailActions } from "@/components/events/event-detail-actions";
@@ -23,6 +22,7 @@ import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
 import { EventRotatingTicket } from "@/components/events/event-rotating-ticket";
 import { EventChapterQrCard } from "@/components/events/event-chapter-qr-card";
+import { EventStaffAccessPanel } from "@/components/events/event-staff-access-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +56,13 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
   const isPast = new Date(String(event.starts_at)) < new Date();
   const isUpcoming = !isPast;
-  const canEditEvent = can(membership.role, "manage_events");
+  // Checked in the database: the person's role and every seat they hold.
+  const { data: mayEdit } = await supabase.rpc("has_permission", {
+    p_org_id: membership.orgId,
+    p_permission: "manage_events",
+  });
+  const canEditEvent = mayEdit === true;
+  const canNameEventStaff = membership.role === "owner" || membership.role === "president";
 
   const start = new Date(String(event.starts_at));
   const end = event.ends_at ? new Date(String(event.ends_at)) : null;
@@ -172,6 +178,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           <EventCommentsPanel eventId={id} />
           {isUpcoming && <EventRotatingTicket eventId={id} />}
           {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
+          {canNameEventStaff && !isPast && <EventStaffAccessPanel eventId={id} />}
           <EventQrCard eventId={id} eventTitle={String(event.title)} />
           {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
           </>

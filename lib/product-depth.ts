@@ -1,4 +1,4 @@
-import { getLaunchReadiness } from "@/lib/launch-env";
+import { getLaunchReadiness, getMigrationInventory, scheduledJobs } from "@/lib/launch-env";
 import {
   getIntegrationStatuses,
   isAnthropicConfigured,
@@ -22,8 +22,6 @@ export interface ProductDepthReport {
   categories: Array<{ id: string; label: string; percent: number; remaining: number }>;
 }
 
-const MIGRATION_LATEST = "058";
-
 function keyConfigured(key: string): boolean {
   return Boolean(process.env[key]?.trim());
 }
@@ -35,7 +33,7 @@ export function getProductDepthReport(): ProductDepthReport {
   const gaps: DepthGapItem[] = [
     {
       id: "migrations",
-      label: `Apply Supabase migrations through ${MIGRATION_LATEST} in production`,
+      label: `Apply Supabase migrations through ${getMigrationInventory().latest ?? "the latest release"} in production`,
       category: "migrations",
       points: 4,
       done: false,
@@ -57,10 +55,11 @@ export function getProductDepthReport(): ProductDepthReport {
     },
     {
       id: "cron-secret",
-      label: "CRON_SECRET set and all 11 cron jobs firing",
+      label: `Set CRON_SECRET for ${scheduledJobs.length} scheduled jobs`,
       category: "integrations",
       points: 2,
       done: keyConfigured("CRON_SECRET"),
+      hint: "Check Scheduled jobs in Platform Admin to confirm runs",
     },
     {
       id: "anthropic",
@@ -118,9 +117,7 @@ export function getProductDepthReport(): ProductDepthReport {
   const totalPoints = gaps.reduce((s, g) => s + g.points, 0);
   const donePoints = gaps.filter((g) => g.done).reduce((s, g) => s + g.points, 0);
 
-  const codeBasePercent = 90;
-  const opsPercent = totalPoints > 0 ? Math.round((donePoints / totalPoints) * 100) : 100;
-  const overallPercent = Math.round(codeBasePercent * 0.9 + opsPercent * 0.1);
+  const overallPercent = totalPoints > 0 ? Math.round((donePoints / totalPoints) * 100) : 100;
   const remainingPercent = Math.max(0, 100 - overallPercent);
 
   const byCategory = ["integrations", "migrations", "pilot", "legal", "module"] as const;

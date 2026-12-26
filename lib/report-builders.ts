@@ -1,122 +1,4 @@
-export interface ReportRow {
-  [key: string]: string | number | boolean | null | undefined;
-}
-
-export async function buildUnpaidBalancesReport(orgId: string): Promise<ReportRow[]> {
-  const res = await fetch(`/api/payments?org_id=${encodeURIComponent(orgId)}`);
-  const data = res.ok ? await res.json() : [];
-  return (data as Array<Record<string, unknown>>)
-    .filter((p) => ["pending", "partial", "overdue"].includes(String(p.status)))
-    .map((p) => ({
-      Member: String((p.member_profiles as Record<string, unknown>)?.full_name ?? "—"),
-      Email: String((p.member_profiles as Record<string, unknown>)?.email ?? "—"),
-      Amount: Number(p.amount),
-      Paid: Number(p.paid_amount ?? 0),
-      Balance: Number(p.amount) - Number(p.paid_amount ?? 0),
-      Status: String(p.status),
-      "Due Date": p.due_date ? String(p.due_date) : "",
-    }));
-}
-
-export async function buildNmeProgressReport(orgId: string): Promise<ReportRow[]> {
-  const [modsRes, memRes] = await Promise.all([
-    fetch(`/api/nme/modules?org_id=${encodeURIComponent(orgId)}`),
-    fetch(`/api/members?org_id=${encodeURIComponent(orgId)}&scope=roster`),
-  ]);
-  const modsData = modsRes.ok ? await modsRes.json() : { modules: [] };
-  const members = memRes.ok ? await memRes.json() : [];
-  const requiredIds = new Set(
-    ((modsData.modules ?? []) as Array<{ id: string; is_required: boolean }>)
-      .filter((m) => m.is_required)
-      .map((m) => m.id),
-  );
-  const requiredTotal = requiredIds.size;
-
-  return (members as Array<Record<string, unknown>>)
-    .filter((m) => m.membership_status === "active" || m.membership_status === "new_member")
-    .map((m) => ({
-      Member: String(m.full_name),
-      Email: String(m.email),
-      Status: String(m.membership_status),
-      "Required modules": requiredTotal,
-      Note: requiredTotal > 0 ? "See NME page for per-module progress" : "No required modules",
-    }));
-}
-
-export async function buildRosterReport(orgId: string, orgName: string): Promise<{ rows: ReportRow[]; filename: string }> {
-  const res = await fetch(`/api/members?org_id=${encodeURIComponent(orgId)}&scope=roster`);
-  const data = res.ok ? await res.json() : [];
-  const rows = (data as Record<string, unknown>[]).map((m) => ({
-    "Full Name": String(m.full_name),
-    Email: String(m.email),
-    Role: String(m.role),
-    Status: String(m.membership_status),
-    "Class Year": String(m.class_year ?? ""),
-    Major: String(m.major ?? ""),
-    Hometown: String(m.hometown ?? ""),
-    "Payment Status": String(m.payment_status ?? ""),
-    "Attendance %": Number(m.attendance_rate ?? 0),
-  }));
-  return { rows, filename: `${orgName}-roster.csv` };
-}
-
-export async function buildDuesReport(orgId: string): Promise<ReportRow[]> {
-  const res = await fetch(`/api/payments?org_id=${encodeURIComponent(orgId)}`);
-  const data = res.ok ? await res.json() : [];
-  return (data as Array<Record<string, unknown>>).map((p) => ({
-    Member: String((p.member_profiles as Record<string, unknown>)?.full_name ?? "—"),
-    Email: String((p.member_profiles as Record<string, unknown>)?.email ?? "—"),
-    Amount: Number(p.amount),
-    Paid: Number(p.paid_amount ?? 0),
-    Status: String(p.status),
-    "Due Date": p.due_date ? String(p.due_date) : "",
-    "Paid At": p.paid_at ? String(p.paid_at) : "",
-  }));
-}
-
-export async function buildTasksReport(orgId: string): Promise<ReportRow[]> {
-  const res = await fetch(`/api/tasks?org_id=${encodeURIComponent(orgId)}`);
-  const data = res.ok ? await res.json() : [];
-  return (data as Array<Record<string, unknown>>).map((t) => ({
-    Title: String(t.title),
-    Status: String(t.status),
-    Priority: String(t.priority),
-    Assignee: String(t.assignee_name ?? ""),
-    "Due Date": t.due_date ? String(t.due_date) : "",
-  }));
-}
-
-export async function buildPnmReport(orgId: string): Promise<ReportRow[]> {
-  const res = await fetch(`/api/pnm?org_id=${encodeURIComponent(orgId)}`);
-  const data = res.ok ? await res.json() : [];
-  return (data as Array<Record<string, unknown>>).map((p) => ({
-    Name: String(p.full_name),
-    Email: String(p.email ?? ""),
-    Status: String(p.status),
-    "Class Year": String(p.class_year ?? ""),
-    Major: String(p.major ?? ""),
-    Hometown: String(p.hometown ?? ""),
-  }));
-}
-
-export async function buildBudgetReport(orgId: string): Promise<ReportRow[]> {
-  const res = await fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`);
-  const budgets = res.ok ? await res.json() : [];
-  const rows: ReportRow[] = [];
-  for (const b of budgets as Array<Record<string, unknown>>) {
-    for (const l of (b.budget_lines as Array<Record<string, unknown>>) ?? []) {
-      rows.push({
-        Budget: String(b.label),
-        Category: String(l.category),
-        Type: String(l.type),
-        Budgeted: Number(l.budgeted),
-        Actual: Number(l.actual),
-        Variance: Number(l.actual) - Number(l.budgeted),
-      });
-    }
-  }
-  return rows;
-}
+export type ReportRow = Record<string, string | number | boolean | null | undefined>;
 
 export const REPORT_META: Record<string, { title: string; description: string }> = {
   roster: { title: "Roster", description: "Active members with contact and status fields" },
@@ -127,4 +9,35 @@ export const REPORT_META: Record<string, { title: string; description: string }>
   pnm: { title: "PNM pipeline", description: "Recruitment leads and status" },
   budget: { title: "Budget", description: "Budget lines with variance" },
   "semester-rewind": { title: "Semester rewind", description: "Term summary metrics" },
+  attendance: { title: "Attendance", description: "Event RSVPs and check-ins" },
+  reimbursements: { title: "Reimbursements", description: "Reimbursement requests and payment status" },
+  alumni: { title: "Alumni", description: "Alumni contacts and giving history" },
+  waivers: { title: "Waivers", description: "Member waiver status" },
 };
+
+export async function loadReport(type: string, orgId: string, signal?: AbortSignal): Promise<ReportRow[]> {
+  const response = await fetch(`/api/reports/${encodeURIComponent(type)}?orgId=${encodeURIComponent(orgId)}`, { signal });
+  if (!response.ok) throw new Error("The report could not be loaded.");
+  const data = await response.json();
+  return data.rows;
+}
+
+export function serializeReportCsv(rows: ReportRow[]) {
+  const columns = Object.keys(rows[0] ?? {});
+  function cell(value: ReportRow[string]) {
+    let text = String(value ?? "");
+    const formulaPrefix = /^[\u0000-\u0020\s]*[=+@\-＝＋＠－]|^[\t\r\n]/u;
+    if (typeof value === "string" && formulaPrefix.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  }
+  return [columns.map(cell).join(","), ...rows.map((row) => columns.map((key) => cell(row[key])).join(","))].join("\r\n");
+}
+
+export function downloadReportCsv(filename: string, rows: ReportRow[]) {
+  const url = URL.createObjectURL(new Blob([serializeReportCsv(rows)], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}

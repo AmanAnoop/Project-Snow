@@ -8,6 +8,7 @@ import { PlatformAuditPanel } from "@/components/platform-admin/platform-audit-p
 import { PlatformBillingPanel } from "@/components/platform-admin/platform-billing-panel";
 import { PlatformFeatureFlagsPanel } from "@/components/platform-admin/platform-feature-flags-panel";
 import { PlatformUsagePanel } from "@/components/platform-admin/platform-usage-panel";
+import { PlatformOperationsPanel } from "@/components/platform-admin/platform-operations-panel";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, StatCard, Tabs } from "@/components/ui";
@@ -238,6 +239,7 @@ export default function PlatformAdminPage() {
           { id: "orgs", label: "Organizations", count: orgs.length },
           { id: "users", label: "Users", count: platformUsers.length || undefined },
           { id: "audit", label: "Audit log" },
+          { id: "operations", label: "Launch setup" },
           { id: "usage", label: "Usage" },
           { id: "flags", label: "Feature flags" },
           { id: "billing", label: "Billing" },
@@ -265,6 +267,8 @@ export default function PlatformAdminPage() {
             </div>
           </Card>
         </div>
+      ) : tab === "operations" ? (
+        <PlatformOperationsPanel />
       ) : tab === "audit" ? (
         <PlatformAuditPanel />
       ) : tab === "usage" ? (

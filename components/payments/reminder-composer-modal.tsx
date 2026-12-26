@@ -1,16 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Button, Modal, Textarea } from "@/components/ui";
+import { mutate } from "@/lib/client/mutate";
 import type { MemberProfile } from "@/types";
-import type { PaymentWithMember } from "@/components/payments/payment-list";
 
 interface ReminderComposerModalProps {
   open: boolean;
   onClose: () => void;
   orgId: string | null;
-  payments: PaymentWithMember[];
   members: MemberProfile[];
   onSent?: () => void;
 }
@@ -18,11 +17,29 @@ interface ReminderComposerModalProps {
 type AudiencePreset = "all_members" | "unpaid_only" | "overdue_only" | "specific";
 type SendVia = "in_app" | "email" | "both" | "sms" | "all";
 
+interface ReminderCounts {
+  people: number;
+  inApp: number;
+  email: number;
+  text: number;
+  optedOut: number;
+  unreachable: number;
+}
+
+function countWords(c: ReminderCounts): string {
+  const ways = [c.inApp && `${c.inApp} in the app`, c.email && `${c.email} by email`, c.text && `${c.text} by text`].filter(Boolean).join(", ");
+  return [
+    `Goes to ${c.people} ${c.people === 1 ? "person" : "people"}, one message each${ways ? ` (${ways})` : ""}.`,
+    c.optedOut > 0 && `${c.optedOut} opted out of texts.`,
+    c.unreachable > 0 && `${c.unreachable} can't be reached this way.`,
+  ].filter(Boolean).join(" ");
+}
+
 const DEFAULT_MESSAGE =
-  "Hi [First Name], this is a reminder that your dues of $[Amount] are due on [Date]. Please log in to TouseOS to make a payment.";
+  "Hi [First Name], this is a reminder that your dues of $[Amount] are due on [Date]. Please sign in to TouseOS to make a payment.";
 
 export function ReminderComposerModal({
-  open, onClose, orgId, payments, members, onSent,
+  open, onClose, orgId, members, onSent,
 }: ReminderComposerModalProps) {
   const [body, setBody] = useState(DEFAULT_MESSAGE);
   const [audience, setAudience] = useState<AudiencePreset>("unpaid_only");
@@ -34,15 +51,36 @@ export function ReminderComposerModal({
   const [includePaymentPlans, setIncludePaymentPlans] = useState(true);
   const [loading, setLoading] = useState(false);
 
-  const unpaid = useMemo(
-    () => payments.filter((p) => ["pending", "overdue", "partial"].includes(p.status)),
-    [payments],
-  );
+  const [counts, setCounts] = useState<ReminderCounts | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
 
-  const overdue = useMemo(
-    () => payments.filter((p) => p.status === "overdue"),
-    [payments],
-  );
+  // Who it goes to. The count and the send use exactly the same choice.
+  const choice = useMemo(() => ({
+    orgId,
+    audience: { all_members: "all_members", unpaid_only: "unpaid_only", overdue_only: "overdue_only", specific: "individual" }[audience],
+    memberIds: audience === "specific" ? selectedMemberIds : undefined,
+    sendVia,
+    includeHardship,
+    includePaymentPlans,
+  }), [orgId, audience, selectedMemberIds, sendVia, includeHardship, includePaymentPlans]);
+
+  const count = useCallback(async () => {
+    const r = await mutate<ReminderCounts>("/api/payments/remind", { body: { ...choice, preview: true } }, { silent: true, failure: "We couldn't count who this goes to." });
+    return r;
+  }, [choice]);
+
+  useEffect(() => {
+    if (!open || !orgId) return;
+    let current = true;
+    setCounts(null);
+    setCountError(null);
+    void count().then((r) => {
+      if (!current) return;
+      if (r.ok) setCounts(r.data);
+      else setCountError(r.error);
+    });
+    return () => { current = false; };
+  }, [open, orgId, count]);
 
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -67,42 +105,21 @@ export function ReminderComposerModal({
   }
 
   async function send() {
-    if (!orgId || !body.trim()) return;
+    if (!orgId || !body.trim() || !counts) return;
     setLoading(true);
-
-    const audienceMap: Record<AudiencePreset, string> = {
-      all_members: "all_members",
-      unpaid_only: "unpaid_only",
-      overdue_only: "overdue_only",
-      specific: "individual",
-    };
-
-    const res = await fetch("/api/payments/remind", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orgId,
-        body: body.trim(),
-        audience: audienceMap[audience],
-        memberId: audience === "specific" && selectedMemberIds.length === 1
-          ? selectedMemberIds[0]
-          : undefined,
-        memberIds: audience === "specific" && selectedMemberIds.length > 1
-          ? selectedMemberIds
-          : undefined,
-        memberMessages: audience === "specific" ? memberMessages : undefined,
-        sendVia,
-        includeHardship,
-        includePaymentPlans,
-      }),
-    });
+    const r = await mutate<{ message: string }>("/api/payments/remind", {
+      body: { ...choice, body: body.trim(), memberMessages: audience === "specific" ? memberMessages : undefined, expectedCount: counts.people },
+    }, { failure: "No reminders were sent. Try again." });
     setLoading(false);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error((data as { error?: string }).error ?? "Failed to send reminders");
+    if (!r.ok) {
+      // Someone paid, or was added, since the count was shown.
+      if (r.status === 409) {
+        const again = await count();
+        if (again.ok) setCounts(again.data);
+      }
       return;
     }
-    toast.success((data as { message?: string }).message ?? "Reminders sent");
+    toast.success(r.data.message);
     onClose();
     onSent?.();
   }
@@ -119,9 +136,9 @@ export function ReminderComposerModal({
           <Button
             loading={loading}
             onClick={send}
-            disabled={!body.trim() || (audience === "specific" && selectedMemberIds.length === 0)}
+            disabled={!body.trim() || !counts || counts.people === 0}
           >
-            Send reminders
+            {counts && counts.people > 0 ? `Send to ${counts.people} ${counts.people === 1 ? "person" : "people"}` : "Send reminders"}
           </Button>
         </>
       }
@@ -186,11 +203,7 @@ export function ReminderComposerModal({
             </div>
           )}
           <p className="type-small" style={{ color: "var(--color-text-tertiary)", marginTop: 4 }}>
-            {audience === "overdue_only"
-              ? `${overdue.length} overdue charge${overdue.length !== 1 ? "s" : ""}`
-              : audience === "all_members"
-                ? `${members.length} members on roster`
-                : `${unpaid.length} outstanding charge${unpaid.length !== 1 ? "s" : ""}`}
+            {countError ?? (counts ? countWords(counts) : "Counting…")}
           </p>
         </div>
 
@@ -252,7 +265,8 @@ export function ReminderComposerModal({
               ["in_app", "In-app"],
               ["email", "Email"],
               ["sms", "Text message"],
-              ["all", "All channels"],
+              ["both", "App and email"],
+              ["all", "Everything"],
             ] as const).map(([value, label]) => (
               <button
                 key={value}

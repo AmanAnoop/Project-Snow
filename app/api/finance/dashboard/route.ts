@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireFinanceOfficer } from "@/lib/finance-api";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
-import { getConnectAccountStatus, isStripeConnectEnabled } from "@/lib/stripe-connect";
+import { dbError } from "@/lib/api/errors";
+import { loadFinanceSnapshot } from "@/lib/metrics/finance";
+import { loadCardPaymentStatus } from "@/lib/payments/switch";
+import { isBankSyncOn } from "@/lib/plaid";
+import { fetchAllRows } from "@/lib/supabase/paging";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -17,67 +21,38 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .maybeSingle();
 
-  const { data: org } = await auth.supabase
-    .from("organizations")
-    .select("stripe_account_id")
-    .eq("id", orgId)
-    .single();
-
-  let stripeStatus = {
-    enabled: isStripeConnectEnabled(),
-    onboardingComplete: false,
-    chargesEnabled: false,
-  };
-  if (org?.stripe_account_id && stripeStatus.enabled) {
-    try {
-      const s = await getConnectAccountStatus(org.stripe_account_id);
-      stripeStatus = {
-        enabled: true,
-        onboardingComplete: s.detailsSubmitted && s.chargesEnabled,
-        chargesEnabled: s.chargesEnabled,
-      };
-    } catch {
-      /* keep defaults */
-    }
-  }
-
-  const { data: payments } = await auth.supabase
-    .from("payments")
-    .select("id, amount, paid_amount, status, due_date, member_id, payment_items(category, title)")
-    .eq("org_id", orgId);
-
-  const duesRows = (payments ?? []).filter((p) => {
-    const item = Array.isArray(p.payment_items) ? p.payment_items[0] : p.payment_items;
-    return item?.category === "dues" || !item?.category;
-  });
-
-  const duesCollected = duesRows.reduce((s, p) => s + Number(p.paid_amount ?? 0), 0);
-  const duesOwed = duesRows.reduce((s, p) => {
-    const owed = Number(p.amount ?? 0) - Number(p.paid_amount ?? 0);
-    return s + Math.max(0, owed);
-  }, 0);
-  const duesExpected = duesRows.reduce((s, p) => s + Number(p.amount ?? 0), 0);
-
-  const memberStats = {
-    paid: duesRows.filter((p) => p.status === "paid").length,
-    unpaid: duesRows.filter((p) => p.status === "pending" || p.status === "overdue").length,
-    partial: duesRows.filter((p) => p.status === "partial").length,
-    waived: duesRows.filter((p) => p.status === "waived").length,
-    failed: duesRows.filter((p) => p.status === "failed").length,
-  };
-
   const since = new Date();
   since.setMonth(since.getMonth() - 4);
 
-  const { data: txRows } = await auth.supabase
-    .from("finance_transactions")
-    .select("amount, category_key, source, occurred_at")
-    .eq("org_id", orgId)
-    .gte("occurred_at", since.toISOString());
+  let loaded;
+  try {
+    loaded = await Promise.all([
+      loadCardPaymentStatus(orgId),
+      // The same numbers Dues, Home, Admin and Health show.
+      loadFinanceSnapshot(auth.supabase, orgId),
+      fetchAllRows<{ id: string; status: string }>(() => auth.supabase.from("payments").select("id, status").eq("org_id", orgId)),
+      fetchAllRows<{ id: string; amount: number; category_key: string | null; source: string }>(() => auth.supabase.from("finance_transactions")
+        .select("id, amount, category_key, source").eq("org_id", orgId).gte("occurred_at", since.toISOString())),
+    ]);
+  } catch (err) {
+    return dbError(err, { where: "GET /api/finance/dashboard" });
+  }
+  const [cards, { summary }, charges, transactions] = loaded;
+  const failed = charges.error ?? transactions.error;
+  if (failed) return dbError(failed, { where: "GET /api/finance/dashboard" });
+
+  const count = (...statuses: string[]) => (charges.data ?? []).filter((p) => statuses.includes(p.status)).length;
+  const memberStats = {
+    paid: count("paid"),
+    unpaid: count("pending", "overdue"),
+    partial: count("partial"),
+    waived: count("waived"),
+    failed: count("failed"),
+  };
 
   let totalSpent = 0;
   const spendByCategory: Record<string, number> = {};
-  for (const t of txRows ?? []) {
+  for (const t of transactions.data ?? []) {
     if (t.source === "plaid" && Number(t.amount) < 0) {
       const spend = Math.abs(Number(t.amount));
       totalSpent += spend;
@@ -112,33 +87,34 @@ export async function GET(request: Request) {
       return { key: c.key, label: c.label, budgeted, actual, pct, health };
     });
 
-  const balance = Number(settings?.plaid_balance_current ?? 0);
+  // With bank sync off there is no balance, and nothing worked out from one.
+  const bankOn = isBankSyncOn() && settings?.plaid_status != null && settings.plaid_status !== "disconnected";
+  const balance = bankOn ? Number(settings?.plaid_balance_current ?? 0) : null;
   const threshold = settings?.balance_alert_threshold != null
     ? Number(settings.balance_alert_threshold)
     : null;
-  const balanceAlert = threshold != null && balance < threshold;
+  const balanceAlert = balance != null && threshold != null && balance < threshold;
 
   const burnPerDay = totalSpent / Math.max(1, Math.ceil((Date.now() - since.getTime()) / 86400000));
   const daysLeftInSemester = 90;
-  const projectedBalance = balance - burnPerDay * daysLeftInSemester + duesOwed * 0.5;
+  const projectedBalance = balance == null ? null : balance - burnPerDay * daysLeftInSemester + summary.outstanding * 0.5;
 
   return NextResponse.json({
     settings,
     needsSetup: !settings?.setup_completed_at,
     plaid: {
-      status: settings?.plaid_status ?? "disconnected",
+      on: isBankSyncOn(),
+      status: bankOn ? settings?.plaid_status : "disconnected",
       institutionName: settings?.plaid_institution_name,
-      lastSyncedAt: settings?.plaid_last_synced_at,
-      balanceCurrent: settings?.plaid_balance_current,
-      balanceAvailable: settings?.plaid_balance_available,
-      expired: settings?.plaid_status === "expired" || settings?.plaid_status === "error",
+      lastSyncedAt: bankOn ? settings?.plaid_last_synced_at : null,
+      expired: bankOn && (settings?.plaid_status === "expired" || settings?.plaid_status === "error"),
     },
-    stripe: stripeStatus,
+    cards: { canPay: cards.canPay, reason: cards.reason },
     stats: {
       bankBalance: balance,
-      duesCollected,
-      duesOutstanding: duesOwed,
-      duesExpected,
+      duesCollected: summary.collected,
+      duesOutstanding: summary.outstanding,
+      duesExpected: summary.charged,
       totalSpent,
       balanceAlert,
     },

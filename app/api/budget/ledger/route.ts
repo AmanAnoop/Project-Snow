@@ -1,13 +1,9 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole } from "@/lib/api-org-role";
-import { can, type RoleName } from "@/lib/permissions";
-import { buildFinanceLedger, normalizePaymentsForLedger, PAYMENT_SELECT } from "@/lib/budget-sync";
-
-function canViewBudget(role: RoleName | null): boolean {
-  if (!role) return false;
-  return can(role, "manage_budget") || can(role, "view_payments") || can(role, "manage_payments");
-}
+import { requireAnyPermission } from "@/lib/finance-permissions";
+import { buildFinanceLedger, normalizePaymentsForLedger, PAYMENT_SELECT, type PaymentWithItem } from "@/lib/budget-sync";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -17,20 +13,17 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, orgId);
-  if (!role || !canViewBudget(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, "manage_budget", "view_payments", "manage_payments");
+  if (denied) return denied;
 
   const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
-    supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId),
-    supabase.from("philanthropy_campaigns").select("raised_amount").eq("org_id", orgId),
-    supabase.from("reimbursements").select("id, amount, status, category").eq("org_id", orgId),
+    fetchAllRows<PaymentWithItem & { id: string }>(() => supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId)),
+    fetchAllRows<{ id: string; raised_amount: number | null }>(() => supabase.from("philanthropy_campaigns").select("id, raised_amount").eq("org_id", orgId)),
+    fetchAllRows<{ id: string; amount: number; status: string; category: string }>(() => supabase.from("reimbursements").select("id, amount, status, category").eq("org_id", orgId)),
   ]);
 
-  if (paymentsRes.error) {
-    return NextResponse.json({ error: paymentsRes.error.message }, { status: 500 });
-  }
+  const failed = paymentsRes.error ?? campaignsRes.error ?? reimbsRes.error;
+  if (failed) return dbError(failed, { where: "GET /api/budget/ledger" });
 
   const philanthropyRaised = (campaignsRes.data ?? []).reduce(
     (s, c) => s + Number(c.raised_amount ?? 0),

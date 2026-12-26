@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingInDatabase } from "@/lib/metrics/finance";
+import { fetchAllRows } from "@/lib/supabase/paging";
 
 /** Shared chapter counts (org_metrics RPC, migration 074). */
 export interface OrgMetrics {
@@ -47,18 +49,20 @@ export function orgMetricsFromJson(j: Record<string, unknown>): OrgMetrics {
 export async function loadOrgMetrics(supabase: SupabaseClient, orgId: string): Promise<OrgMetrics> {
   const { data, error } = await supabase.rpc("org_metrics", { p_org_id: orgId });
   if (!error && data) return orgMetricsFromJson(data as Record<string, unknown>);
+  if (error && !isMissingInDatabase(error)) throw error;
 
   // Database without migration 074: same definitions, counted here.
   const [roster, accounts, reimbs, tasks, nme] = await Promise.all([
-    supabase.from("member_profiles").select("membership_status").eq("org_id", orgId),
+    fetchAllRows<{ id: string; membership_status: string }>(() => supabase.from("member_profiles").select("id, membership_status").eq("org_id", orgId)),
     supabase.from("org_members").select("id", { count: "exact", head: true }).eq("org_id", orgId).neq("status", "removed"),
-    supabase.from("reimbursements").select("status, amount").eq("org_id", orgId),
-    supabase.from("tasks").select("status").eq("org_id", orgId),
+    fetchAllRows<{ id: string; status: string; amount: number }>(() => supabase.from("reimbursements").select("id, status, amount").eq("org_id", orgId)),
+    fetchAllRows<{ id: string; status: string }>(() => supabase.from("tasks").select("id, status").eq("org_id", orgId)),
     supabase.from("nme_modules").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("is_required", true),
   ]);
-  const rows = (roster.data ?? []) as Array<{ membership_status: string }>;
-  const r = (reimbs.data ?? []) as Array<{ status: string; amount: number }>;
-  const t = (tasks.data ?? []) as Array<{ status: string }>;
+  for (const part of [roster, accounts, reimbs, tasks, nme]) if (part.error) throw part.error;
+  const rows = roster.data ?? [];
+  const r = reimbs.data ?? [];
+  const t = tasks.data ?? [];
   const pending = r.filter((x) => isPendingReimbursement(x.status));
   return {
     rosterTotal: rows.filter((m) => !["removed", "pending_invite"].includes(m.membership_status)).length,
