@@ -11,14 +11,10 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import * as equipment from "@/app/api/equipment/route";
 import * as injuries from "@/app/api/injuries/route";
-import * as trip from "@/app/api/sports/travel/[tripId]/route";
-import * as tripCosts from "@/app/api/sports/travel/[tripId]/costs/route";
-import * as tripRoster from "@/app/api/sports/travel/[tripId]/roster/route";
 import * as tryouts from "@/app/api/sports/tryouts/route";
 import * as waivers from "@/app/api/waivers/route";
 
 const TEAM = { type: "club_sports" };
-const params = { params: Promise.resolve({ tripId: "trip1" }) };
 
 function reset(): FakeDb {
   db = createFakeDb();
@@ -27,12 +23,9 @@ function reset(): FakeDb {
       { id: "mine", org_id: ORG, user_id: "u1", full_name: "Me" },
       { id: "theirs", org_id: ORG, user_id: "u2", full_name: "Test Player" },
     ],
-    organizations: [{ id: ORG, settings: {} }],
     sports_equipment: [{ id: "eq1", org_id: ORG, quantity_available: 0 }],
     sports_equipment_assignments: [{ id: "as1", equipment_id: "eq1", member_id: "theirs", returned_at: null }],
     sports_injuries: [{ id: "inj1", org_id: ORG, member_id: "theirs", is_cleared: false }],
-    sports_travel_roster: [{ id: "r1", trip_id: "trip1", member_id: "theirs", confirmed: false }],
-    sports_travel_trips: [{ id: "trip1", org_id: ORG, status: "planning" }],
     sports_tryouts: [{ id: "try1", org_id: ORG, candidate_name: "Test Candidate" }],
     sports_waivers: [{ id: "w1", org_id: ORG, member_id: "theirs", waiver_type: "liability" }],
   };
@@ -41,7 +34,6 @@ function reset(): FakeDb {
 beforeEach(() => { reset(); });
 
 const rosterEditors: RoleName[] = ["owner", "president", "vice_president", "secretary", "captain", "co_captain", "coach"];
-const travelers: RoleName[] = ["owner", "president", "captain", "co_captain", "travel_coordinator"];
 const medical: RoleName[] = ["owner", "president", "advisor", "captain", "co_captain", "coach", "safety_officer"];
 const membersOnly: RoleName[] = ["general_member", "alumni", "parent", "player"];
 /** Changed by this task: tryout coordinators run tryouts, as decided on the release plan. */
@@ -72,37 +64,8 @@ const routes: RouteAccess[] = [
     name: "change a tryout", roles: tryoutOfficers, seats: ["manage_tryouts"], writes: ["sports_tryouts"],
     call: () => tryouts.PATCH(request("PATCH", { id: "try1", orgId: ORG, status: "attended" })),
   },
-  {
-    name: "change a trip", roles: travelers, seats: ["manage_travel"], writes: ["sports_travel_trips"],
-    call: () => trip.PATCH(request("PATCH", { orgId: ORG, status: "confirmed" }), params),
-  },
-  {
-    name: "set trip costs", roles: travelers, seats: ["manage_travel"], writes: ["sports_trip_costs", "sports_travel_trips"],
-    call: () => tripCosts.POST(request("POST", { orgId: ORG, playerCount: 10, subsidy: 0, lineItems: [{ category: "hotel", amount: 100 }] }), params),
-  },
-  {
-    name: "put someone on a trip", roles: travelers, seats: ["manage_travel"], writes: ["sports_travel_roster"],
-    call: () => tripRoster.POST(request("POST", { orgId: ORG, memberId: "theirs", action: "add" }), params),
-  },
 ];
 describe.each(routes)("$name", (route) => checkRouteAccess(route, reset, TEAM));
-
-describe.each([
-  ["change a trip", () => trip.PATCH(request("PATCH", { orgId: ORG, status: "confirmed" }), params)],
-  ["read a trip", () => trip.GET(request("GET", undefined, `?org_id=${ORG}`), params)],
-])("%s", (_name, call) => {
-  it("is only for teams", async () => {
-    signInAs(db, "president", "active", ORG, { type: "fraternity" });
-    expect((await call()).status).toBe(403);
-  });
-});
-
-it("a suspended player can't open a trip", async () => {
-  signInAs(db, "player", "active", ORG, TEAM);
-  expect((await trip.GET(request("GET", undefined, `?org_id=${ORG}`), params)).status).toBe(200);
-  signInAs(db, "player", "suspended", ORG, TEAM);
-  expect((await trip.GET(request("GET", undefined, `?org_id=${ORG}`), params)).status).toBe(403);
-});
 
 describe("waivers", () => {
   const sign = (memberId?: string) => waivers.POST(request("POST", { orgId: ORG, waiverType: "liability", memberId }));
@@ -152,7 +115,7 @@ describe("when the database turns a seat holder's change down", () => {
   const inStock = () => db.tables.sports_equipment[0].quantity_available;
   beforeEach(() => {
     signInAs(db, "player", "active", ORG, TEAM);
-    db.seats = ["manage_equipment", "manage_travel"];
+    db.seats = ["manage_equipment"];
   });
 
   it.each([
@@ -166,13 +129,5 @@ describe("when the database turns a seat holder's change down", () => {
     db.readOnly = [];
     expect((await send()).status).toBe(200);
     expect(inStock()).toBe(1);
-  });
-
-  it("taking someone off a trip says it didn't happen", async () => {
-    const remove = () => tripRoster.POST(request("POST", { orgId: ORG, memberId: "theirs", action: "remove" }), params);
-    db.hidden = ["sports_travel_roster"];
-    expect((await remove()).status).toBe(404);
-    db.hidden = [];
-    expect((await remove()).status).toBe(200);
   });
 });

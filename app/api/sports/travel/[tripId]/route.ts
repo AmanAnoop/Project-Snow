@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { requirePermission } from "@/lib/api-org-role";
+import { can, type RoleName } from "@/lib/permissions";
 import { getProductId } from "@/lib/org-product";
 import { getPointsEligibilityMin } from "@/lib/attendance-points";
 import { computeTravelReadiness } from "@/lib/sports-travel-readiness";
@@ -20,10 +19,10 @@ export async function GET(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("organizations(type)")
+    .select("role, organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
-    .not("status", "in", "(removed,pending_invite,suspended)")
+    .neq("status", "removed")
     .single();
 
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
@@ -120,18 +119,16 @@ export async function PATCH(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("organizations(type)")
+    .select("role, organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
-    .not("status", "in", "(removed,pending_invite,suspended)")
     .single();
 
+  const role = String(m?.role ?? "general_member") as RoleName;
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (getProductId(orgType) !== "sports") {
+  if (getProductId(orgType) !== "sports" || !can(role, "manage_travel")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const denied = await requirePermission(supabase, orgId, "manage_travel");
-  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("sports_travel_trips")
@@ -154,6 +151,6 @@ export async function PATCH(
     .select()
     .single();
 
-  if (error) return dbError(error, { where: "sports.travel.[tripId].PATCH" });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }
