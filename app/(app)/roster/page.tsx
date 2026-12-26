@@ -20,6 +20,8 @@ import { summarizePlan, type ImportPlan } from "@/components/roster/roster-impor
 import { useRouter } from "next/navigation";
 import { isSportsOrg } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { AddMemberSheet } from "@/components/members/add-member-sheet";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -39,6 +41,9 @@ const PAYMENT_OPTIONS = [
 
 export default function RosterPage() {
   const { orgId, orgType, role: myRole, loading: orgLoading } = useOrg();
+  // Behind short_menu: one sheet to add a member (#280).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quickInvite = quickSheets?.canInvite === true;
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [invitedMembers, setInvitedMembers] = useState<MemberProfile[]>([]);
   const [rosterTab, setRosterTab] = useState<"roster" | "invited">("roster");
@@ -50,6 +55,7 @@ export default function RosterPage() {
   const [paymentFilter, setPaymentFilter] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [massInviteOpen, setMassInviteOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
   const [bulkEmails, setBulkEmails] = useState("");
@@ -264,14 +270,22 @@ export default function RosterPage() {
         action={canEditRoster ? (
           <div className="flex gap-2 flex-wrap">
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
-            <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
-              Invite members
-            </Button>
+            {quickInvite ? (
+              <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setAddOpen(true)}>
+                {isSportsOrg(orgType) ? "Add a player" : "Add a member"}
+              </Button>
+            ) : (
+              <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
+                Invite members
+              </Button>
+            )}
             <ActionMenu
               label="More"
               variant="secondary"
               items={[
-                { label: "Invite one person", onClick: () => setInviteOpen(true) },
+                quickInvite
+                  ? { label: "Invite several people", onClick: () => setMassInviteOpen(true) }
+                  : { label: "Invite one person", onClick: () => setInviteOpen(true) },
                 { label: "Join night QR code", onClick: () => router.push("/roster/join-night") },
                 { label: importing ? "Reading the file…" : "Import from CSV", onClick: () => importRef.current?.click(), disabled: importing },
                 ...(lastImportId ? [{ label: undoing ? "Undoing…" : "Undo last import", onClick: undoLastImport, disabled: undoing }] : []),
@@ -363,6 +377,21 @@ export default function RosterPage() {
           preview={importPreview}
           onClose={closeImport}
           onImported={handleImported}
+        />
+      )}
+
+      {orgId && quickInvite && (
+        <AddMemberSheet
+          key={orgId}
+          open={addOpen}
+          onClose={() => setAddOpen(false)}
+          orgId={orgId}
+          role={isSportsOrg(orgType) ? "player" : "general_member"}
+          canText={twilioLive === true}
+          onInvited={(message) => {
+            toast.success(message);
+            loadMembers(orgId);
+          }}
         />
       )}
 
