@@ -1,16 +1,10 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
+import { plainError } from "@/lib/api/plain-error";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
-async function getRole(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+const NOT_RETURNED = "We couldn't mark that as returned. It is still signed out.";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -26,7 +20,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("item_name");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "equipment.GET" });
 
   const ids = (items ?? []).map((i) => i.id);
   let assignments: unknown[] = [];
@@ -61,10 +55,8 @@ export async function POST(request: Request) {
   const { orgId, action } = body;
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await getRole(supabase, user.id, orgId);
-  if (!can(role, "manage_equipment") && !can(role, "admin")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_equipment");
+  if (denied) return denied;
 
   if (action === "add_item") {
     const { itemName, category, quantityTotal, storageLocation, notes } = body;
@@ -78,7 +70,7 @@ export async function POST(request: Request) {
       storage_location: storageLocation || null,
       notes: notes || null,
     }).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "equipment.POST" });
     return NextResponse.json({ item: data }, { status: 201 });
   }
 
@@ -136,15 +128,17 @@ export async function POST(request: Request) {
 
     if (!a) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
 
-    const { error } = await supabase
+    const { data: returned, error } = await supabase
       .from("sports_equipment_assignments")
       .update({
         returned_at: new Date().toISOString(),
         condition: condition ?? "good",
       })
-      .eq("id", assignmentId);
+      .eq("id", assignmentId)
+      .select("id");
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "equipment.POST" });
+    if (!returned?.length) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
 
     const { data: equip } = await supabase
       .from("sports_equipment")
@@ -175,10 +169,12 @@ export async function POST(request: Request) {
         .eq("id", assignmentId)
         .maybeSingle();
       if (!a) continue;
-      await supabase
+      const { data: returned } = await supabase
         .from("sports_equipment_assignments")
         .update({ returned_at: new Date().toISOString(), condition: "good" })
-        .eq("id", assignmentId);
+        .eq("id", assignmentId)
+        .select("id");
+      if (!returned?.length) continue;
       const { data: equip } = await supabase
         .from("sports_equipment")
         .select("quantity_available")
@@ -192,6 +188,7 @@ export async function POST(request: Request) {
       }
       count += 1;
     }
+    if (assignmentIds.length > 0 && count === 0) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
     return NextResponse.json({ returned: count });
   }
 
@@ -239,7 +236,10 @@ async function issueOne(
     .select("*, member_profiles(full_name), sports_equipment(item_name)")
     .single();
 
-  if (error) return { error: error.message, status: 500 };
+  if (error) {
+    const failed = plainError(error);
+    return { error: failed.message, status: failed.status };
+  }
 
   await supabase
     .from("sports_equipment")
