@@ -32,7 +32,7 @@ import {
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
-import { ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -66,6 +66,8 @@ export default function ReimbursementsPage() {
   const { access: quickSheets } = useQuickSheets(orgId);
   const quick = quickSheets !== null;
   const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep what moved to the full form.
+  const [quickRound, setQuickRound] = useState(0);
   const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
   // The Create button links here with ?new=1 to request one. Every member can.
   useOpenFromLink(accessLoading ? null : true, openSubmit);
@@ -616,11 +618,19 @@ export default function ReimbursementsPage() {
       </Modal>
       {orgId && quick && (
         <ReimbursementSheet
-          key={orgId}
+          key={`${orgId}-${quickRound}`}
           open={quickOpen}
           onClose={() => setQuickOpen(false)}
           orgId={orgId}
           upload={uploadForSheet}
+          onMore={(values) => {
+            const next = fullFormFromSheet(values);
+            setForm(next.form);
+            setReceiptFile(next.receiptFile);
+            setQuickOpen(false);
+            setQuickRound((n) => n + 1);
+            setSubmitOpen(true);
+          }}
           events={events}
           onUnclear={() => load(orgId)}
           onSent={() => {

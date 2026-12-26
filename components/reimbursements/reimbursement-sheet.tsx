@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, FileText } from "lucide-react";
-import { Input, QuickSheet, Select, Textarea, type QuickStep } from "@/components/ui";
+import { Button, Input, QuickSheet, Select, Textarea, type QuickStep } from "@/components/ui";
 
 /**
  * Ask for your money back in three steps (#294): a photo of the receipt, the
@@ -32,12 +32,17 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** What the receipts bucket takes (migration 003). */
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
+/** Spaces at the ends and one dollar sign in front are fine. Anything else stays, so "12$50", "$ 24" or "1 200" is refused. */
+function amountText(raw: string): string {
+  return raw.trim().replace(/^\$/, "");
+}
+
 /**
  * The amount typed, as dollars and cents, or null when it isn't one.
  * Commas only count as thousands (1,200.50), so "12,50" is never read as 1250.
  */
 export function parseAmount(raw: string): string | null {
-  const text = raw.replace(/[$\s]/g, "");
+  const text = amountText(raw);
   const normal = text.startsWith(".") ? `0${text}` : text;
   if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(normal)) return null;
   const plain = normal.replace(/,/g, "");
@@ -45,7 +50,7 @@ export function parseAmount(raw: string): string | null {
 }
 
 export function amountProblem(raw: string): string | undefined {
-  const text = raw.replace(/[$\s]/g, "");
+  const text = amountText(raw);
   if (/^\d+,\d{2}$/.test(text)) return "Use a dot for cents, like 12.50.";
   const amount = parseAmount(raw);
   if (amount === null) return "Enter the amount, like 24.50.";
@@ -55,6 +60,25 @@ export function amountProblem(raw: string): string | undefined {
 
 /** Always shows cents, so 24.5 reads $24.50. */
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+
+/**
+ * What the full form starts with after More options. An amount the sheet
+ * wouldn't take is left empty, because the full form would otherwise save
+ * a different number than the one typed.
+ */
+export function fullFormFromSheet(values: ReimbursementValues) {
+  return {
+    form: {
+      amount: parseAmount(values.amount) ?? "",
+      category: values.category,
+      description: values.description,
+      eventId: values.eventId,
+      receiptUrl: "",
+      budgetLineId: "",
+    },
+    receiptFile: values.file,
+  };
+}
 
 const UNCLEAR = "Couldn't tell if it went through. Check your requests before sending again.";
 
@@ -71,6 +95,8 @@ export interface ReimbursementSheetProps {
   onSent: () => void;
   /** When it's unclear whether it went through: reload the list so they can check. */
   onUnclear?: () => void;
+  /** Close this sheet and open the full form, which also has the budget line, carrying what was entered. */
+  onMore?: (values: ReimbursementValues) => void;
 }
 
 function useObjectUrl(file: File | null) {
@@ -96,9 +122,28 @@ function ReceiptPreview({ file }: { file: File }) {
   );
 }
 
-export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], onSent, onUnclear }: ReimbursementSheetProps) {
+export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], onSent, onUnclear, onMore }: ReimbursementSheetProps) {
   // The receipt already saved, so a second try doesn't upload it again.
   const saved = useRef<{ file: File; path: string } | null>(null);
+  // Moving to the full form while a request is on its way could send it twice.
+  const [sending, setSending] = useState(false);
+  // After "couldn't tell if it went through", the full form would send it again without this request's key.
+  const [unclear, setUnclear] = useState(false);
+  const more = (values: ReimbursementValues) =>
+    onMore && unclear ? (
+      <p className="text-[13px] text-muted">Check your requests before using the full form, in case this one went through.</p>
+    ) : onMore ? (
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal py-2 text-left"
+        disabled={sending}
+        onClick={() => onMore(values)}
+      >
+        <span className="text-[13px]">More options</span>
+        <span className="text-[12px] font-normal text-muted">Pick a budget line in the full form</span>
+      </Button>
+    ) : null;
 
   const steps: QuickStep<ReimbursementValues>[] = [
     {
@@ -180,6 +225,7 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
               options={events.map((ev) => ({ value: ev.id, label: ev.title }))}
             />
           )}
+          {more(values)}
         </div>
       ),
       check: (v) => amountProblem(v.amount) ?? (v.description.trim() ? undefined : "Say what it was for."),
@@ -205,12 +251,24 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
             <p className="text-[13px] text-warning">No receipt yet. Nobody can approve it until you add one from the request.</p>
           )}
           <p className="text-[13px] text-muted">You can follow it here: sent, approved, then paid.</p>
+          {more(values)}
         </div>
       ),
     },
   ];
 
-  async function submit(values: ReimbursementValues): Promise<string | undefined> {
+  async function submit(values: ReimbursementValues, { clientKey }: { clientKey: string }): Promise<string | undefined> {
+    setSending(true);
+    try {
+      const reason = await send(values, clientKey);
+      setUnclear(reason === UNCLEAR);
+      return reason;
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function send(values: ReimbursementValues, clientKey: string): Promise<string | undefined> {
     let receiptUrl: string | null = null;
     if (values.file) {
       if (saved.current?.file === values.file) {
@@ -239,6 +297,8 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
           description: values.description.trim(),
           eventId: values.eventId || null,
           receiptUrl,
+          // The same on every try of this request, so the server can save it once (#211).
+          client_key: clientKey,
         }),
       });
     } catch {
