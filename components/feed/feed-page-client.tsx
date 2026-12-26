@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { FeedComposer } from "@/components/feed/feed-composer";
 import { FeedUpcomingEvents } from "@/components/feed/feed-upcoming-events";
-import { Badge, Button, Card, EmptyState, Modal } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorState, Modal } from "@/components/ui";
 import { timeAgo } from "@/lib/utils";
 import { Bell, Star, Trash2 } from "lucide-react";
 
@@ -30,12 +30,15 @@ export function FeedPageClient({
   orgName,
   isOfficer,
   timeline,
+  failed,
   upcomingEvents,
 }: {
   orgId: string;
   orgName: string;
   isOfficer: boolean;
   timeline: FeedItem[];
+  /** Some of it could not be read, so what is shown may not be everything. */
+  failed: boolean;
   upcomingEvents: UpcomingEvent[];
 }) {
   const router = useRouter();
@@ -78,7 +81,13 @@ export function FeedPageClient({
       <FeedUpcomingEvents events={upcomingEvents} />
 
       <div className="ds-page-stack" style={{ marginTop: 24 }}>
-        {timeline.length === 0 && upcomingEvents.length === 0 ? (
+        {failed && (
+          <ErrorState
+            title={timeline.length === 0 && upcomingEvents.length === 0 ? "The feed didn't load" : "Some of the feed didn't load"}
+            onRetry={() => router.refresh()}
+          />
+        )}
+        {timeline.length === 0 && upcomingEvents.length === 0 && !failed ? (
           <EmptyState
             icon={<Bell size={24} />}
             title="Feed is empty"

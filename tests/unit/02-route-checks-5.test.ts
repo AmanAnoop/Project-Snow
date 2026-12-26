@@ -5,7 +5,12 @@ import { ALL_ROLES, checkRouteAccess, ORG, OTHER_ORG, request, signInAs, type Ro
 
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => fakeClient(db, "user"),
+  createClient: async () => {
+    const client = fakeClient(db, "user");
+    // The three lists migration 272 adds for reading elections have their own database tests.
+    const lists = ["club_election_results", "my_club_votes", "club_election_states"];
+    return { ...client, rpc: async (fn: string, args: Record<string, unknown>) => (lists.includes(fn) ? { data: [], error: null } : client.rpc(fn, args)) };
+  },
   createServiceClient: async () => fakeClient(db, "service"),
 }));
 

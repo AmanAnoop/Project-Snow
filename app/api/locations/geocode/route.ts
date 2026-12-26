@@ -14,7 +14,8 @@ export async function GET(request: Request) {
 
   const token = getMapboxToken();
   if (!token) {
-    return NextResponse.json({ suggestions: [], hint: "Mapbox not configured" });
+    // Not set up: say so, so the field can tell people instead of showing nothing.
+    return NextResponse.json({ suggestions: [], hint: "Mapbox not configured", notReady: true });
   }
 
   const url = new URL(

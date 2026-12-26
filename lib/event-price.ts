@@ -6,16 +6,29 @@ export type SuggestedPrice = { ok: true; value: number | null } | { ok: false; e
 /** Reads a typed price: blank means no price, 0 means free. */
 export function parseSuggestedPrice(input: unknown): SuggestedPrice {
   if (input === null || input === undefined) return { ok: true, value: null };
+  const invalid = { ok: false, error: "Enter the price per person as a decimal, such as 25 or 24.50." } as const;
+  if (typeof input !== "number" && typeof input !== "string") return invalid;
+  if (typeof input === "number") {
+    if (!Number.isFinite(input) || input < 0) return invalid;
+    // Small numbers can stringify with an exponent. They already round to zero.
+    if (input < 0.005) return { ok: true, value: 0 };
+  }
   const text = String(input).trim();
   if (text === "") return { ok: true, value: null };
-  const amount = Number(text);
-  if (!Number.isFinite(amount) || amount < 0) {
-    return { ok: false, error: "Enter the price per person as a number, such as 25." };
-  }
-  if (amount > MAX_SUGGESTED_PRICE) {
+  if (typeof input === "number" && input > MAX_SUGGESTED_PRICE) {
     return { ok: false, error: "That price per person is too high." };
   }
-  return { ok: true, value: Math.round(amount * 100) / 100 };
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return invalid;
+
+  const [whole, fraction = ""] = text.split(".");
+  const dollars = Number(whole);
+  if (dollars > MAX_SUGGESTED_PRICE || (dollars === MAX_SUGGESTED_PRICE && /[1-9]/.test(fraction))) {
+    return { ok: false, error: "That price per person is too high." };
+  }
+  // Read the cents and rounding digit separately so a price like 1.005 rounds up.
+  const cents = Number(fraction.slice(0, 2).padEnd(2, "0"));
+  const roundUp = (fraction[2] ?? "0") >= "5" ? 1 : 0;
+  return { ok: true, value: (dollars * 100 + cents + roundUp) / 100 };
 }
 
 /** "Free", "$25 per person" or "$24.50 per person". */
