@@ -2,6 +2,11 @@ import { notFound } from "next/navigation";
 import { LocalTime } from "@/components/ui";
 import Link from "next/link";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { GuestReplyForm } from "@/components/events/guest-reply-form";
+import { GuestOnlyEvent } from "@/components/events/guest-only-event";
+import { fastEventsOn } from "@/app/api/events/fast-event";
+import { guestRepliesShown, type GuestView } from "@/lib/event-guest-reply";
+import { DEFAULT_TIME_ZONE } from "@/lib/datetime";
 import { publicEventCoverUrl } from "@/lib/event-cover";
 import { Badge } from "@/components/ui";
 import {
@@ -33,7 +38,14 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
     legacyGoingCount = (rsvps ?? []).filter((r: { status: string }) => r.status === "going").length;
   }
 
-  if (error || !event) notFound();
+  // Guest replies by link (`fast_events`), decided here so the page is plain
+  // when they're off. An invite-only event that takes them shows only what a
+  // guest may see (no place, no address); anything else not public is a 404.
+  const guests = await guestRepliesFor(id);
+  if (error || !event) {
+    if (!guests) notFound();
+    return <GuestOnlyEvent eventId={id} head={guests.view} timeZone={guests.timeZone} />;
+  }
 
   const evt = event as Record<string, unknown>;
   const org = evt.organizations as Record<string, unknown>;
@@ -80,8 +92,8 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
       </div>
 
       <div className="max-w-lg mx-auto px-4 py-6 space-y-5">
-        {/* RSVP CTA */}
-        {Boolean(evt.rsvp_enabled) && !isPast && (
+        {/* RSVP CTA: members sign in; guests use the form below when it's on */}
+        {Boolean(evt.rsvp_enabled) && !isPast && !guests?.view.open && (
           <Link href={`/events/${id}`}>
             <button
               className="w-full py-3.5 rounded-xl font-semibold text-white text-base transition-all hover:opacity-90 active:scale-95"
@@ -144,6 +156,9 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
           <span>{goingCount} {goingCount === 1 ? "person" : "people"} going</span>
         </div>
 
+        {/* Reply by link, no account (only when the event allows it) */}
+        {!isPast && guests && <GuestReplyForm eventId={id} timeZone={guests.timeZone} />}
+
         {/* Description */}
         {Boolean(evt.description) && (
           <div>
@@ -161,6 +176,22 @@ export default async function PublicEventPage({ params }: { params: Promise<{ id
       </div>
     </div>
   );
+}
+
+/** The guest view and the chapter's time zone, when this event takes replies by link. */
+async function guestRepliesFor(eventId: string): Promise<{ view: GuestView; timeZone: string } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(eventId)) return null;
+  try {
+    const service = await createServiceClient();
+    let orgId: string | null = null;
+    const view = await guestRepliesShown(service, eventId, async (org) => { orgId = org; return fastEventsOn(service, org); });
+    if (!view || !orgId) return null;
+    const { data } = await service.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+    return { view, timeZone: (data?.timezone as string | null) || DEFAULT_TIME_ZONE };
+  } catch (cause) {
+    console.error("[p] guest replies not loaded", cause);
+    return null;
+  }
 }
 
 /**

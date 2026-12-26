@@ -49,7 +49,7 @@ export function usePushNotifications() {
       return false;
     }
     if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
-      toast.error("Phone and browser alerts are not set up yet.");
+      toast.error("Phone and browser alerts are not set up yet. Ask the TouseOS team to turn them on.");
       return false;
     }
     setLoading(true);

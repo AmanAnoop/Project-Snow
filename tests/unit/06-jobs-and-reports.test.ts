@@ -160,8 +160,8 @@ it("leaves messages waiting for setup without marking the scheduled job as faile
     processed: 0,
     skipped: 2,
     errors: [
-      "Message id: Texting is not set up yet, so the text is waiting. The chapter owner can finish setup in Settings.",
-      "Message id: Email is not set up yet, so the email is waiting. The chapter owner can finish setup in Settings.",
+      "Message id: Texting is not set up yet, so the text is waiting. Ask the TouseOS team to turn it on.",
+      "Message id: Email is not set up yet, so the email is waiting. Ask the TouseOS team to turn it on.",
     ],
   });
   expect((await scheduledMessages(request)).status).toBe(200);
