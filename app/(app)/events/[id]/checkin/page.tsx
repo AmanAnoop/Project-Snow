@@ -3,29 +3,18 @@ import { formatDate } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { BrowserQRCodeReader } from "@zxing/browser";
 import { useParams } from "next/navigation";
 import {
-  Camera, Check, CheckCircle2, Download, List, QrCode, Search, X, XCircle,
+  Check, Download, List, QrCode, Search, X,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Avatar, Button, Card, Input, Skeleton,
+  Alert, Avatar, Button, Input, Skeleton,
 } from "@/components/ui";
+import { DoorScanner } from "@/components/events/door-scanner";
+import { askDoor, isTicketCode, type DoorAnswer } from "@/lib/event-door";
 import { walkInMatches } from "./walk-in-match";
-
-/** What the door's server route answers. */
-interface DoorAnswer {
-  result?: "checked_in" | "already" | "undone" | "not_checked_in";
-  kind?: "rsvp" | "pnm";
-  id?: string;
-  name?: string | null;
-  checkedInAt?: string | null;
-  pointsAwarded?: number;
-  row?: Attendee;
-  error?: string;
-}
 
 /** How often the door screen refreshes, so several phones see the same numbers. */
 const LIVE_REFRESH_MS = 5000;
@@ -68,23 +57,20 @@ export default function CheckInPage() {
   const [roster, setRoster] = useState<RosterMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"list" | "qr">("list");
-  const [scanning, setScanning] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const qrReaderRef = useRef<BrowserQRCodeReader | null>(null);
-  const scanIntervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastScanRef = useRef<string>("");
-  const [scanResult, setScanResult] = useState<{
-    success: boolean;
-    memberName?: string;
-    memberPhotoUrl?: string | null;
-    message?: string;
-    pointsAwarded?: number;
-  } | null>(null);
+  const [mode, setMode] = useState<"list" | "qr">("qr");
+  /** Whether this person works this door. Null while asking. */
+  const [mayWork, setMayWork] = useState<boolean | null>(null);
+  const [stale, setStale] = useState(false);
 
   const loadData = useCallback(async () => {
     const eventRes = await supabase.from("events").select("id, title, starts_at, type, org_id").eq("id", eventId).single();
+    // Without a connection, keep the last list and say it may be old, instead
+    // of showing an empty door.
+    if (eventRes.error) {
+      setStale(true);
+      setLoading(false);
+      return;
+    }
     const org = eventRes.data ? String((eventRes.data as Record<string, unknown>).org_id ?? "") : "";
 
     const [rosterRes, rsvpRes, pnmRes] = await Promise.all([
@@ -107,6 +93,12 @@ export default function CheckInPage() {
         : Promise.resolve({ data: [] }),
     ]);
 
+    if ([rosterRes, rsvpRes, pnmRes].some((r) => "error" in r && r.error)) {
+      setStale(true);
+      setLoading(false);
+      return;
+    }
+    setStale(false);
     if (eventRes.data) {
       const ev = eventRes.data as Record<string, unknown>;
       setEvent(ev);
@@ -119,6 +111,28 @@ export default function CheckInPage() {
   }, [supabase, eventId]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // Say so the moment the phone loses its connection; the refresh above is
+  // slower to notice.
+  useEffect(() => {
+    const lost = () => setStale(true);
+    const back = () => void loadData();
+    window.addEventListener("offline", lost);
+    window.addEventListener("online", back);
+    return () => {
+      window.removeEventListener("offline", lost);
+      window.removeEventListener("online", back);
+    };
+  }, [loadData]);
+
+  // Ask before opening the camera. The server checks again on every check-in,
+  // so when this answer doesn't arrive the door still opens.
+  useEffect(() => {
+    let current = true;
+    supabase.rpc("has_event_permission", { p_event_id: eventId, p_permission: "scan_tickets" })
+      .then(({ data, error }) => { if (current) setMayWork(error ? true : data === true); });
+    return () => { current = false; };
+  }, [supabase, eventId]);
 
   // Live door count: every phone at the door refreshes on its own, so two
   // officers see the same numbers without reloading.
@@ -137,44 +151,39 @@ export default function CheckInPage() {
     return iso ? formatDate(iso, "h:mm a", orgTimeZone) : "";
   }
 
-  /** Sends one door action to the server. Shows the reason when it fails. */
+  /** Sends one door action to the server. Never reports success on its own. */
   async function door(body: Record<string, unknown>, busyKey: string, failure: string): Promise<DoorAnswer | null> {
     // A ref, not state: a quick double tap must not send the same request twice.
     if (inFlight.current.has(busyKey)) return null;
     inFlight.current.add(busyKey);
     setPending((prev) => new Set(prev).add(busyKey));
-    try {
-      const res = await fetch(`/api/events/${eventId}/checkin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json().catch(() => ({}))) as DoorAnswer;
-      if (!res.ok) {
-        toast.error(data.error ?? failure);
-        return null;
-      }
-      return data;
-    } catch {
-      toast.error(`${failure} Check your connection.`);
-      return null;
-    } finally {
-      inFlight.current.delete(busyKey);
-      setPending((prev) => {
-        const next = new Set(prev);
-        next.delete(busyKey);
-        return next;
-      });
-    }
+    const answer = await askDoor(`/api/events/${eventId}/checkin`, body, failure);
+    if (answer.state === "unknown") setStale(true);
+    inFlight.current.delete(busyKey);
+    setPending((prev) => {
+      const next = new Set(prev);
+      next.delete(busyKey);
+      return next;
+    });
+    return answer;
+  }
+
+  /** Says why a tap didn't work. True when it did. */
+  function worked(answer: DoorAnswer | null, unknown = "Not saved yet. Check your connection, then try again."): answer is DoorAnswer {
+    if (!answer) return false;
+    if (answer.state === "refused") toast.error(answer.message);
+    if (answer.state === "unknown") toast.error(unknown);
+    return answer.state !== "refused" && answer.state !== "unknown";
   }
 
   /** Tells the officer what happened: checked in now, or already in earlier. */
   function announce(answer: DoorAnswer, fallbackName: string) {
+    if (answer.state !== "in" && answer.state !== "already") return;
     const name = answer.name || fallbackName;
-    if (answer.result === "already") {
-      toast(`${name} was already checked in at ${timeOf(answer.checkedInAt)}`, { icon: "ℹ️" });
-    } else if (answer.pointsAwarded) {
-      toast.success(`${name} checked in, +${answer.pointsAwarded} points`);
+    if (answer.state === "already") {
+      toast(`${name} was already checked in at ${timeOf(answer.at)}`, { icon: "ℹ️" });
+    } else if (answer.points) {
+      toast.success(`${name} checked in, +${answer.points} points`);
     } else {
       toast.success(`${name} checked in`);
     }
@@ -183,41 +192,45 @@ export default function CheckInPage() {
   async function checkIn(rsvpId: string, method: "manual" | "qr" = "manual") {
     const attendee = attendees.find((a) => a.id === rsvpId);
     const answer = await door({ action: "check_in", kind: "rsvp", id: rsvpId, method }, `rsvp:${rsvpId}`, "The check-in didn't save.");
-    if (!answer) return;
-    const at = answer.checkedInAt ?? new Date().toISOString();
-    setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: true, checked_in_at: at } : a));
-    announce(answer, attendee?.member_profiles?.full_name ?? attendee?.guest_name ?? "They");
+    if (answer?.state === "in" || answer?.state === "already") {
+      const at = answer.at ?? new Date().toISOString();
+      setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: true, checked_in_at: at } : a));
+    }
+    if (method === "manual" && worked(answer)) announce(answer, attendee?.member_profiles?.full_name ?? attendee?.guest_name ?? "They");
+    return answer;
   }
 
   /** Check in a member who has no RSVP for this event. */
   async function checkInMember(member: RosterMember) {
     const answer = await door({ action: "check_in", kind: "member", id: member.id }, `member:${member.id}`, `${member.full_name}'s check-in didn't save.`);
-    if (!answer) return;
+    if (!worked(answer)) return;
     announce(answer, member.full_name);
     await loadData();
   }
 
   async function undoCheckIn(rsvpId: string) {
     const answer = await door({ action: "undo", kind: "rsvp", id: rsvpId }, `rsvp:${rsvpId}`, "Couldn't undo the check-in.");
-    if (!answer) return;
+    if (!worked(answer) || answer.state !== "undone") return;
     setAttendees((prev) => prev.map((a) => a.id === rsvpId ? { ...a, checked_in: false, checked_in_at: null } : a));
-    toast.success(answer.result === "undone" ? "Check-in undone" : "They weren't checked in");
+    toast.success(answer.changed ? "Check-in undone" : "They weren't checked in");
   }
 
-  async function checkInPnm(inviteId: string) {
+  async function checkInPnm(inviteId: string, method: "manual" | "qr" = "manual") {
     const invite = pnmInvites.find((p) => p.id === inviteId);
-    const answer = await door({ action: "check_in", kind: "pnm", id: inviteId }, `pnm:${inviteId}`, "The recruit's check-in didn't save.");
-    if (!answer) return;
-    const at = answer.checkedInAt ?? new Date().toISOString();
-    setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: true, checked_in_at: at, rsvp_status: p.rsvp_status === "pending" ? "going" : p.rsvp_status } : p));
-    announce(answer, invite?.pnm_leads?.full_name ?? "The recruit");
+    const answer = await door({ action: "check_in", kind: "pnm", id: inviteId, method }, `pnm:${inviteId}`, "The recruit's check-in didn't save.");
+    if (answer?.state === "in" || answer?.state === "already") {
+      const at = answer.at ?? new Date().toISOString();
+      setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: true, checked_in_at: at, rsvp_status: p.rsvp_status === "pending" ? "going" : p.rsvp_status } : p));
+    }
+    if (method === "manual" && worked(answer)) announce(answer, invite?.pnm_leads?.full_name ?? "The recruit");
+    return answer;
   }
 
   async function undoPnmCheckIn(inviteId: string) {
     const answer = await door({ action: "undo", kind: "pnm", id: inviteId }, `pnm:${inviteId}`, "Couldn't undo the recruit's check-in.");
-    if (!answer) return;
+    if (!worked(answer) || answer.state !== "undone") return;
     setPnmInvites((prev) => prev.map((p) => p.id === inviteId ? { ...p, checked_in: false, checked_in_at: null } : p));
-    toast.success(answer.result === "undone" ? "Check-in undone" : "They weren't checked in");
+    toast.success(answer.changed ? "Check-in undone" : "They weren't checked in");
   }
 
   /**
@@ -241,89 +254,36 @@ export default function CheckInPage() {
   async function addGuest(name: string) {
     setWalkInChoice(null);
     const answer = await door({ action: "walk_in", name }, `walkin:${name.toLowerCase()}`, `Couldn't add ${name}.`);
-    if (!answer?.row) return;
-    setAttendees((prev) => [answer.row as Attendee, ...prev]);
+    // The guest may have been saved even though no answer came back, and
+    // adding them twice would count them twice.
+    if (!worked(answer, `We couldn't confirm ${name} was saved. Look for them in the list before adding them again.`)) return;
+    if (answer.state !== "in") return;
+    if (answer.row) setAttendees((prev) => [answer.row as Attendee, ...prev]);
+    // Keep the name in the box until it is saved.
+    setWalkInName("");
     toast.success(`${name} checked in as a walk-in`);
   }
 
   async function chooseWalkInMatch(inviteId: string) {
     setWalkInChoice(null);
-    await checkInPnm(inviteId);
+    const answer = await checkInPnm(inviteId);
+    if (answer?.state === "in" || answer?.state === "already") setWalkInName("");
   }
 
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      setScanning(true);
-      qrReaderRef.current = new BrowserQRCodeReader();
-      const scanLoop = async () => {
-        if (!videoRef.current || !qrReaderRef.current || !orgId) return;
-        try {
-          const result = await qrReaderRef.current.decodeOnceFromVideoElement(videoRef.current);
-          const code = result.getText();
-          if (code === lastScanRef.current) {
-            scanIntervalRef.current = setTimeout(scanLoop, 400);
-            return;
-          }
-
-          if (code.includes(".") && code.length > 20) {
-            lastScanRef.current = code;
-            const res = await fetch("/api/events/checkin/scan", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token: code, orgId }),
-            });
-            const data = await res.json();
-            if (data.success) {
-              setScanResult({
-                success: true,
-                memberName: data.memberName,
-                memberPhotoUrl: data.memberPhotoUrl,
-                pointsAwarded: data.pointsAwarded,
-              });
-              if (data.alreadyCheckedIn) {
-                toast(`${data.memberName} was already checked in at ${timeOf(data.checkedInAt)}`, { icon: "ℹ️" });
-              } else {
-                toast.success(`${data.memberName} checked in`);
-              }
-              loadData();
-            } else {
-              setScanResult({ success: false, message: data.message ?? data.error ?? "That ticket didn't check in. Try again or check them in by name." });
-            }
-            setTimeout(() => { lastScanRef.current = ""; setScanResult(null); }, 2500);
-          } else {
-            lastScanRef.current = code;
-            const match = attendees.find((a) => a.id === code || a.member_id === code);
-            const pnmMatch = match ? null : pnmInvites.find((p) => p.invite_token === code || p.id === code);
-            if (match) await checkIn(match.id, "qr");
-            else if (pnmMatch) await checkInPnm(pnmMatch.id);
-            else setScanResult({ success: false, message: "That code isn't on this event's list. Check them in by name." });
-            setTimeout(() => { lastScanRef.current = ""; setScanResult(null); }, 2500);
-          }
-        } catch {
-          // continue scanning
-        }
-        scanIntervalRef.current = setTimeout(scanLoop, 800);
-      };
-      scanLoop();
-    } catch {
-      toast.error("Camera access denied. Please allow camera access to use QR check-in.");
+  /** One scanned code: a member's ticket, or a code on this event's list. */
+  async function scanCode(code: string): Promise<DoorAnswer> {
+    if (isTicketCode(code)) {
+      if (!orgId) return { state: "unknown" };
+      const answer = await askDoor("/api/events/checkin/scan", { token: code, orgId, eventId });
+      if (answer.state === "in") void loadData();
+      if (answer.state === "unknown") setStale(true);
+      return answer;
     }
+    const match = attendees.find((a) => a.id === code || a.member_id === code);
+    const invite = match ? null : pnmInvites.find((p) => p.invite_token === code || p.id === code);
+    const answer = match ? await checkIn(match.id, "qr") : invite ? await checkInPnm(invite.id, "qr") : null;
+    return answer ?? { state: "refused", message: "That code isn't on this event's list. Check them in by name." };
   }
-
-  function stopCamera() {
-    if (scanIntervalRef.current) clearTimeout(scanIntervalRef.current);
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    setScanning(false);
-  }
-
-  useEffect(() => () => stopCamera(), []);
 
   const checked = attendees.filter((a) => a.checked_in).length + pnmInvites.filter((p) => p.checked_in).length;
   const total = attendees.filter((a) => a.status === "going").length + pnmInvites.filter((p) => p.rsvp_status === "going" || p.rsvp_status === "pending").length;
@@ -340,6 +300,18 @@ export default function CheckInPage() {
   const withoutRsvp = roster.filter(
     (m) => !rsvpMemberIds.has(m.id) && (!query || m.full_name.toLowerCase().includes(query.toLowerCase())),
   );
+
+  if (mayWork === false) {
+    return (
+      <div className="mx-auto max-w-lg">
+        <Alert
+          type="info"
+          title="You aren't on the door for this event"
+          description="Ask your president to add you under Event helpers on the event page."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 max-w-lg mx-auto">
@@ -381,22 +353,26 @@ export default function CheckInPage() {
         </div>
       )}
 
+      {stale && (
+        <Alert
+          type="warning"
+          title="No connection"
+          description="This list may be out of date. Nobody is checked in until you see it saved."
+        />
+      )}
+
       {/* Mode toggle */}
       <div role="group" aria-label="How to check people in" className="grid grid-cols-2 gap-1 rounded-control bg-bg-subtle p-1">
         {([
-          { id: "list", label: "List", Icon: List },
           { id: "qr", label: "Scan tickets", Icon: QrCode },
+          { id: "list", label: "By name", Icon: List },
         ] as const).map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
             aria-pressed={mode === id}
-            onClick={() => {
-              setMode(id);
-              if (id === "qr") startCamera();
-              else stopCamera();
-            }}
-            className={`flex min-h-10 items-center justify-center gap-2 rounded-sm border-0 text-sm font-medium transition-colors duration-fast ${
+            onClick={() => setMode(id)}
+            className={`flex min-h-11 items-center justify-center gap-2 rounded-sm border-0 text-sm font-medium transition-colors duration-fast ${
               mode === id ? "bg-bg-raised text-foreground shadow-sm" : "bg-transparent text-muted hover:text-foreground"
             }`}
           >
@@ -406,52 +382,8 @@ export default function CheckInPage() {
         ))}
       </div>
 
-      {mode === "qr" && (
-        <Card padding="sm">
-          <div className="relative rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-            {scanning ? (
-              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-            ) : (
-              <div className="text-center text-white p-8">
-                <Camera size={32} className="mx-auto mb-2 opacity-60" />
-                <p className="text-sm opacity-60">Starting the camera</p>
-              </div>
-            )}
-            {scanning && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-48 h-48 border-2 border-white/80 rounded-xl" />
-              </div>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-2 text-center">
-            Scan a member&apos;s rotating ticket at the door.
-          </p>
-          {scanResult && (
-            <div className={`mt-3 p-4 rounded-xl flex items-center gap-3 ${scanResult.success ? "bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900" : "bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900"}`}>
-              {scanResult.success ? (
-                <>
-                  <Avatar name={scanResult.memberName ?? "?"} src={scanResult.memberPhotoUrl} size="md" />
-                  <div>
-                    <p className="font-semibold text-foreground flex items-center gap-1">
-                      <CheckCircle2 size={16} className="text-green-600" />
-                      {scanResult.memberName}
-                    </p>
-                    {scanResult.pointsAwarded ? (
-                      <p className="text-xs text-green-700">+{scanResult.pointsAwarded} points</p>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Checked in</p>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <XCircle size={24} className="text-red-500 flex-shrink-0" />
-                  <p className="text-sm text-foreground">{scanResult.message}</p>
-                </>
-              )}
-            </div>
-          )}
-        </Card>
+      {mode === "qr" && mayWork && (
+        <DoorScanner onCode={scanCode} timeOf={timeOf} onUseList={() => setMode("list")} />
       )}
 
       {mode === "list" && (
@@ -477,7 +409,8 @@ export default function CheckInPage() {
               <Button
                 size="sm"
                 icon={<Check size={14} />}
-                onClick={() => { addWalkIn(walkInName); setWalkInName(""); }}
+                onClick={() => addWalkIn(walkInName)}
+                loading={pending.has(`walkin:${walkInName.trim().toLowerCase()}`)}
                 disabled={!walkInName.trim()}
               >
                 Check in
@@ -574,9 +507,9 @@ export default function CheckInPage() {
                 )}
                 {pnmInvites.filter((p) => !p.checked_in && (!query || (p.pnm_leads?.full_name ?? "").toLowerCase().includes(query.toLowerCase()))).map((p) => (
                   <div key={p.id} className="flex min-h-14 items-center gap-3 border-b border-border py-2">
-                    <Avatar name={p.pnm_leads?.full_name ?? "PNM"} size="sm" />
+                    <Avatar name={p.pnm_leads?.full_name ?? "Recruit"} size="sm" />
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
+                      <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "Recruit"}</p>
                       <p className="text-xs text-muted">Recruit</p>
                     </div>
                     <Button size="sm" icon={<Check size={14} />} disabled={pending.has(`pnm:${p.id}`)} onClick={() => checkInPnm(p.id)}>
@@ -590,13 +523,13 @@ export default function CheckInPage() {
                       <Check size={14} />
                     </span>
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "PNM"}</p>
-                      <p className="text-xs text-muted">PNM checked in {p.checked_in_at ? formatDate(p.checked_in_at, "h:mm a", orgTimeZone) : ""}</p>
+                      <p className="font-medium text-sm text-foreground">{p.pnm_leads?.full_name ?? "Recruit"}</p>
+                      <p className="text-xs text-muted">Recruit, checked in {p.checked_in_at ? formatDate(p.checked_in_at, "h:mm a", orgTimeZone) : ""}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => undoPnmCheckIn(p.id)}
-                      aria-label={`Undo check-in for ${p.pnm_leads?.full_name ?? "PNM"}`}
+                      aria-label={`Undo check-in for ${p.pnm_leads?.full_name ?? "Recruit"}`}
                       className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                     >
                       <X size={16} aria-hidden />

@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { token, orgId } = await request.json();
+  const { token, orgId, eventId } = await request.json();
   if (!token || !orgId) {
     return NextResponse.json({ error: "token and orgId required" }, { status: 400 });
   }
@@ -58,6 +58,11 @@ export async function POST(request: Request) {
         ? "That ticket has expired — ask them to show a fresh code."
         : "That code didn't scan. Try again or check them in by name.",
     });
+  }
+
+  // A ticket for tonight's other event is not a ticket for this door.
+  if (eventId && eventId !== verified.eventId) {
+    return NextResponse.json({ success: false, message: "This ticket is for a different event." });
   }
 
   const { data: event } = await supabase
