@@ -76,7 +76,7 @@ export function ErrorState({ title = "Could not load this", description, onRetry
       className={className}
       action={
         onRetry ? (
-          <button type="button" onClick={onRetry} className="text-[13px] font-medium text-foreground underline underline-offset-4">
+          <button type="button" onClick={onRetry} className="-my-2 inline-flex min-h-11 items-center text-[13px] font-medium text-foreground underline underline-offset-4">
             Try again
           </button>
         ) : undefined
@@ -141,4 +141,56 @@ export function PageSkeleton({ stats = 4, rows = 3, className }: { stats?: numbe
       </div>
     </div>
   );
+}
+
+/** Loading rows: faces and one line each, for lists of people or records. */
+export function RowsSkeleton({ rows = 5, faces = true }: { rows?: number; faces?: boolean }) {
+  return (
+    <div aria-hidden>
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="flex min-h-12 items-center gap-3 border-b border-border py-2">
+          {faces && <Skeleton style={{ height: 28, width: 28, borderRadius: "50%" }} />}
+          <Skeleton style={{ height: 12, width: `${60 - (i % 3) * 12}%` }} />
+          <Skeleton style={{ height: 12, width: 48, marginLeft: "auto" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Loading cards, for boards, photos and cards in a grid. */
+export function CardsSkeleton({ cards = 4, height = 120 }: { cards?: number; height?: number }) {
+  return (
+    <div aria-hidden className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {Array.from({ length: cards }).map((_, i) => <Skeleton key={i} style={{ height, borderRadius: "var(--radius-card)" }} />)}
+    </div>
+  );
+}
+
+interface LoadViewProps {
+  loading: boolean;
+  /** True, or a sentence that is safe to show. Never a raw server message. */
+  error?: boolean | string | null;
+  onRetry?: () => void;
+  /** Pass an `EmptyState` when there is nothing, otherwise false. */
+  empty?: React.ReactNode;
+  /** Shaped like the content. Rows by default. */
+  skeleton?: React.ReactNode;
+  errorTitle?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * Loading, failed, empty or the content, always in that order of truth: a
+ * failed load is never shown as "nothing here".
+ *
+ *   <LoadView loading={loading} error={failed} onRetry={load} empty={rows.length === 0 && <EmptyState title="No tasks yet" />}>
+ *     {rows.map(...)}
+ *   </LoadView>
+ */
+export function LoadView({ loading, error, onRetry, empty, skeleton, errorTitle, children }: LoadViewProps) {
+  if (loading) return <div role="status" aria-busy="true"><span className="sr-only">Loading</span>{skeleton ?? <RowsSkeleton />}</div>;
+  if (error) return <ErrorState title={errorTitle} description={typeof error === "string" ? error : undefined} onRetry={onRetry} />;
+  if (empty) return <>{empty}</>;
+  return <>{children}</>;
 }

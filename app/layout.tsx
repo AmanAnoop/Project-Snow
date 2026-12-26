@@ -44,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </AppProviders>
         <Toaster
           position="bottom-right"
+          containerClassName="app-toasts"
           toastOptions={{
             duration: 4000,
             style: {
