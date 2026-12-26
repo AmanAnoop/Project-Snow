@@ -25,4 +25,4 @@ export { SentenceEditor, sentenceText, type SentencePart, type SentenceSlot, typ
 export { LivePreview, type LivePreviewProps, type PreviewResult } from "./live-preview";
 export { LiveCount, useLiveCount, type LiveCountOptions, type LiveCountState } from "./live-count";
 export { ProgressRing, type ProgressRingProps } from "./progress-ring";
-export { NotReady, notReadyMessage, type NotReadyService, type NotReadyWho } from "./not-ready";
+export { cardPaymentsWho, NotReady, notReadyMessage, type NotReadyService, type NotReadyWho } from "./not-ready";
