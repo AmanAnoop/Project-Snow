@@ -192,7 +192,7 @@ describe("the house builder's route", () => {
     tables.housing_room_spots = [{ org_id: ORG, room_id: ROOM_A, floor: 1, x: 0, y: 0, w: 3, h: 2 }];
     const res = await POST(req("POST", { roomId: ROOM_B, expectedRevision: 1, box: { floor: 1, x: 1, y: 1, w: 3, h: 2 } }), ctx);
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toBe("That spot overlaps another room.");
+    expect(await res.json()).toEqual({ status: "failed", error: "That spot overlaps another room." });
     expect(rpcCalls).toEqual([]);
   });
 
@@ -204,6 +204,15 @@ describe("the house builder's route", () => {
     const stale = await POST(req("POST", { roomId: ROOM_B, expectedRevision: 1, box: { floor: 1, x: 6, y: 0, w: 3, h: 2 } }), ctx);
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ status: "conflict", layout: { revision: 1 } });
+  });
+
+  it("an editor with an old picture gets the current house back, even where their spot is now taken", async () => {
+    tables.housing_layouts = [{ org_id: ORG, template: "two_story", floors: 2, cols: 12, rows: 6, revision: 2 }];
+    tables.housing_room_spots = [{ org_id: ORG, room_id: ROOM_A, floor: 1, x: 0, y: 0, w: 3, h: 2 }];
+    const res = await POST(req("POST", { roomId: ROOM_B, expectedRevision: 1, box: { floor: 1, x: 0, y: 0, w: 3, h: 2 } }), ctx);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ status: "conflict", layout: { revision: 2 }, spots: [{ roomId: ROOM_A }] });
+    expect(rpcCalls).toEqual([]);
   });
 
   it("asks for the house to be drawn before a room is placed", async () => {

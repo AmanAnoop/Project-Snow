@@ -72,8 +72,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.housing_room_spots TO authenticat
 
 -- Every change to a layout moves its revision on; the revision can't be set by hand.
 CREATE OR REPLACE FUNCTION public.housing_layouts_guard()
-RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
+  -- The same lock as placing a room, so a shape change and a placement never interleave.
+  PERFORM pg_advisory_xact_lock(hashtextextended('housing_layout:' || NEW.org_id::text, 0));
   IF TG_OP = 'INSERT' THEN
     NEW.revision := 0;
   ELSE
@@ -81,7 +83,7 @@ BEGIN
     NEW.revision := OLD.revision + 1;
     -- A smaller house can't leave a placed room outside it.
     IF EXISTS (
-      SELECT 1 FROM housing_room_spots s
+      SELECT 1 FROM public.housing_room_spots s
       WHERE s.org_id = NEW.org_id
         AND (s.floor > NEW.floors OR s.x + s.w > NEW.cols OR s.y + s.h > NEW.rows)
     ) THEN
@@ -99,15 +101,15 @@ CREATE TRIGGER housing_layouts_guard BEFORE INSERT OR UPDATE ON public.housing_l
 
 -- A placed room belongs to the chapter, fits its grid and overlaps no other room.
 CREATE OR REPLACE FUNCTION public.housing_room_spots_guard()
-RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
-  layout housing_layouts%ROWTYPE;
+  layout public.housing_layouts%ROWTYPE;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('housing_layout:' || NEW.org_id::text, 0));
-  IF NOT EXISTS (SELECT 1 FROM housing_rooms r WHERE r.id = NEW.room_id AND r.org_id = NEW.org_id) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.housing_rooms r WHERE r.id = NEW.room_id AND r.org_id = NEW.org_id) THEN
     RAISE EXCEPTION 'That room is not in this chapter.' USING ERRCODE = '23514';
   END IF;
-  SELECT * INTO layout FROM housing_layouts WHERE org_id = NEW.org_id;
+  SELECT * INTO layout FROM public.housing_layouts WHERE org_id = NEW.org_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Draw the house first.' USING ERRCODE = '23514';
   END IF;
@@ -115,7 +117,7 @@ BEGIN
     RAISE EXCEPTION 'That room would be outside the house.' USING ERRCODE = '23514';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM housing_room_spots o
+    SELECT 1 FROM public.housing_room_spots o
     WHERE o.org_id = NEW.org_id AND o.floor = NEW.floor AND o.room_id <> NEW.room_id
       AND NEW.x < o.x + o.w AND o.x < NEW.x + NEW.w
       AND NEW.y < o.y + o.h AND o.y < NEW.y + NEW.h
@@ -134,9 +136,9 @@ CREATE TRIGGER housing_room_spots_guard BEFORE INSERT OR UPDATE ON public.housin
 -- Any placed-room change (including a room deleted from the list) moves the
 -- layout's revision on, so an open board learns its picture is stale.
 CREATE OR REPLACE FUNCTION public.housing_room_spots_bump()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  UPDATE housing_layouts SET revision = revision + 1
+  UPDATE public.housing_layouts SET revision = revision + 1
   WHERE org_id = COALESCE(NEW.org_id, OLD.org_id);
   RETURN NULL;
 END;
@@ -154,7 +156,7 @@ CREATE OR REPLACE FUNCTION public.place_housing_room(
   p_org_id uuid, p_room_id uuid, p_expected_revision bigint,
   p_floor integer, p_x integer, p_y integer, p_w integer, p_h integer
 )
-RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   current_revision bigint;
 BEGIN
@@ -162,7 +164,8 @@ BEGIN
     RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('housing_layout:' || p_org_id::text, 0));
-  SELECT revision INTO current_revision FROM housing_layouts WHERE org_id = p_org_id;
+  -- Row lock as well: the compare and the save happen against one shape.
+  SELECT revision INTO current_revision FROM public.housing_layouts WHERE org_id = p_org_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Draw the house first.' USING ERRCODE = '23514';
   END IF;
@@ -170,15 +173,15 @@ BEGIN
     RETURN jsonb_build_object('status', 'conflict', 'revision', current_revision);
   END IF;
   IF p_floor IS NULL THEN
-    DELETE FROM housing_room_spots WHERE room_id = p_room_id AND org_id = p_org_id;
+    DELETE FROM public.housing_room_spots WHERE room_id = p_room_id AND org_id = p_org_id;
   ELSE
-    INSERT INTO housing_room_spots (room_id, org_id, floor, x, y, w, h)
+    INSERT INTO public.housing_room_spots (room_id, org_id, floor, x, y, w, h)
     VALUES (p_room_id, p_org_id, p_floor, p_x, p_y, p_w, p_h)
     ON CONFLICT (room_id) DO UPDATE
       SET floor = EXCLUDED.floor, x = EXCLUDED.x, y = EXCLUDED.y, w = EXCLUDED.w, h = EXCLUDED.h
-      WHERE housing_room_spots.org_id = p_org_id;
+      WHERE public.housing_room_spots.org_id = p_org_id;
   END IF;
-  SELECT revision INTO current_revision FROM housing_layouts WHERE org_id = p_org_id;
+  SELECT revision INTO current_revision FROM public.housing_layouts WHERE org_id = p_org_id;
   RETURN jsonb_build_object('status', 'saved', 'revision', current_revision);
 END;
 $$;

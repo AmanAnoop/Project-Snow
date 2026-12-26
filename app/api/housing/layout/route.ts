@@ -110,10 +110,14 @@ export const POST = orgRoute(
     const current = await snapshot(supabase, orgId);
     if (!current) return jsonError("Couldn't load the house. Try again.", 500);
     if (!current.layout) return jsonError("Draw the house first.", 400);
+    // An editor with an old picture gets the current one back first.
+    if (current.layout.revision !== body.expectedRevision) {
+      return NextResponse.json({ status: "conflict", ...current }, { status: 409 });
+    }
     if (body.box) {
       const others = current.spots.filter((s) => s.roomId !== body.roomId);
       const problem = placementProblem(current.layout, body.box, others);
-      if (problem) return jsonError(problem, 409);
+      if (problem) return NextResponse.json({ status: "failed", error: problem }, { status: 409 });
     }
 
     const b = body.box;
@@ -129,7 +133,9 @@ export const POST = orgRoute(
     });
     if (error) {
       if (error.code === "42501") return jsonError("Only housing officers can move rooms.", 403);
-      if (error.code === "23P01" || error.code === "23514") return jsonError(error.message, 409);
+      if (error.code === "23P01" || error.code === "23514") {
+        return NextResponse.json({ status: "failed", error: error.message }, { status: 409 });
+      }
       return jsonError("Couldn't move the room. Try again.", 500);
     }
     const result = data as { status: "saved" | "conflict"; revision: number };
