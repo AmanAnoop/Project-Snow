@@ -25,7 +25,8 @@ INSERT INTO member_profiles (id, org_id, user_id, full_name, email) VALUES
 INSERT INTO incident_reports (id, org_id, incident_date, description, severity, status) VALUES
   ('a9000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', now(), 'anonymous report', 'medium', 'open');
 INSERT INTO standards_cases (id, org_id, respondent_id, respondent_name, case_type, description, status) VALUES
-  ('a9100000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000007', 'Standards A', 'conduct', 'case about the chair', 'open');
+  ('a9100000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000007', 'Standards A', 'conduct', 'case about the chair', 'open'),
+  ('a9100000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', NULL, 'Someone else', 'conduct', 'another case', 'open');
 INSERT INTO governance_votes (id, org_id, title, options, votes, status) VALUES
   ('a9200000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Raise dues?', '["Yes","No"]'::jsonb, '{"a0000000-0000-0000-0000-000000000001":"Yes"}'::jsonb, 'open'),
   ('a9200000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'Old vote', '["Yes","No"]'::jsonb, '{}'::jsonb, 'closed');
@@ -47,8 +48,9 @@ SELECT is((SELECT count(*) FROM standards_cases), 0::bigint, 'risk manager canno
 
 -- standards chair is the respondent of the case
 SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000007","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM standards_cases), 1::bigint, 'standards chair reads discipline cases');
+SELECT is((SELECT count(*) FROM standards_cases), 1::bigint, 'standards chair reads discipline cases, except one that names them');
 UPDATE standards_cases SET status = 'dismissed' WHERE id = 'a9100000-0000-0000-0000-000000000001';
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT is((SELECT status::text FROM standards_cases WHERE id = 'a9100000-0000-0000-0000-000000000001'), 'open', 'the respondent cannot dismiss their own case');
 
 -- general member: votes
