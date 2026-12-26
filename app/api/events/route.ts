@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { checkFastEvent, sendForApproval } from "@/app/api/events/fast-event";
+import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { resolveEventCoverUrl } from "@/lib/event-cover";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
@@ -51,11 +52,18 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (typeof body?.orgId !== "string" || !body.orgId.trim()) {
+    return NextResponse.json({ error: "orgId required" }, { status: 400 });
+  }
   // The fast page (behind `fast_events`): every safety question answered, and
   // the risk level worked out from the answers only.
   const fast = body?.flow === "fast" ? await checkFastEvent(supabase, await createServiceClient(), body) : null;
   if (fast?.refused) return fast.refused;
+  if (!fast) {
+    const denied = await requireAnyPermission(supabase, body.orgId, ["manage_events"]);
+    if (denied) return denied;
+  }
   const {
     orgId, title, type, description, location, address, startsAt, endsAt,
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
