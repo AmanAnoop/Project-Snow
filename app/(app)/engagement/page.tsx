@@ -3,36 +3,55 @@
 import { useState, useEffect, useCallback } from "react";
 import { orgTerms } from "@/lib/terminology";
 import { useOrg } from "@/hooks/use-org";
-import { PageHeader } from "@/components/ui";
+import { EmptyState, LoadView, PageHeader, PageSkeleton } from "@/components/ui";
 import { EngagementDashboard, type EngagementMember, type EngagementEvent } from "@/components/engagement/engagement-dashboard";
 import { isGreekOrg } from "@/lib/utils";
 
 const BONDING_TYPES = ["brotherhood", "sisterhood"];
 const SEMESTER_GOAL = 4;
 
+/** Throws when it fails, so a failed read never counts as "nobody came". */
+async function readJson<T>(url: string, signal: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`[engagement] ${res.status} from ${url.split("?")[0]}`);
+  return (await res.json()) as T;
+}
+
 export default function EngagementPage() {
-  const { orgId, orgType } = useOrg();
+  const { orgId, orgType, loading } = useOrg();
+  if (loading) return <PageSkeleton stats={0} rows={5} />;
+  if (!orgId || !isGreekOrg(orgType)) {
+    return (
+      <div className="ds-page-stack">
+        <PageHeader title="Engagement" />
+        <EmptyState title="Not used by your group" description="Engagement tracking is for fraternities and sororities." />
+      </div>
+    );
+  }
+  return <ChapterEngagement key={orgId} orgId={orgId} orgType={orgType} />;
+}
+
+function ChapterEngagement({ orgId, orgType }: { orgId: string; orgType: string }) {
   const [members, setMembers] = useState<EngagementMember[]>([]);
   const [events, setEvents] = useState<EngagementEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const orgLabel = orgTerms(orgType).bond;
 
-  const load = useCallback(async (oid: string) => {
-    setLoading(true);
+  const load = useCallback(async (oid: string, signal: AbortSignal) => {
     const semesterStart = new Date();
     semesterStart.setMonth(semesterStart.getMonth() - 4);
 
-    const [membersRes, eventsRes] = await Promise.all([
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
-      fetch(`/api/events?org_id=${encodeURIComponent(oid)}`),
+    const [allMembers, allEvents] = await Promise.all([
+      readJson<Array<{ id: string; full_name: string; membership_status: string }>>(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`, signal),
+      readJson<Array<{ id: string; title: string; type: string; starts_at: string }>>(`/api/events?org_id=${encodeURIComponent(oid)}`, signal),
     ]);
 
-    const allMembers = membersRes.ok ? ((await membersRes.json()) as Array<{ id: string; full_name: string; membership_status: string }>) : [];
     const memberList = allMembers
       .filter((m) => m.membership_status === "active" || m.membership_status === "new_member")
       .map((m) => ({ id: m.id, full_name: m.full_name }));
-    const allEvents = eventsRes.ok ? ((await eventsRes.json()) as Array<{ id: string; title: string; type: string; starts_at: string }>) : [];
     const eventList = allEvents
       .filter((e) => BONDING_TYPES.includes(e.type) && new Date(e.starts_at) >= semesterStart)
       .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
@@ -40,13 +59,11 @@ export default function EngagementPage() {
 
     let rsvps: Array<{ member_id: string | null; event_id: string; checked_in: boolean }> = [];
     if (eventIds.length > 0) {
-      const rsvpRes = await fetch(
+      const payload = await readJson<{ rsvps?: typeof rsvps }>(
         `/api/events/rsvps?org_id=${encodeURIComponent(oid)}&event_ids=${eventIds.join(",")}&checked_in=true`,
+        signal,
       );
-      if (rsvpRes.ok) {
-        const payload = await rsvpRes.json();
-        rsvps = (payload.rsvps ?? []) as typeof rsvps;
-      }
+      rsvps = payload.rsvps ?? [];
     }
 
     const pastEvents = eventList.filter((e) => new Date(e.starts_at) < new Date());
@@ -65,13 +82,11 @@ export default function EngagementPage() {
 
     let counts: Record<string, { going: number }> = {};
     if (eventIds.length > 0) {
-      const countRes = await fetch(
+      const payload = await readJson<{ counts?: typeof counts }>(
         `/api/events/rsvps?org_id=${encodeURIComponent(oid)}&event_ids=${eventIds.join(",")}`,
+        signal,
       );
-      if (countRes.ok) {
-        const payload = await countRes.json();
-        counts = payload.counts ?? {};
-      }
+      counts = payload.counts ?? {};
     }
     const engagementEvents: EngagementEvent[] = eventList.map((e) => ({
       id: e.id,
@@ -81,25 +96,24 @@ export default function EngagementPage() {
       attendeeCount: counts[e.id]?.going ?? 0,
     }));
 
+    if (signal.aborted) return;
     setMembers(engagementMembers);
     setEvents(engagementEvents);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
-    if (!orgId) return;
-    if (isGreekOrg(orgType)) load(orgId);
-    else setLoading(false);
-  }, [orgId, orgType, load]);
-
-  if (!loading && orgType && !isGreekOrg(orgType)) {
-    return (
-      <div className="ds-page-stack">
-        <PageHeader title="Engagement" description="Greek chapter feature" />
-        <p className="text-sm text-muted-foreground">Engagement tracking is available for fraternity and sorority organizations.</p>
-      </div>
-    );
-  }
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    load(orgId, controller.signal)
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error(err);
+        setFailed(true);
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [orgId, load, attempt]);
 
   return (
     <div className="ds-page-stack">
@@ -107,17 +121,15 @@ export default function EngagementPage() {
         title={`${orgLabel} Engagement`}
         description="Track bonding event participation and semester goals"
       />
-      {loading ? (
-        <div className="h-48 rounded-xl bg-surface-2 animate-pulse" />
-      ) : (
+      <LoadView loading={loading} error={failed} errorTitle="Engagement didn't load" onRetry={() => setAttempt((n) => n + 1)}>
         <EngagementDashboard
           members={members}
           events={events}
           semesterGoal={SEMESTER_GOAL}
           orgLabel={orgLabel}
-          orgType={orgType ?? "fraternity"}
+          orgType={orgType}
         />
-      )}
+      </LoadView>
     </div>
   );
 }
