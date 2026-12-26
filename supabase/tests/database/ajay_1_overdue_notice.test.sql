@@ -1,4 +1,4 @@
--- The overdue notice says what is left to pay (migration 246). Run with: supabase test db
+-- The overdue notice says what is left to pay (migration 275). Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();

@@ -1,4 +1,4 @@
--- 246: the overdue notice says what is left to pay.
+-- 275: the overdue notice says what is left to pay.
 --
 -- Someone who paid $400 of $500 is told $100. A late fee is shown on the
 -- payments page, as before. Safe to run twice.
