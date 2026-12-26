@@ -35,6 +35,9 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/api/forms/responses/public") ||
     pathname.startsWith("/api/events/pnm-invite") ||
     pathname.startsWith("/api/events/pnm-rsvp") ||
+    // Guests reply by link without an account (#227). The route checks the
+    // fast_events switch and the event's own setting itself.
+    pathname.startsWith("/api/events/guest-reply") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/design-lab") ||
     pathname.startsWith("/_next") ||
