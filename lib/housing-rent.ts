@@ -18,7 +18,9 @@ import {
  * Rent charges from room assignments into `payments` (item "Housing rent",
  * category housing). The schedule is `planRentCharges` (lib/housing-charges.ts);
  * the unique index from migration 087 (assignment + period) makes this safe to
- * run again: periods already charged are skipped, and a race loses quietly.
+ * run again: periods already charged are skipped, and a race on the same stay
+ * loses quietly. A member's other stays are checked here, in code, before
+ * charging (see planRentCharges), not by the index.
  */
 
 export const HOUSING_RENT_ITEM_TITLE = "Housing rent";
@@ -122,7 +124,7 @@ export async function createHousingRentCharges(
 
   if (error) return { ...empty, failed: 1, message: "Couldn't load room assignments" };
 
-  let assignments: AssignmentForRent[] = ((rows ?? []) as AssignmentRow[]).map((a) => {
+  const assignments: AssignmentForRent[] = ((rows ?? []) as AssignmentRow[]).map((a) => {
     const room = Array.isArray(a.housing_rooms) ? a.housing_rooms[0] : a.housing_rooms;
     return {
       id: String(a.id),
@@ -137,11 +139,14 @@ export async function createHousingRentCharges(
     };
   });
 
-  if (options.filterDueDay != null) {
-    assignments = assignments.filter((a) =>
-      a.rentPeriod === "monthly" && Math.min(28, Math.max(1, a.rentDueDay ?? orgDueDay)) === options.filterDueDay);
-  }
-  if (assignments.length === 0) {
+  // The scheduled run charges only monthly stays due today, but it plans with
+  // every stay, so a member's other room that month still counts.
+  const dueToday = options.filterDueDay == null
+    ? null
+    : new Set(assignments
+      .filter((a) => a.rentPeriod === "monthly" && Math.min(28, Math.max(1, a.rentDueDay ?? orgDueDay)) === options.filterDueDay)
+      .map((a) => a.id));
+  if (assignments.length === 0 || dueToday?.size === 0) {
     return { ...empty, message: "No room assignments to charge for this period." };
   }
 
@@ -163,10 +168,19 @@ export async function createHousingRentCharges(
   const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
   const chargedForMember = new Map<string, string>();
   for (const p of posted) {
-    if (p.rent_period && p.housing_assignment_id) chargedForMember.set(`${p.member_id}|${p.rent_period}`, String(p.housing_assignment_id));
+    if (!p.rent_period) continue;
+    const key = `${p.member_id}|${p.rent_period}`;
+    // A charge whose room was removed (assignment gone) still counts as charged.
+    if (p.housing_assignment_id) chargedForMember.set(key, String(p.housing_assignment_id));
+    else if (!chargedForMember.has(key)) chargedForMember.set(key, "");
   }
 
-  const plan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember });
+  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember });
+  const plan = dueToday == null ? fullPlan : {
+    charges: fullPlan.charges.filter((c) => dueToday.has(c.assignmentId)),
+    skipped: fullPlan.skipped.filter((x) => dueToday.has(x.assignmentId)),
+    alreadyCharged: posted.filter((p) => p.housing_assignment_id && dueToday.has(p.housing_assignment_id)).length,
+  };
   if (options.preview) {
     return {
       created: 0,
