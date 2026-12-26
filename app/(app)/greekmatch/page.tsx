@@ -6,7 +6,8 @@ import {
   Flag, Heart, Info, RotateCcw, Settings, Shield, Star, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { Badge, Button, EmptyState, Modal, Skeleton, Textarea } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import toast from "react-hot-toast";
 
 interface GmProfile {
@@ -34,6 +35,9 @@ export default function GreekMatchPage() {
   const [animating, setAnimating] = useState<"left" | "right" | null>(null);
   const [matchModal, setMatchModal] = useState<GmProfile | null>(null);
   const [detailModal, setDetailModal] = useState(false);
+  /** The person being reported, while the report form is open. */
+  const [reporting, setReporting] = useState<GmProfile | null>(null);
+  const [reportReason, setReportReason] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
   const [profileSuspended, setProfileSuspended] = useState(false);
   const [seenCount, setSeenCount] = useState(0);
@@ -72,25 +76,32 @@ export default function GreekMatchPage() {
 
   const currentProfile = candidates[current];
 
-  const moderate = useCallback(async (action: "block" | "report") => {
-    if (!currentProfile) return;
-    const reason = action === "report"
-      ? window.prompt("Why are you reporting this profile? (optional)") ?? ""
-      : undefined;
+  /** Blocks or reports. Returns why it failed, or nothing when it worked. */
+  const moderate = useCallback(async (action: "block" | "report", target: GmProfile, reason?: string) => {
     const res = await fetch("/api/greekmatch/interactions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUserId: currentProfile.user_id, action, reportReason: reason }),
-    });
-    if (!res.ok) {
-      toast.error("Could not submit");
-      return;
-    }
-    toast.success(action === "block" ? "Profile blocked" : "Report submitted — thank you");
+      body: JSON.stringify({ targetUserId: target.user_id, action, reportReason: reason }),
+    }).catch(() => null);
+    if (!res?.ok) return "That didn't go through. Please try again.";
+    toast.success(action === "block" ? "Profile blocked" : "Report submitted. Thank you.");
     setCurrent((c) => c + 1);
     setSeenCount((s) => s + 1);
     setDetailModal(false);
-  }, [currentProfile]);
+  }, []);
+
+  async function block() {
+    if (!currentProfile) return;
+    const failure = await moderate("block", currentProfile);
+    if (failure) toast.error(failure);
+  }
+
+  function openReport() {
+    if (!currentProfile) return;
+    setDetailModal(false);
+    setReportReason("");
+    setReporting(currentProfile);
+  }
 
   const interact = useCallback(async (action: "like" | "pass" | "super_like") => {
     if (!userId || !currentProfile) return;
@@ -343,7 +354,7 @@ export default function GreekMatchPage() {
         <div className="mt-3 flex items-center justify-center gap-4 flex-wrap">
           <button
             type="button"
-            onClick={() => moderate("report")}
+            onClick={openReport}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-600"
           >
             <Flag size={12} />
@@ -351,7 +362,7 @@ export default function GreekMatchPage() {
           </button>
           <button
             type="button"
-            onClick={() => moderate("block")}
+            onClick={block}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-red-600"
           >
             Block
@@ -375,7 +386,7 @@ export default function GreekMatchPage() {
         size="md"
         footer={
           <div className="flex gap-2 w-full">
-            <Button variant="secondary" size="sm" onClick={() => moderate("report")} icon={<Flag size={14} />}>Report</Button>
+            <Button variant="secondary" size="sm" onClick={openReport} icon={<Flag size={14} />}>Report</Button>
             <Button variant="secondary" className="flex-1" onClick={() => { interact("pass"); setDetailModal(false); }} icon={<X size={14} />}>Pass</Button>
             <Button className="flex-1 bg-rose-500 hover:bg-rose-600" onClick={() => { interact("like"); setDetailModal(false); }} icon={<Heart size={14} className="fill-white" />}>Like</Button>
           </div>
@@ -407,7 +418,7 @@ export default function GreekMatchPage() {
             )}
             <button
               type="button"
-              onClick={() => { setDetailModal(false); moderate("report"); }}
+              onClick={openReport}
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-red-500 pt-2"
             >
               <Flag size={12} />
@@ -416,6 +427,18 @@ export default function GreekMatchPage() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(reporting)}
+        onClose={() => setReporting(null)}
+        title={`Report ${reporting?.display_name ?? "this profile"}?`}
+        description="They won't be told that you reported them."
+        confirmLabel="Send report"
+        onConfirm={() => (reporting ? moderate("report", reporting, reportReason.trim()) : undefined)}
+      >
+        <Textarea label="What happened? (optional)" rows={3} maxLength={500} value={reportReason}
+          onChange={(e) => setReportReason(e.target.value)} />
+      </ConfirmDialog>
 
       {/* It's a match! modal */}
       <Modal
