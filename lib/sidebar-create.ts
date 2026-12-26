@@ -1,5 +1,7 @@
 import type { Permission } from "@/lib/permissions";
 import { isRouteAllowed } from "@/lib/org-product";
+import { DEFAULT_FEATURE_FLAGS } from "@/lib/platform-feature-flags";
+import { isPathAllowedByFeatureFlags } from "@/lib/platform-feature-routes";
 
 /** What the one Create button can make. Polls live inside an event today, so they are made there. */
 export type CreateKind = "event" | "charge" | "message" | "task" | "reimbursement";
@@ -9,7 +11,7 @@ export interface CreateOption {
   label: string;
   /** One line under the label that says what it is for. */
   detail: string;
-  /** Where it is made. `?new=1` opens the form straight away where the page supports it. */
+  /** Where it is made. `?new=1` asks the page to open its form at once; a page that does not read it just opens. */
   href: string;
   /** Needs this permission. Leave it out when every member can make it. */
   permission?: Permission;
@@ -28,10 +30,19 @@ function pathOf(href: string) {
 }
 
 /**
- * Only what this person can make in this chapter: their permissions, and the
- * pages this kind of organization has. Hiding a choice here is for clarity; the
+ * Only what this person can make in this chapter: their permissions, the
+ * pages this kind of organization has, and the platform switches (payments off
+ * means no Charge). Hiding a choice here is for clarity; the
  * page and its route still check who may save.
  */
-export function createOptionsFor(orgType: string, can: (permission: Permission) => boolean): CreateOption[] {
-  return OPTIONS.filter((option) => (!option.permission || can(option.permission)) && isRouteAllowed(orgType, pathOf(option.href)));
+export function createOptionsFor(
+  orgType: string,
+  can: (permission: Permission) => boolean,
+  featureFlags: Record<string, boolean> = {},
+): CreateOption[] {
+  const flags = { ...DEFAULT_FEATURE_FLAGS, ...featureFlags };
+  return OPTIONS.filter((option) => {
+    const path = pathOf(option.href);
+    return (!option.permission || can(option.permission)) && isRouteAllowed(orgType, path) && isPathAllowedByFeatureFlags(path, flags);
+  });
 }

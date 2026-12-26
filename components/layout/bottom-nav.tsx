@@ -83,7 +83,7 @@ export function BottomNav({ orgType, onMore, createOn = false }: BottomNavProps)
         );
         // The "+" sits in the middle of the bar, after the first two items.
         if (createOn && index === 1) {
-          return [link, <CreateButton key="create" orgType={orgType} variant="bar" />];
+          return [link, <CreateButton key="create" variant="bar" />];
         }
         return link;
       })}

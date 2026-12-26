@@ -359,7 +359,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
 
       {featureFlags?.short_menu === true && !mobile && (
         <div style={{ padding: "12px 12px 0" }}>
-          <CreateButton orgType={orgType} variant="sidebar" />
+          <CreateButton variant="sidebar" />
         </div>
       )}
 

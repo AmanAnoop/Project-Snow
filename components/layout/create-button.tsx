@@ -1,14 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { QuickChoices, QuickSheet } from "@/components/ui/quick-sheet";
 import { usePermissions } from "@/hooks/use-permissions";
-import { createOptionsFor, type CreateKind } from "@/lib/sidebar-create";
+import { createOptionsFor, type CreateKind, type CreateOption } from "@/lib/sidebar-create";
+
+interface CreateAccess {
+  options: CreateOption[];
+  /** True until this person's permissions have loaded. */
+  loading: boolean;
+}
+
+const CreateAccessContext = createContext<CreateAccess | null>(null);
+
+/**
+ * Looks up once what this person can make, for every Create button under it.
+ * Put it inside ActiveOrgProvider so the lookup uses the chapter the page shows.
+ */
+export function CreateAccessProvider({ orgType, featureFlags, children }: { orgType: string; featureFlags: Record<string, boolean>; children: React.ReactNode }) {
+  const { can, loading } = usePermissions();
+  const options = createOptionsFor(orgType, can, featureFlags);
+  return <CreateAccessContext.Provider value={{ options, loading }}>{children}</CreateAccessContext.Provider>;
+}
 
 interface CreateButtonProps {
-  orgType: string;
   /** "bar" sits in the phone's bottom bar; "sidebar" is the wide button on a computer. */
   variant: "bar" | "sidebar";
 }
@@ -21,23 +39,27 @@ const START: Pick = { kind: null };
 
 /**
  * One "+" for making things. It offers only what this person can make, and
- * each choice opens where that thing is made. Shown only with `short_menu` on.
+ * each choice opens where that thing is made. Shown only with `short_menu` on,
+ * under a CreateAccessProvider.
  */
-export function CreateButton({ orgType, variant }: CreateButtonProps) {
+export function CreateButton({ variant }: CreateButtonProps) {
   const router = useRouter();
-  const { can } = usePermissions();
+  const access = useContext(CreateAccessContext);
   const [open, setOpen] = useState(false);
-  const options = createOptionsFor(orgType, can);
-  if (options.length === 0) return null;
+  if (!access) return null;
+  const { options, loading } = access;
+  if (!loading && options.length === 0) return null;
 
   const button =
     variant === "bar" ? (
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="ds-bottom-nav-item"
+        disabled={loading}
+        aria-busy={loading || undefined}
+        className="ds-bottom-nav-item disabled:opacity-60"
         data-active="false"
-        style={{ position: "relative", background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }}
+        style={{ position: "relative", background: "none", border: 0, cursor: loading ? "default" : "pointer", fontFamily: "inherit" }}
         aria-haspopup="dialog"
       >
         <span className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden>
@@ -46,16 +68,18 @@ export function CreateButton({ orgType, variant }: CreateButtonProps) {
         Create
       </button>
     ) : (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="ds-btn ds-btn-primary flex w-full items-center justify-center gap-2"
-        style={{ minHeight: 44 }}
+      <Button
+        variant="secondary"
+        size="lg"
+        icon={<Plus size={16} aria-hidden />}
+        className="w-full"
         aria-haspopup="dialog"
+        aria-busy={loading || undefined}
+        disabled={loading}
+        onClick={() => setOpen(true)}
       >
-        <Plus size={16} aria-hidden />
         Create
-      </button>
+      </Button>
     );
 
   return (
