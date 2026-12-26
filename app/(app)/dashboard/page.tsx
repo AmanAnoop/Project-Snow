@@ -310,7 +310,7 @@ export default async function DashboardPage() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={String(p.url)} alt={String(p.caption ?? "Event photo")} className="w-full h-full object-cover" />
                         <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/60 to-transparent p-2">
-                          <Badge label={String(p.status)} color={p.status === "approved" ? "green" : "yellow"} className="text-[10px]" />
+                          <Badge label={String(p.status)} color={p.status === "approved" ? "green" : "yellow"} className="text-[11px]" />
                         </div>
                       </div>
                     ))}
