@@ -128,6 +128,8 @@ classes), so more shadcn components can be added with
 | `Tabs` | Switching views of one thing | |
 | `Table` | Records on desktop | Pass `mobileRow` so phones get a compact row, not a card per record. |
 | `Modal` | A focused task | Becomes a bottom sheet on phones. |
+| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Send its `clientKey` to the server as `client_key`. For money, access and messages the last step is a review. |
+| `PeoplePicker` | Choosing people or an audience | Faces, then groups, then search. Always shows the final count. Pass only people the viewer may choose. |
 | `Alert` | Something the person must know | Says what happened and what to do. |
 | `PageSkeleton`, `Skeleton` | Loading | Shaped like the content that is coming. |
 | `EmptyState` | Nothing here yet | One line, one action. |
