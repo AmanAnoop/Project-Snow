@@ -62,10 +62,11 @@ export async function GET(request: Request) {
     15,
   );
 
-  await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnmId);
+  const { error: clearError } = await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnmId);
+  if (clearError) return dbError(clearError, { where: "pnm.matches.GET" });
 
   if (ranked.length > 0) {
-    await supabase.from("pnm_rush_matches").insert(
+    const { error } = await supabase.from("pnm_rush_matches").insert(
       ranked.map((r) => ({
         org_id: orgId,
         pnm_id: pnmId,
@@ -75,6 +76,7 @@ export async function GET(request: Request) {
         match_reasons: r.matchReasons,
       })),
     );
+    if (error) return dbError(error, { where: "pnm.matches.GET" });
   }
 
   const { data: stored } = await supabase

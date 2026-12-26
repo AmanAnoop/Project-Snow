@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { rankRushMatches, type MemberRushProfile, type RushProfile } from "@/lib/rush-matcher";
+
+const NOT_ALL = "Not every match was updated. Try again.";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -28,9 +31,10 @@ export async function POST(request: Request) {
   const activePnms = (pnms ?? []).filter((p) => !['removed', 'declined'].includes(String((p as { status?: string }).status)));
   for (const pnm of activePnms) {
     const ranked = rankRushMatches(pnm as RushProfile, memberList, 10);
-    await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnm.id);
+    const { error: clearError } = await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnm.id);
+    if (clearError) return dbError(clearError, { where: "pnm.matches.bulk.POST", fallback: NOT_ALL });
     if (ranked.length > 0) {
-      await supabase.from("pnm_rush_matches").insert(
+      const { error } = await supabase.from("pnm_rush_matches").insert(
         ranked.map((r) => ({
           org_id: orgId,
           pnm_id: pnm.id,
@@ -40,6 +44,7 @@ export async function POST(request: Request) {
           match_reasons: r.matchReasons,
         })),
       );
+      if (error) return dbError(error, { where: "pnm.matches.bulk.POST", fallback: NOT_ALL });
       computed++;
     }
   }

@@ -3,6 +3,9 @@ import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createServiceClient } from "@/lib/supabase/server";
 
+export const hiddenAnswer = () =>
+  NextResponse.json({ error: "Your seat can't open these records yet. Ask a chapter officer for help." }, { status: 403 });
+
 /**
  * Some tables still go by a person's role, so someone let in by a seat can pass
  * the route's check and then see an empty table. An empty answer would read as
@@ -21,5 +24,5 @@ export async function refuseIfHidden(
   const all = await first((await createServiceClient()) as SupabaseClient);
   if (all.error) return dbError(all.error, { where: `hidden.${table}` });
   if (!all.data?.length) return null;
-  return NextResponse.json({ error: "Your seat can't open these records yet. Ask a chapter officer for help." }, { status: 403 });
+  return hiddenAnswer();
 }

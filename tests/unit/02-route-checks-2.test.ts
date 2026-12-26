@@ -27,10 +27,10 @@ function reset(): FakeDb {
   db = createFakeDb();
   db.tables = {
     big_little_matches: [{ id: "bl1", org_id: ORG, big_id: "mp1", little_id: "mp2", status: "confirmed" }],
-    member_profiles: [{ id: "mp1", org_id: ORG, user_id: "u2", full_name: "Test Member", membership_status: "active" }],
+    member_profiles: [{ id: "mp1", org_id: ORG, user_id: "u2", full_name: "Test Member", membership_status: "active", interests: ["hiking"] }],
     nme_modules: [{ id: "mod1", org_id: ORG, title: "Values", is_required: true }],
     pnm_evaluations: [{ id: "ev1", pnm_id: "pnm1", comments: "Private" }],
-    pnm_leads: [{ id: "pnm1", org_id: ORG, full_name: "Test Recruit", interests: [], tags: [], status: "new" }],
+    pnm_leads: [{ id: "pnm1", org_id: ORG, full_name: "Test Recruit", interests: ["hiking"], tags: [], status: "new" }],
     pnm_relationships: [{ id: "rel1", pnm_id: "pnm1", member_id: "mp1" }],
     pnm_rush_matches: [{ id: "rm1", org_id: ORG, pnm_id: "pnm1", member_id: "mp1", score: 50 }],
     profiles: [{ id: "u1", full_name: "Test Officer" }],
@@ -60,7 +60,8 @@ const routes: RouteAccess[] = [
   {
     name: "add the starter modules", roles: ["owner", "president", "vice_president", "nme_chair", "advisor"],
     seats: ["manage_nme", "manage_org_settings"], writes: ["nme_modules"],
-    call: () => seedModules.POST(request("POST", { orgId: ORG })),
+    // Only a chapter without modules gets them.
+    call: () => { db.tables.nme_modules = []; return seedModules.POST(request("POST", { orgId: ORG })); },
   },
   {
     name: "read the new member progress report", roles: ALL_ROLES.filter((r) => !membersOnly.includes(r)), seats: ["view_reports", "manage_nme"],
@@ -138,6 +139,22 @@ describe("when the database hides the rows from a seat holder", () => {
     ["deleting a module", () => modules.DELETE(request("DELETE", undefined, `?org_id=${ORG}&id=mod1`)), 404],
   ])("%s says no instead of showing nothing or success", async (_name, call, status) => {
     expect((await call()).status).toBe(status);
+  });
+
+  it.each([
+    ["one recruit's matches", () => matches.GET(request("GET", undefined, `?org_id=${ORG}&pnm_id=pnm1&refresh=true`))],
+    ["every recruit's matches", () => bulkMatches.POST(request("POST", { orgId: ORG }))],
+  ])("doesn't say %s were updated when saving them was refused", async (_name, call) => {
+    db.hidden = [];
+    db.failOn.add("pnm_rush_matches.insert");
+    expect((await call()).status).toBe(500);
+  });
+
+  it("shows all of the evaluations or none, never only some", async () => {
+    db.hidden = ["pnm_evaluations"];
+    expect((await evaluations.GET(request("GET", undefined, `?org_id=${ORG}`))).status).toBe(403);
+    db.hidden = [];
+    expect((await evaluations.GET(request("GET", undefined, `?org_id=${ORG}`))).status).toBe(200);
   });
 
   it("still shows a chapter with no recruits yet as empty", async () => {

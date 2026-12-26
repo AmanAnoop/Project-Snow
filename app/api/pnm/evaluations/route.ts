@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { refuseIfHidden } from "@/lib/api/hidden-rows";
+import { hiddenAnswer, refuseIfHidden } from "@/lib/api/hidden-rows";
 import { dbError } from "@/lib/api/errors";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
@@ -23,13 +23,19 @@ export async function GET(request: Request) {
   const pnmIds = (leads ?? []).map((l) => l.id);
   if (pnmIds.length === 0) return NextResponse.json([]);
 
-  const { data, error } = await supabase
-    .from("pnm_evaluations")
-    .select("*")
-    .in("pnm_id", pnmIds)
-    .order("created_at", { ascending: false });
+  const service = await createServiceClient();
+  const [{ data, error, count }, all] = await Promise.all([
+    supabase
+      .from("pnm_evaluations")
+      .select("*", { count: "exact" })
+      .in("pnm_id", pnmIds)
+      .order("created_at", { ascending: false }),
+    service.from("pnm_evaluations").select("id", { count: "exact", head: true }).in("pnm_id", pnmIds),
+  ]);
 
-  if (error) return dbError(error, { where: "pnm.evaluations.GET" });
+  if (error || all.error) return dbError(error ?? all.error, { where: "pnm.evaluations.GET" });
+  // A few evaluations would read as the chapter's average, so it is all of them or none.
+  if ((count ?? 0) < (all.count ?? 0)) return hiddenAnswer();
   return NextResponse.json(data ?? []);
 }
 
