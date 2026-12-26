@@ -188,6 +188,19 @@ describe("the points minimum", () => {
     expect(db.writes).toEqual([]);
   });
 
+  it("a member with a points seat can", async () => {
+    signInAs("general_member");
+    db.seats = ["manage_events"];
+    expect(await saveEligibilityMin(asUser(), ORG, 75)).toEqual({});
+  });
+
+  it("is refused when access can't be checked", async () => {
+    signInAs("president");
+    db.failOn.add("rpc.has_permission");
+    expect((await saveEligibilityMin(asUser(), ORG, 75)).error).toBeTruthy();
+    expect(db.writes).toEqual([]);
+  });
+
   it("nobody signed in cannot", async () => {
     signInAs("president");
     db.userId = null;
