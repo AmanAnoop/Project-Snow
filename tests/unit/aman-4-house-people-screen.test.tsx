@@ -67,7 +67,7 @@ describe("placing people in beds", () => {
     expect(screen.getByText("Now tap the room for Fake Blake. They move in today.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Room 101: 2 open beds\. Put Fake Blake here\./ }));
     await screen.findByText("Fake Blake is in Room 101 from today.");
-    expect(posts).toEqual([{ orgId: ORG, roomId: "r1", memberId: "m2", moveIn: "2027-03-16", confirmRentChange: false }]);
+    expect(posts).toEqual([{ orgId: ORG, roomId: "r1", memberId: "m2", moveIn: "2027-03-16", confirmedRent: null }]);
     expect(changed).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /^Room 101: Fake Blake\. 1 open bed\./ })).toBeTruthy();
     expect(screen.getByText("People without a room (1)")).toBeTruthy();
@@ -82,11 +82,11 @@ describe("placing people in beds", () => {
   });
 
   it("asks before a move changes rent, then keeps the old rent when chosen", async () => {
-    assignReply = (body) => body.confirmRentChange || body.rentAmount != null
+    assignReply = (body) => body.confirmedRent || body.rentAmount != null
       ? new Response(JSON.stringify({ id: "new" }), { status: 201 })
       : new Response(JSON.stringify({
         error: "Rent goes from $500 a month to $650 a month. Confirm the new rent or keep the old one.",
-        rentChange: { from: { amount: 500, period: "monthly", fromRoom: true }, to: { amount: 650, period: "monthly", fromRoom: true } },
+        rentChange: { from: { amount: 500, period: "monthly", fromRoom: true }, to: { amount: 650, period: "monthly", fromRoom: true }, message: "Rent goes from $500 a month to $650 a month." },
       }), { status: 409 });
     await openPeople();
     fireEvent.click(screen.getByRole("button", { name: /Fake Blake/ }));
@@ -96,16 +96,16 @@ describe("placing people in beds", () => {
     await waitFor(() => expect(document.activeElement).toBe(within(choice).getByRole("button", { name: "Keep the old rent" })));
     fireEvent.click(within(choice).getByRole("button", { name: "Keep the old rent" }));
     await screen.findByText("Fake Blake is in Room 101 from today.");
-    expect(posts[1]).toMatchObject({ memberId: "m2", roomId: "r1", rentAmount: 500, rentPeriod: "monthly", confirmRentChange: false });
+    expect(posts[1]).toMatchObject({ memberId: "m2", roomId: "r1", rentAmount: 500, rentPeriod: "monthly", confirmedRent: null });
     expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("can use the new rent instead", async () => {
-    assignReply = (body) => body.confirmRentChange
+    assignReply = (body) => body.confirmedRent
       ? new Response(JSON.stringify({ id: "new" }), { status: 201 })
       : new Response(JSON.stringify({
         error: "Rent goes from $2,400 a semester to $650 a month. Confirm the new rent or keep the old one.",
-        rentChange: { from: { amount: 2400, period: "semester", fromRoom: false }, to: { amount: 650, period: "monthly", fromRoom: true } },
+        rentChange: { from: { amount: 2400, period: "semester", fromRoom: false }, to: { amount: 650, period: "monthly", fromRoom: true }, message: "Rent goes from $2,400 a semester to $650 a month." },
       }), { status: 409 });
     await openPeople();
     fireEvent.click(screen.getByRole("button", { name: /Fake Blake/ }));
@@ -113,7 +113,34 @@ describe("placing people in beds", () => {
     const choice = await screen.findByRole("group", { name: "Rent for this move" });
     fireEvent.click(within(choice).getByRole("button", { name: "Use the new rent" }));
     await screen.findByText("Fake Blake is in Room 101 from today.");
-    expect(posts[1]).toMatchObject({ confirmRentChange: true });
+    expect(posts[1]).toMatchObject({
+      confirmedRent: { from: { amount: 2400, period: "semester", fromRoom: false }, to: { amount: 650, period: "monthly", fromRoom: true } },
+    });
+  });
+
+  it("asks again with the new amounts when the price changed between choosing a bed and confirming", async () => {
+    const at = (amount: number) => ({ amount, period: "monthly", fromRoom: true });
+    let price = 650;
+    // The server saves only a confirmation of the rents as they are now.
+    assignReply = (body) => JSON.stringify(body.confirmedRent) === JSON.stringify({ from: at(500), to: at(price) })
+      ? new Response(JSON.stringify({ id: "new" }), { status: 201 })
+      : new Response(JSON.stringify({
+        error: `Rent goes from $500 a month to $${price} a month. Confirm the new rent or keep the old one.`,
+        rentChange: { from: at(500), to: at(price), message: `Rent goes from $500 a month to $${price} a month.` },
+      }), { status: 409 });
+    await openPeople();
+    fireEvent.click(screen.getByRole("button", { name: /Fake Blake/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Room 101/ }));
+    await screen.findByText("Rent goes from $500 a month to $650 a month.");
+    price = 800;
+    fireEvent.click(screen.getByRole("button", { name: "Use the new rent" }));
+    await screen.findByText("Rent goes from $500 a month to $800 a month.");
+    expect(screen.getByText("The rent changed since you looked. Rent goes from $500 a month to $800 a month. Choose the rent to finish.")).toBeTruthy();
+    expect(changed).not.toHaveBeenCalled();
+    expect(screen.getByText("People without a room (2)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use the new rent" }));
+    await screen.findByText("Fake Blake is in Room 101 from today.");
+    expect(posts.map((p) => p.confirmedRent)).toEqual([null, { from: at(500), to: at(650) }, { from: at(500), to: at(800) }]);
   });
 
   it("passes on the server's refusal and leaves the person waiting", async () => {
