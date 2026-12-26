@@ -1,4 +1,4 @@
--- 114: a card donation is recorded in one step, once.
+-- 225: a card donation is recorded in one step, once.
 --
 -- The app added the donation, added up the campaign and saved the total in
 -- three steps. Two gifts at the same moment could each save a total without
@@ -6,7 +6,7 @@
 -- wait for each other.
 --
 -- Old donations that are already in the table twice stay as they are, and
--- nothing here needs uq_donations_card_payment (migration 111 leaves that
+-- nothing here needs uq_donations_card_payment (migration 222 leaves that
 -- index out where such rows exist). Server only. Additive, safe to run twice.
 
 CREATE OR REPLACE FUNCTION public.record_card_donation(

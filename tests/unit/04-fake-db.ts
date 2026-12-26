@@ -1,7 +1,7 @@
 /**
  * In-memory stand-in for the Supabase clients, used by the 04 (money) tests.
  * Filters are applied for real, reads stop at 1,000 rows like the real
- * project, and the functions from migrations 101, 111, 112 and 114 are written out
+ * project, and the functions from migrations 101, 222, 223 and 225 are written out
  * again here. Those copies let the app code be tested; the SQL itself is
  * proved in supabase/tests/database/04_payments.test.sql.
  */

@@ -1,4 +1,4 @@
--- Agent 04: money (migrations 110-114). Every check goes straight to the
+-- Agent 04: money (migrations 221-225). Every check goes straight to the
 -- database as the person. Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
@@ -135,7 +135,7 @@ SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 -- ── 10. Card donations ───────────────────────────────────────
 -- One connection cannot show two gifts racing: that is tested in
 -- tests/unit/04-donations-local-db.test.ts. Old doubled donations stop
--- migration 111 from adding its once-only index, so it is left out here too.
+-- migration 222 from adding its once-only index, so it is left out here too.
 DROP INDEX IF EXISTS public.uq_donations_card_payment;
 INSERT INTO philanthropy_campaigns (id, org_id, title) VALUES
   ('b7000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', 'Food drive'),

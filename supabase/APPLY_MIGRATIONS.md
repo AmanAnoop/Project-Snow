@@ -78,7 +78,7 @@ Use the files in `supabase/migrations/` as the source of truth. The deployed app
 
 Migrations 070 and up are not listed one by one: apply every file in `migrations/` in number order.
 
-**New migrations must use a number higher than every migration already on `main`.** Merging to `main` deploys them to production, and Supabase refuses a file numbered below the last one it applied. The highest number is 218, so the next one is 219, whatever range an agent was given.
+**New migrations must use a number higher than every migration already on `main`.** Merging to `main` deploys them to production, and Supabase refuses a file numbered below the last one it applied. The highest number on `integration` is 227, so a new file starts at 228 or above, inside the range its job was given.
 
 **Do not apply a repo migration to production by hand or through a tool.** That records it under a timestamp instead of its file number, and every later deploy then stops with "Remote migration versions not found in local migrations directory".
 
@@ -102,4 +102,4 @@ supabase test db      # runs the pgTAP tenant-isolation tests in supabase/tests/
 supabase stop
 ```
 
-All 63 migrations apply cleanly from scratch this way. CI runs the same two commands on every pull request.
+Every migration applies cleanly from scratch this way. CI runs the same two commands on every pull request.

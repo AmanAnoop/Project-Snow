@@ -1,4 +1,4 @@
--- 113: receipt files are for the person who uploaded them and finance viewers.
+-- 224: receipt files are for the person who uploaded them and finance viewers.
 --
 -- The page checks this, but the storage rule only asked "in this chapter?",
 -- so any member could list and open every receipt directly. This adds a

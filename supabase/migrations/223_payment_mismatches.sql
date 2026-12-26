@@ -1,4 +1,4 @@
--- 112: the nightly comparison with the payment provider.
+-- 223: the nightly comparison with the payment provider.
 --
 -- Each difference is written down once and becomes one task for the
 -- treasurer. Nothing here changes any money. Additive and safe to run twice.
