@@ -1,4 +1,4 @@
--- One automatic points award per member and source (migration 285).
+-- One automatic points award per member and source (migration 298).
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;

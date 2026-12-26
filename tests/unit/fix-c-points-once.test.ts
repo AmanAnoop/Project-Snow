@@ -1,29 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { awardCheckInPoints } from "@/lib/attendance-points";
 import { PATCH } from "@/app/api/point-requests/[id]/route";
 
-const approval = vi.hoisted(() => ({ finishedWith: null as null | string }));
+const decision = vi.hoisted(() => ({
+  result: { data: null as unknown, error: null as null | { code: string; message: string } },
+  calls: [] as unknown[],
+  notified: [] as Array<{ type: string }>,
+}));
 
-/** A request still marked pending although its award already exists. */
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "officer" } } }) },
-    from(table: string) {
-      let inserting = false;
+    rpc: async (name: string, args: unknown) => { decision.calls.push([name, args]); return decision.result; },
+    from() {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq"]) q[m] = () => q;
-      q.insert = () => { inserting = true; return q; };
-      q.update = (row: { point_entry_id?: string }) => { approval.finishedWith = row.point_entry_id ?? null; return q; };
-      q.single = async () => {
-        if (table !== "member_point_entries") return { data: { id: "r1", status: "pending", member_id: "m1", points_requested: 3 }, error: null };
-        return inserting ? { data: null, error: { code: "23505", message: "duplicate key" } } : { data: { id: "first-entry" }, error: null };
-      };
+      q.single = async () => ({ data: { id: "r1", member_id: "m1", points_requested: 3, member_profiles: { user_id: "u1", full_name: "Sam" } }, error: null });
       return q;
     },
   }),
 }));
 vi.mock("@/lib/point-access", () => ({ getOrgRole: async () => "president", canManagePoints: () => true }));
-vi.mock("@/lib/notifications", () => ({ createNotification: async () => {} }));
+vi.mock("@/lib/notifications", () => ({ createNotification: async (_: unknown, n: { type: string }) => { decision.notified.push(n); } }));
 
 /** Answers each table as the database would; `entries` are the member's rows for this event. */
 function client({ entries = [] as Array<{ id: string }>, insertError = null as null | { code: string; message: string } }) {
@@ -70,11 +68,30 @@ describe("check-in points", () => {
   });
 });
 
-describe("approving a point request", () => {
-  it("finishes with the award that already exists instead of adding one", async () => {
-    const res = await PATCH(new Request("http://t.test/api", { method: "PATCH", body: JSON.stringify({ orgId: "o1", action: "approve" }) }),
-      { params: Promise.resolve({ id: "r1" }) });
-    expect(res.status).toBe(200);
-    expect(approval.finishedWith).toBe("first-entry");
+describe("deciding a point request", () => {
+  const decide = (action: string, denialReason?: string) => PATCH(
+    new Request("http://t.test/api", { method: "PATCH", body: JSON.stringify({ orgId: "o1", action, denialReason }) }),
+    { params: Promise.resolve({ id: "r1" }) });
+
+  beforeEach(() => { decision.calls.length = 0; decision.notified.length = 0; });
+
+  it.each([["approve", undefined, true, null, "points_approved"], ["deny", "No proof", false, "No proof", "points_denied"]])(
+    "%s is one database step and one notification", async (action, reason, approve, sent, type) => {
+      decision.result = { data: { outcome: approve ? "approved" : "denied", request: { id: "r1" }, entry: { id: "e" } }, error: null };
+      expect((await decide(action as string, reason as string | undefined)).status).toBe(200);
+      expect(decision.calls).toEqual([["decide_point_request", { p_org_id: "o1", p_request_id: "r1", p_approve: approve, p_reason: sent }]]);
+      expect(decision.notified).toMatchObject([{ type }]);
+    });
+
+  it("tells the second reviewer it was already decided and notifies nobody", async () => {
+    decision.result = { data: { outcome: "already_reviewed" }, error: null };
+    expect((await decide("approve")).status).toBe(409);
+    expect(decision.notified).toEqual([]);
+  });
+
+  it("notifies nobody when the save fails", async () => {
+    decision.result = { data: null, error: { code: "XX000", message: "boom" } };
+    expect((await decide("approve")).status).toBe(500);
+    expect(decision.notified).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { canManagePoints, getOrgRole } from "@/lib/point-access";
 import { createNotification } from "@/lib/notifications";
+import { dbError } from "@/lib/api/errors";
 
 export async function PATCH(
   request: Request,
@@ -30,110 +31,42 @@ export async function PATCH(
     .single();
 
   if (!reqRow) return NextResponse.json({ error: "Request not found" }, { status: 404 });
-  if (reqRow.status !== "pending") {
-    return NextResponse.json({ error: "This request was already reviewed" }, { status: 400 });
+
+  const approve = action === "approve";
+  if (!approve && action !== "deny") return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+  const reason = String(denialReason ?? "").trim();
+  if (!approve && !reason) {
+    return NextResponse.json({ error: "Please include a reason when denying a request" }, { status: 400 });
+  }
+
+  // The database locks the request and saves the award and the decision together.
+  const { data: decided, error } = await supabase.rpc("decide_point_request", {
+    p_org_id: orgId,
+    p_request_id: id,
+    p_approve: approve,
+    p_reason: approve ? null : reason,
+  });
+  if (error?.code === "P0002") return NextResponse.json({ error: "Request not found" }, { status: 404 });
+  if (error?.code === "42501") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (error) return dbError(error, { where: "point-requests.decide", fallback: "Couldn't save that decision. Try again." });
+  if (decided.outcome === "already_reviewed") {
+    return NextResponse.json({ error: "This request was already reviewed" }, { status: 409 });
   }
 
   const memberUserId = (reqRow.member_profiles as { user_id?: string } | null)?.user_id;
   const memberName = (reqRow.member_profiles as { full_name?: string } | null)?.full_name ?? "Member";
 
-  if (action === "deny") {
-    const reason = String(denialReason ?? "").trim();
-    if (!reason) {
-      return NextResponse.json({ error: "Please include a reason when denying a request" }, { status: 400 });
-    }
-
-    const { data, error } = await supabase
-      .from("point_requests")
-      .update({
-        status: "denied",
-        denial_reason: reason,
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single();
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-    if (memberUserId) {
-      await createNotification(supabase, {
-        userId: memberUserId,
-        orgId,
-        type: "points_denied",
-        title: "Point request update",
-        body: reason,
-        link: "/attendance-points",
-      });
-    }
-
-    return NextResponse.json(data);
+  // Only the call that made the decision gets here, so the member hears once.
+  if (memberUserId) {
+    await createNotification(supabase, {
+      userId: memberUserId,
+      orgId,
+      type: approve ? "points_approved" : "points_denied",
+      title: approve ? "Points approved!" : "Point request update",
+      body: approve ? `+${reqRow.points_requested} points for ${memberName}` : reason,
+      link: "/attendance-points",
+    });
   }
 
-  if (action === "approve") {
-    // One award per request, whoever taps first (migration 285).
-    const sourceKey = `request:${id}`;
-    let { data: entry, error: entryErr } = await supabase
-      .from("member_point_entries")
-      .insert({
-        org_id: orgId,
-        member_id: reqRow.member_id,
-        points: reqRow.points_requested,
-        reason: reqRow.reason,
-        category: reqRow.category,
-        entry_type: "earned",
-        created_by: user.id,
-        opportunity_id: reqRow.opportunity_id,
-        request_id: id,
-        source_key: sourceKey,
-      })
-      .select()
-      .single();
-
-    // Already awarded: another approval got there, or an earlier one stopped
-    // before marking the request. Finish with the award that exists.
-    if (entryErr?.code === "23505") {
-      ({ data: entry, error: entryErr } = await supabase
-        .from("member_point_entries")
-        .select()
-        .eq("org_id", orgId)
-        .eq("member_id", reqRow.member_id)
-        .eq("source_key", sourceKey)
-        .single());
-    }
-
-    if (entryErr) return NextResponse.json({ error: entryErr.message }, { status: 500 });
-
-    const { data, error } = await supabase
-      .from("point_requests")
-      .update({
-        status: "approved",
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        point_entry_id: entry.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single();
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-    if (memberUserId) {
-      await createNotification(supabase, {
-        userId: memberUserId,
-        orgId,
-        type: "points_approved",
-        title: "Points approved!",
-        body: `+${reqRow.points_requested} points for ${memberName}`,
-        link: "/attendance-points",
-      });
-    }
-
-    return NextResponse.json({ request: data, entry });
-  }
-
-  return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+  return NextResponse.json(approve ? { request: decided.request, entry: decided.entry } : decided.request);
 }
