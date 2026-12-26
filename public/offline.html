@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>You're offline | TouseOS</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0C0C10; color: #F2F1EE; }
+  @media (prefers-color-scheme: light) { body { background: #FAFAF8; color: #1A1916; } p.muted { color: #5B5852; } }
+  main { max-width: 22rem; padding: 2rem 1.25rem; text-align: center; }
+  img { width: 56px; height: 56px; border-radius: 12px; }
+  h1 { font-size: 1.25rem; margin: 1rem 0 0.5rem; }
+  p { margin: 0 0 0.75rem; }
+  p.muted { color: #B5B2AA; font-size: 0.9rem; }
+  button { min-height: 44px; padding: 0 1.25rem; margin-top: 0.5rem; border-radius: 10px; border: 1px solid currentColor;
+    background: transparent; color: inherit; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icons/icon-192.png" alt="">
+  <h1>You're offline</h1>
+  <p>TouseOS needs a connection to show your chapter. Check your Wi-Fi or signal, then try again.</p>
+  <p class="muted">Event tickets need a connection too, because their code changes every few seconds.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+</body>
+</html>

@@ -17,6 +17,8 @@ import { ScheduledMessagesPanel } from "@/components/comms/scheduled-messages-pa
 import { SentMessagesPanel } from "@/components/comms/sent-messages-panel";
 import { CommsAnalyticsPanel } from "@/components/comms/comms-analytics-panel";
 import { useOrg } from "@/hooks/use-org";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { MessageChapterSheet } from "@/components/comms/message-chapter-sheet";
 import { usePermissions } from "@/hooks/use-permissions";
 
 // Texting and email keys are set for all of TouseOS by its team, not by a
@@ -26,6 +28,12 @@ const EMAIL_OFF = "Email won't send yet. TouseOS turns email on for every chapte
 
 export default function CommsPage() {
   const { orgId, orgName, userId, loading: orgLoading } = useOrg();
+  // Behind short_menu: one sheet to message the chapter (#280).
+  const { access: quickSheets, refresh: refreshQuickSheets, recount: quickRecount } = useQuickSheets(orgId);
+  const quickPost = quickSheets?.canPost === true;
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep text moved to the full form.
+  const [quickSheetRound, setQuickSheetRound] = useState(0);
   const permissions = usePermissions();
   const canManageComms = !permissions.loading && permissions.can("send_mass_texts");
   const [tab, setTab] = useState("announcements");
@@ -249,9 +257,15 @@ export default function CommsPage() {
             <Button variant="secondary" size="sm" className="officer-touch" icon={<Mail size={14} />} onClick={() => setEmailBlastOpen(true)}>
               Email blast
             </Button>
-            <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setComposeOpen(true)}>
-              Announcement
-            </Button>
+            {quickPost ? (
+              <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => { void refreshQuickSheets(); setQuickOpen(true); }}>
+                Message the chapter
+              </Button>
+            ) : (
+              <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setComposeOpen(true)}>
+                Announcement
+              </Button>
+            )}
           </div>
         }
       />
@@ -395,6 +409,29 @@ export default function CommsPage() {
           )}
         </div>
       </Modal>
+
+      {orgId && quickPost && (
+        <MessageChapterSheet
+          key={`${orgId}-${quickSheetRound}`}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          audience={quickSheets?.audience ?? null}
+          audienceState={quickRecount === "idle" ? "ready" : quickRecount}
+          onRetry={() => { void refreshQuickSheets(); }}
+          onRecount={async () => (await refreshQuickSheets({ quiet: true }))?.audience ?? null}
+          onMore={(values) => {
+            setDraft((d) => ({ ...d, title: values.title, body: values.body, pinned: values.pinned }));
+            setQuickOpen(false);
+            setQuickSheetRound((n) => n + 1);
+            setComposeOpen(true);
+          }}
+          onPosted={() => {
+            toast.success("Announcement posted");
+            loadAnnouncements(orgId);
+          }}
+        />
+      )}
 
       {/* Compose modal */}
       <Modal
