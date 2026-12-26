@@ -170,6 +170,7 @@ export default function NewEventPage() {
         expectedAttendance: form.expectedAttendance ? parseInt(form.expectedAttendance, 10) : null,
         riskLevel: form.riskLevel,
         budgetAmount: form.budgetAmount ? parseFloat(form.budgetAmount) : null,
+        suggestedPrice: form.pricePerPerson || null,
         dresscode: form.dresscode || null,
         playlistUrl: form.playlistUrl || null,
         theme: form.theme || null,
@@ -420,6 +421,9 @@ export default function NewEventPage() {
           <Input
             label="Suggested price per person ($)"
             type="number"
+            min={0}
+            step="0.01"
+            hint="Shown on the event page. It doesn't charge anyone."
             placeholder="25.00"
             value={form.pricePerPerson}
             onChange={(e) => setForm({ ...form, pricePerPerson: e.target.value })}
@@ -427,7 +431,7 @@ export default function NewEventPage() {
         </div>
         {form.budgetAmount && form.pricePerPerson && (
           <p className="text-xs text-muted-foreground">
-            Template pricing: {formatCurrency(parseFloat(form.pricePerPerson) || 0)} per attendee against a {formatCurrency(parseFloat(form.budgetAmount) || 0)} total budget.
+            That&apos;s {formatCurrency(parseFloat(form.pricePerPerson) || 0)} per person against a {formatCurrency(parseFloat(form.budgetAmount) || 0)} total budget.
           </p>
         )}
 
