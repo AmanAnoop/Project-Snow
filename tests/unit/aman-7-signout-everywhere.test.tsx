@@ -19,7 +19,7 @@ beforeEach(() => {
   serverStatus = 200;
   unsubscribed = true;
   mock.steps = [];
-  mock.signOut.mockReset().mockImplementation(async (options?: { scope?: string }) => { mock.steps.push(`sign out ${options?.scope ?? "here"}`); return { error: null }; });
+  mock.signOut.mockReset().mockImplementation(async (options?: { scope?: string }) => { mock.steps.push(`sign out ${options?.scope ?? "with no scope"}`); return { error: null }; });
   mock.confirm.mockReset().mockResolvedValue(true);
   mock.toast.error.mockReset();
   assign.mockReset();
@@ -79,6 +79,14 @@ describe("signing out all devices", () => {
   });
 });
 
+describe("signing out of this device", () => {
+  it("ends only this session, so other devices stay signed in", async () => {
+    expect(await signOut()).toBe(true);
+    expect(mock.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(mock.steps).toEqual(['alerts off {"endpoint":"https://push.test/abc"}', "unsubscribe", "clear pages", "sign out local"]);
+  });
+});
+
 describe("signing out of this device when alerts can't be stopped", () => {
   beforeEach(() => { serverStatus = 500; unsubscribed = false; });
 
@@ -92,8 +100,18 @@ describe("signing out of this device when alerts can't be stopped", () => {
 
   it("still signs out if they choose to", async () => {
     expect(await signOut()).toBe(true);
-    expect(mock.steps).toContain("sign out here");
+    expect(mock.steps).toContain("sign out local");
     expect(assign).toHaveBeenCalledWith("/login");
+  });
+
+  it("treats a failed look-up as not stopped, and warns", async () => {
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true, value: { getRegistration: async () => { throw new Error("blocked"); } },
+    });
+    mock.confirm.mockResolvedValue(false);
+    expect(await signOut()).toBe(false);
+    expect(mock.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Alerts may still come to this device" }));
+    stillHere();
   });
 
   it("asks nothing when the browser ended them, even with no connection", async () => {

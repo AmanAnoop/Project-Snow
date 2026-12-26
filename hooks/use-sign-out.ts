@@ -65,26 +65,28 @@ function storage(kind: "localStorage" | "sessionStorage"): Storage | null {
  * Stops alerts to this device: tells the server first, then the browser. With
  * `everywhere`, the server stops them on every device the person has. Says what
  * worked: `server` when the server removed them, `device` when nothing will
- * reach this one any more (either is enough for that).
+ * reach this one any more (either is enough for that). When the browser won't
+ * say whether alerts are on, that counts as not stopped.
  */
 async function stopAlerts(everywhere = false): Promise<{ server: boolean; device: boolean }> {
   let subscription: PushSubscription | null = null;
+  let known = true;
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
     try {
       const reg = await navigator.serviceWorker.getRegistration("/sw.js");
       subscription = reg ? await reg.pushManager.getSubscription() : null;
     } catch {
-      /* alerts weren't set up here */
+      known = false;
     }
   }
-  if (!subscription && !everywhere) return { server: true, device: true };
+  if (!subscription && !everywhere) return { server: known, device: known };
   const res = await fetch("/api/push/subscribe", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(everywhere ? {} : { endpoint: subscription!.endpoint }),
   }).catch(() => null);
   const server = Boolean(res?.ok);
-  if (everywhere && !server) return { server, device: !subscription };
+  if (everywhere && !server) return { server, device: false };
   // Unsubscribing ends the address even if the server didn't hear: alerts to it then fail.
   const ended = subscription ? await subscription.unsubscribe().catch(() => false) : true;
   return { server, device: server || ended };
@@ -104,12 +106,13 @@ async function clearCaches(): Promise<void> {
 export const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
 
 /**
- * Ends the session on this device. When the server can't be reached the
+ * Ends the session on this device only: the sign-out call would otherwise end
+ * the person's sessions everywhere. When the server can't be reached the
  * sign-out call doesn't throw; it reports an error and keeps the session, so
  * the cookies are removed here, and the phone is signed out even with no connection.
  */
 export async function endSession(): Promise<void> {
-  const result = await createClient().auth.signOut().catch((error: unknown) => ({ error }));
+  const result = await createClient().auth.signOut({ scope: "local" }).catch((error: unknown) => ({ error }));
   if (!result?.error || typeof document === "undefined") return;
   for (const name of document.cookie.split(";").map((c) => c.split("=")[0].trim())) {
     if (SESSION_COOKIE.test(name)) document.cookie = `${name}=; Max-Age=0; path=/`;
