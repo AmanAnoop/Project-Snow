@@ -574,7 +574,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
               const label = `Room ${room?.room_number ?? ""}`.trim();
               const style = { gridColumn: `${s.x + 1} / span ${s.w}`, gridRow: `${s.y + 1} / span ${s.h}` };
               const cls = cn(
-                "z-10 m-0.5 flex flex-col items-start justify-start rounded-control border bg-bg-raised p-1.5 text-left text-xs",
+                "z-10 m-0.5 flex flex-col items-start justify-start overflow-hidden rounded-control border bg-bg-raised p-1.5 text-left text-xs",
                 saving ? "border-dashed border-border text-muted" : "border-border-strong",
                 isPicked && "ring-2 ring-[var(--color-org-text)]",
                 // While a room is picked, every room lets taps through to the squares beneath.
@@ -592,7 +592,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
               const pin = pins > 0 && !placingPeople ? (
                 <span className="mt-auto inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-1.5 text-[11px] font-medium">
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--color-warning)]" />
-                  {pinText}
+                  {s.w * s.h > 4 ? pinText : `${pins} open`}
                 </span>
               ) : null;
               const content = placingPeople ? (
@@ -654,7 +654,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
                     onClick={() => onReport(s.roomId)}
                   >
                     {content}
-                    <span className="text-[11px] text-muted">Tap to report a repair</span>
+                    {s.w * s.h > 4 && <span className="text-[11px] text-muted">Tap to report a repair</span>}
                   </button>
                 ) : (
                   <div key={s.roomId} style={style} className={cls}>{content}</div>

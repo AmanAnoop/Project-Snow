@@ -34,6 +34,20 @@ describe("repairs as pins on rooms", () => {
     const mine = screen.getByRole("button", { name: "Room 101, your room. 1 repair open. Report a repair" });
     fireEvent.click(mine);
     expect(report).toHaveBeenCalledWith("r1");
+    expect(screen.getByText("Tap to report a repair")).toBeTruthy();
+  });
+
+  it("a small room keeps to a short pin and leaves out the hint", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      layout: { template: "blank", floors: 1, cols: 12, rows: 8, revision: 1 },
+      spots: [{ roomId: "r1", floor: 1, x: 0, y: 0, w: 2, h: 2 }],
+      canEdit: false,
+    }))));
+    render(<HouseBuilder orgId={ORG} rooms={rooms} onRoomsChanged={() => {}} repairs={{ r1: 1 }} myRoomIds={["r1"]} onReport={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    expect(screen.getByText("1 open")).toBeTruthy();
+    expect(screen.queryByText("Tap to report a repair")).toBeNull();
+    expect(screen.getByRole("button", { name: "Room 101, your room. 1 repair open. Report a repair" })).toBeTruthy();
   });
 
   it("other rooms aren't buttons for a member", async () => {
