@@ -128,7 +128,7 @@ classes), so more shadcn components can be added with
 | `Tabs` | Switching views of one thing | |
 | `Table` | Records on desktop | Pass `mobileRow` so phones get a compact row, not a card per record. |
 | `Modal` | A focused task | Becomes a bottom sheet on phones. |
-| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Send its `clientKey` to the server as `client_key`. For money, access and messages the last step is a review. |
+| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Before using the sheet to create a record, use an endpoint that enforces `client_key` for retries. Send the sheet's `clientKey` as that key. For money, access and messages the last step is a review. |
 | `PeoplePicker` | Choosing people or an audience | Faces, then groups, then search. Always shows the final count. Pass only people the viewer may choose. |
 | `undoToast` | Taking back something that just saved | Five seconds. Only where undoing is truly possible. |
 | `SavedMark`, `useSavedValue` | Editing the thing itself | The screen changes on the tap. "Saved" appears only after the server said so. A failed save goes back and says why. |
