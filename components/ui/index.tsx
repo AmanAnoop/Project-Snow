@@ -20,3 +20,8 @@ export { SavedMark, useSavedValue, type SaveState, type SavedValue } from "./sav
 export { NotSaved, useSaveQueue, type SaveQueueHandle } from "./not-saved";
 export { type QueuedSave, type SaveQueueOptions, type SendResult } from "./save-queue";
 export { RouteError, type RouteErrorProps } from "./route-error";
+export { CardStack, type CardStackProps, type StackChoice, type StackSide } from "./card-stack";
+export { SentenceEditor, sentenceText, type SentencePart, type SentenceSlot, type SentenceValues } from "./sentence-editor";
+export { LivePreview, type LivePreviewProps, type PreviewResult } from "./live-preview";
+export { LiveCount, useLiveCount, type LiveCountOptions, type LiveCountState } from "./live-count";
+export { ProgressRing, type ProgressRingProps } from "./progress-ring";

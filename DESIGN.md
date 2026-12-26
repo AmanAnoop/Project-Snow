@@ -133,6 +133,11 @@ classes), so more shadcn components can be added with
 | `undoToast` | Taking back something that just saved | Five seconds. Only where undoing is truly possible. |
 | `SavedMark`, `useSavedValue` | Editing the thing itself | The screen changes on the tap. "Saved" appears only after the server said so. A failed save goes back and says why. |
 | `NotSaved`, `useSaveQueue` | Work on a bad connection | Lists what has not reached the server and sends it in order. The server must ignore a repeated `client_key`. |
+| `CardStack` | Approving things one at a time | Swipe or tap, five seconds to undo, a plain list one tap away. The decision is sent when those seconds end. Pass `swipe={false}` for cases, injuries, hardship and votes on people. |
+| `SentenceEditor` | Rules | Reads as a sentence. Use `sentenceText` for the review and the log. |
+| `LivePreview` | Rules, messages, charges, access | Who it affects, before saving. Keep the save button off until `onReady` gives a count. |
+| `LiveCount`, `useLiveCount` | Door, check-in, safety, fundraising | The server counts. Says so when the number may be old. |
+| `ProgressRing` | Points, hours, dues plans | Say what gets the person there in `next`. |
 | `Alert` | Something the person must know | Says what happened and what to do. |
 | `PageSkeleton`, `Skeleton` | Loading | Shaped like the content that is coming. |
 | `EmptyState` | Nothing here yet | One line, one action. |
