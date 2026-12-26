@@ -1,4 +1,4 @@
--- New member education, big/little, alumni and club goals (migration 284). Run with: supabase test db
+-- New member education, big/little, alumni and club goals (migration 295). Run with: supabase test db
 -- People: 1 president, 2 secretary, 3 nme chair, 4 alumni chair, 5 recruitment chair, 6 advisor, 7 treasurer, 8 general member, 9 suspended nme chair, 10 another chapter, 11 general member.
 -- Person 11 also holds a seat with manage_alumni.
 BEGIN;

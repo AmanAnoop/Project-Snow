@@ -1,4 +1,4 @@
--- 284: new member education, big/little, alumni and club goals use the shared
+-- 295: new member education, big/little, alumni and club goals use the shared
 -- permissions their screens already ask for, from a role or a seat.
 --
 --   nme_modules          manage_nme, edit_roster, or manage_org_settings (which
