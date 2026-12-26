@@ -25,6 +25,12 @@ export interface FakeDb {
   writes: Write[];
   /** `table.op` that should fail, e.g. "payment_items.update". */
   failOn: Set<string>;
+  /** Tables whose rows the signed-in person can't see or change. */
+  hidden?: string[];
+  /** Tables the signed-in person can read but not change. */
+  readOnly?: string[];
+  /** Permissions the signed-in person holds through a seat today. */
+  seats?: Permission[];
 }
 
 export function createFakeDb(): FakeDb {
@@ -49,7 +55,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       return query;
     };
 
-    function run(): { data: Row[] | null; error: { message: string } | null } {
+    function run(): { data: Row[] | null; error: { message: string } | null; count?: number } {
       if (op !== "select") {
         db.writes.push({ client, table, op, values });
       }
@@ -60,10 +66,12 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
         rows.push(...added);
         return { data: added, error: null };
       }
-      const matched = rows.filter((row) => tests.every((test) => test(row)));
+      const kept = op === "select" ? db.hidden : [...(db.hidden ?? []), ...(db.readOnly ?? [])];
+      const hidden = client === "user" && (kept ?? []).includes(table);
+      const matched = hidden ? [] : rows.filter((row) => tests.every((test) => test(row)));
       if (op === "delete") db.tables[table] = rows.filter((row) => !matched.includes(row));
       if (op === "update") matched.forEach((row) => Object.assign(row, values));
-      return { data: matched, error: null };
+      return { data: matched, error: null, count: matched.length };
     }
 
     const one = async () => {
@@ -85,7 +93,9 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       eq: (c: string, v: unknown) => where(c, (x) => x === v),
       neq: (c: string, v: unknown) => where(c, (x) => x !== v),
       in: (c: string, v: unknown[]) => where(c, (x) => v.includes(x)),
-      not: (c: string, _in: "in", list: string) => where(c, (x) => !list.replace(/[()]/g, "").split(",").includes(String(x))),
+      not: (c: string, _op: "in" | "is", list: string | null) =>
+        where(c, (x) => (list === null ? x != null : !list.replace(/[()]/g, "").split(",").includes(String(x)))),
+      is: (c: string, v: null) => where(c, (x) => (x ?? null) === v),
       or: () => query,
       order: () => query,
       limit: () => query,
@@ -96,9 +106,6 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     return query;
   }
 
-  // has_permission(), as migration 101 defines it: the caller's role in
-  // the org, skipping removed, invited and suspended members. Seats are
-  // left out; no 02 test gives anyone a seat.
   // post_housing_rent(), as migration 288 defines it: a charge is written only
   // when the member has none for any of its months.
   function postRent(args: { p_org_id?: string; p_item_id?: string; p_charges?: Row[] }) {
@@ -122,6 +129,9 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length }, error: null };
   }
 
+  // has_permission(), as migration 101 defines it: the caller's role in
+  // the org plus their seats (`db.seats`), skipping removed, invited and
+  // suspended members.
   async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[] }) {
     if (fn === "post_housing_rent") return postRent(args);
     if (fn !== "has_permission") return { data: null, error: { message: `unknown function ${fn}` } };
@@ -130,7 +140,8 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       m.org_id === args.p_org_id && m.user_id === db.userId
       && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
     const role = member ? (String(member.role) as RoleName) : null;
-    return { data: role ? can(role, args.p_permission as Permission) : false, error: null };
+    const permission = args.p_permission as Permission;
+    return { data: role ? can(role, permission) || (db.seats ?? []).includes(permission) : false, error: null };
   }
 
   return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId } : null } }) } };

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-import { canVerifySession, totalSessions } from "@/lib/study-hours";
 import { dbError } from "@/lib/api/errors";
+import { createClient } from "@/lib/supabase/server";
+import { getMemberRole, requirePermission } from "@/lib/api-org-role";
+import { canVerifySession, totalSessions } from "@/lib/study-hours";
 import { fetchAllRows, fetchPage, pageQuery } from "@/lib/supabase/paging";
 
 export async function GET(request: Request) {
@@ -47,16 +47,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, memberId, sessionDate, and hours required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  const isOfficer = can(role, "edit_roster");
+  if (!(await getMemberRole(supabase, user.id, orgId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const notOfficer = await requirePermission(supabase, orgId, "edit_roster");
 
   const { data: selfMember } = await supabase
     .from("member_profiles")
@@ -65,13 +59,11 @@ export async function POST(request: Request) {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (!isOfficer && String(selfMember?.id) !== String(memberId)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  if (notOfficer && String(selfMember?.id) !== String(memberId)) return notOfficer;
 
   // Officers' entries for others count as verified; nobody verifies their own.
   const ownSession = String(selfMember?.id) === String(memberId);
-  const autoVerify = isOfficer && !ownSession;
+  const autoVerify = !notOfficer && !ownSession;
 
   const { data, error } = await supabase.from("study_hours").insert({
     org_id: orgId,
@@ -84,7 +76,7 @@ export async function POST(request: Request) {
     verified_at: autoVerify ? new Date().toISOString() : null,
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "study-hours.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -96,18 +88,8 @@ export async function PATCH(request: Request) {
   const { id, orgId, verify } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "edit_roster");
+  if (denied) return denied;
 
   const { data: session } = await supabase
     .from("study_hours")
@@ -134,6 +116,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "study-hours.PATCH" });
   return NextResponse.json(data);
 }

@@ -1,25 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
-
-function canManageTryouts(role: RoleName): boolean {
-  return can(role, "edit_roster") || ["captain", "co_captain", "coach", "owner", "president"].includes(role);
-}
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -35,7 +17,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "sports.tryouts.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -53,10 +35,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and candidateName required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!canManageTryouts(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_tryouts");
+  if (denied) return denied;
 
   const { data, error } = await supabase.from("sports_tryouts").insert({
     org_id: orgId,
@@ -71,7 +51,7 @@ export async function POST(request: Request) {
     status: "registered",
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "sports.tryouts.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -84,10 +64,8 @@ export async function PATCH(request: Request) {
   const { id, orgId, status, evalScores, evalNotes } = body;
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!canManageTryouts(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_tryouts");
+  if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
   if (status) updates.status = status;
@@ -110,6 +88,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "sports.tryouts.PATCH" });
   return NextResponse.json(data);
 }
