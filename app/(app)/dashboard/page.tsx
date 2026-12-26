@@ -6,7 +6,8 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 import { loadNeedsYouExtras, planNeedsYou, type NeedsYouCard } from "@/lib/dashboard-needs-you";
 import { NeedsYou } from "@/components/dashboard/needs-you";
-import { firstSteps, newSeat, type FirstStep, type Seat } from "@/lib/dashboard-first-day";
+import { loadFirstDay, type FirstStep, type Seat } from "@/lib/dashboard-first-day";
+import { stepsAvailableTo } from "@/lib/reimbursement-routing";
 import { FirstDay } from "@/components/dashboard/first-day";
 import type { Permission } from "@/lib/permissions";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -175,7 +176,9 @@ export default async function DashboardPage() {
       const can = (permission: Permission) => granted.has(permission);
       const now = new Date();
       const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
-      firstDay = await loadFirstDay(supabase, {
+      // Getting started already guides a brand-new chapter, so this waits until that's done.
+      const actor = { userId: user.id, role: myRole };
+      firstDay = showGettingStarted ? null : await loadFirstDay(supabase, {
         orgId,
         userId: user.id,
         timeZone: activeMembership.orgTimeZone,
@@ -184,9 +187,9 @@ export default async function DashboardPage() {
         facts: {
           owers: owers.length,
           outstanding,
-          pendingReimbursements: pendingReimbs,
-          budgetTotal,
-          upcomingEvents: events.length,
+          reimbursementsToApprove: failed ? 0 : extras.reimbursements.filter((r) => stepsAvailableTo(r, actor).length > 0).length,
+          hasBudget: data.readFailed.budgets ? null : setupSteps.find((step) => step.id === "budget")?.done ?? null,
+          upcomingEvents: data.readFailed.events ? null : events.length,
           draftEvents: failed ? 0 : extras.heldEvents.filter((e) => e.status === "draft" && !e.awaiting_risk_approval).length,
           heldForRisk: failed ? 0 : extras.heldEvents.filter((e) => e.awaiting_risk_approval).length,
           activeRecruits: pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length,
@@ -462,52 +465,4 @@ export default async function DashboardPage() {
       )}
     </DashboardPageShell>
   );
-}
-
-type HomeDb = Awaited<ReturnType<typeof createClient>>;
-
-/**
- * For an officer in their first 30 days in a seat: up to three real first
- * steps. A failed read just leaves the section out; it never stands in for
- * anything else on Home.
- */
-async function loadFirstDay(
-  supabase: HomeDb,
-  input: {
-    orgId: string;
-    userId: string;
-    timeZone: string;
-    now: Date;
-    can: (permission: Permission) => boolean;
-    facts: Omit<Parameters<typeof firstSteps>[1], "seatTasks">;
-  },
-): Promise<{ seat: Seat; steps: FirstStep[] } | null> {
-  const { data: holders, error } = await supabase
-    .from("org_position_holders")
-    .select("starts_on, created_at, org_positions(key, title)")
-    .eq("org_id", input.orgId)
-    .eq("user_id", input.userId)
-    .is("ends_on", null);
-  if (error) {
-    console.error("[home] could not read seats", error.message);
-    return null;
-  }
-  const seats: Seat[] = (holders ?? []).flatMap((row) => {
-    const position = (Array.isArray(row.org_positions) ? row.org_positions[0] : row.org_positions) as { key?: string; title?: string } | null;
-    const since = String(row.starts_on ?? row.created_at ?? "");
-    return position?.key && position.title && since ? [{ key: position.key, title: position.title, since }] : [];
-  });
-  const seat = newSeat(seats, input.timeZone, input.now);
-  if (!seat) return null;
-
-  const { count, error: taskError } = await supabase
-    .from("tasks")
-    .select("id", { count: "exact", head: true })
-    .eq("org_id", input.orgId)
-    .eq("assigned_position", seat.key)
-    .not("status", "in", "(done,cancelled)");
-  if (taskError) console.error("[home] could not count the seat's tasks", taskError.message);
-
-  const steps = firstSteps(seat, { ...input.facts, seatTasks: taskError ? 0 : count ?? 0 }, input.can);
-  return steps.length > 0 ? { seat, steps } : null;
 }
