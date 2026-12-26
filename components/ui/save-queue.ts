@@ -190,10 +190,15 @@ export class SaveQueue<P> {
     try {
       for (let i = 0; i < this.store.length; i++) {
         const key = this.store.key(i);
-        if (!key?.startsWith(this.entry(""))) continue;
+        if (!key) continue;
+        // The item ID is a UUID. Everything before its separator is the namespace.
+        const separator = key.lastIndexOf(":");
+        if (separator < 0 || key.slice(0, separator) !== this.options.storageKey) continue;
         try {
           const item = JSON.parse(this.store.getItem(key) ?? "") as QueuedSave<P>;
-          if (typeof item?.id === "string" && typeof item.label === "string") found.push(item);
+          if (typeof item?.id === "string" && typeof item.label === "string" && this.entry(item.id) === key) {
+            found.push(item);
+          }
         } catch {
           // Not something this list wrote.
         }

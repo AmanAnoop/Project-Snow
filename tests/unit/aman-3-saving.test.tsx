@@ -158,6 +158,32 @@ describe("SaveQueue", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("resumes only the exact namespace when chapter and event queues share a prefix", async () => {
+    const eventKey = "door:u1:o1:event-1";
+    const chapter = make(async () => offline);
+    const event = new SaveQueue<number>({ send: async () => offline, storageKey: eventKey }, localStorage);
+    const chapterId = chapter.add("Chapter change", 1);
+    const eventId = event.add("Event change", 2);
+    chapter.stop();
+    event.stop();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const sent: string[] = [];
+    const send = async (item: { id: string }): Promise<SendResult> => {
+      sent.push(item.id);
+      return { ok: true };
+    };
+    make(send).start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([chapterId]);
+    expect(localStorage.getItem(`${eventKey}:${eventId}`)).not.toBeNull();
+
+    new SaveQueue<number>({ send, storageKey: eventKey }, localStorage).start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([chapterId, eventId]);
+    expect(localStorage.length).toBe(0);
+  });
+
   it("still works, and says it is at risk, when the device keeps nothing", async () => {
     let up = false;
     const q = make(async () => (up ? { ok: true } : offline), null);

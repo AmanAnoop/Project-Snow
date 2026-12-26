@@ -224,21 +224,21 @@ export function EventMediaGallery({
           <button
             type="button"
             onClick={() => setSort("recent")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium ${sort === "recent" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
+            className={`min-h-11 px-3 rounded-md text-xs font-medium ${sort === "recent" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
           >
             Most recent
           </button>
           <button
             type="button"
             onClick={() => setSort("likes")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium ${sort === "likes" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
+            className={`min-h-11 px-3 rounded-md text-xs font-medium ${sort === "likes" ? "bg-card shadow-sm" : "text-muted-foreground"}`}
           >
             Most liked
           </button>
         </div>
         {canManage && (
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer ml-auto">
-            <input type="checkbox" checked={requireApproval} onChange={toggleApprovalSetting} className="rounded" />
+          <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground cursor-pointer ml-auto">
+            <input type="checkbox" checked={requireApproval} onChange={toggleApprovalSetting} className="size-5 rounded" />
             Require approval before photos go live
           </label>
         )}
@@ -307,7 +307,7 @@ export function EventMediaGallery({
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img src={p.url} alt={p.caption ?? "Event photo"} className="w-full h-full object-cover" />
               )}
-              <div className="absolute bottom-0 left-0 right-0 p-1.5 bg-gradient-to-t from-black/70 to-transparent flex items-center gap-1 text-white text-[10px]">
+              <div className="absolute bottom-0 left-0 right-0 p-1.5 bg-gradient-to-t from-black/70 to-transparent flex items-center gap-1 text-white text-[11px]">
                 <Heart size={10} className={p.liked_by_me ? "fill-current" : ""} />
                 {p.like_count}
               </div>

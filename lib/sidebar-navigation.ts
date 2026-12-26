@@ -91,8 +91,27 @@ function mapCoreItem(
       ? "Team home"
       : resolvedHref === homeHref(product) && product === "club"
         ? "Club home"
-        : label;
+        : resolvedHref === "/health"
+          ? product === "sports" ? "Team health" : product === "club" ? "Club health" : "Chapter health"
+          : plainLabel(resolvedHref, label);
   return { href: resolvedHref, label: resolvedLabel, icon };
+}
+
+/**
+ * Plain names for the menu, in place of jargon ("PNM", "CRM") and product
+ * words a new officer wouldn't know. The pages keep their addresses.
+ */
+export const PLAIN_LABELS: Record<string, string> = {
+  "/pnm": "Recruitment",
+  "/alumni": "Alumni",
+  "/interchapter": "Other chapters",
+  "/social-assets": "Brand files",
+  "/social-collab": "Joint posts",
+  "/attendance-points": "Points",
+};
+
+function plainLabel(href: string, label: string): string {
+  return PLAIN_LABELS[href] ?? label;
 }
 
 function mapFeatureItem(href: string, label: string): SidebarNavItemDef {
@@ -128,10 +147,13 @@ function mapFeatureItem(href: string, label: string): SidebarNavItemDef {
   };
   return {
     href,
-    label: label
-      .replace("Touse Social", "Photos & posts")
-      .replace("ExecLink", "Interchapter")
-      .replace("Social Calendar", "Social Media"),
+    label: plainLabel(
+      href,
+      label
+        .replace("Touse Social", "Photos & posts")
+        .replace("ExecLink", "Interchapter")
+        .replace("Social Calendar", "Social Media"),
+    ),
     icon: iconMap[href] ?? "layers",
   };
 }

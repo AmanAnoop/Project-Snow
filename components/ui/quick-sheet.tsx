@@ -36,7 +36,8 @@ export interface QuickSheetProps<T> {
   /**
    * The sheet waits for this, then closes. Return a sentence to stay open and
    * show why it failed. Send `clientKey` to the server as `client_key`: it is
-   * the same for every try until one works, so a repeat makes nothing twice.
+   * the same for every try until one works. Creation endpoints must enforce
+   * that key server-side before they can safely retry the same submission.
    */
   onSubmit: (values: T, meta: { clientKey: string }) => void | string | undefined | Promise<void | string | undefined>;
 }
@@ -101,6 +102,11 @@ export function QuickSheet<T extends object>({ open, onClose, title, initial, st
   async function advance(from: number) {
     // `from` names the question that was answered, so a double tap cannot skip one.
     if (running.current || at.current !== from) return;
+    const review = body.current?.querySelector<HTMLButtonElement>("[data-review-required]");
+    if (review) {
+      review.focus();
+      return;
+    }
     const problem = steps[from].check?.(latest.current);
     if (problem) {
       setError(problem);
@@ -162,7 +168,7 @@ export function QuickSheet<T extends object>({ open, onClose, title, initial, st
             void advance(index);
           }}
         >
-          <div className="flex min-h-14 items-center gap-1 pl-3 pr-14">
+          <div className="flex min-h-14 items-center gap-1 pl-3 pr-16">
             {index > 0 ? (
               <button type="button" disabled={saving} onClick={() => goTo(index - 1)} aria-label="Back" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-bg-subtle disabled:opacity-50">
                 <ArrowLeft size={18} aria-hidden />
