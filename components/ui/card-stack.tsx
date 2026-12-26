@@ -26,9 +26,9 @@ export interface CardStackProps<T> {
   /** Usually the "yes" side. */
   right: StackChoice;
   /**
-   * Called once the five seconds to undo are over, the next card is decided or
-   * the person leaves. Return a sentence when it fails: the card comes back
-   * with the reason. Must be safe to call from a page that is closing.
+   * Called after this card's five-second undo window. Return a sentence when
+   * it fails so the card comes back with the reason. The timer can finish
+   * after the stack unmounts if the page is still running.
    */
   onDecide: (item: T, side: StackSide) => void | string | undefined | Promise<void | string | undefined>;
   /** Off for serious things: cases, injuries, hardship, votes on people. */
@@ -43,57 +43,24 @@ const SECOND_TAP_MS = 300;
 const START_PX = 10;
 const DECIDE_PX = 96;
 
-interface Held<T> { item: T; key: string; side: StackSide; timer: ReturnType<typeof setTimeout> }
+interface Held { key: string; name: string; side: StackSide }
 
 /** One decision at a time. Swipe or tap, five seconds to undo, and a plain list one tap away. */
 export function CardStack<T>({ items, getKey, getName, renderCard, left, right, onDecide, swipe = true, empty, className }: CardStackProps<T>) {
   const [gone, setGone] = React.useState<ReadonlySet<string>>(new Set());
   const [reasons, setReasons] = React.useState<Readonly<Record<string, string>>>({});
-  const [held, setHeld] = React.useState<{ name: string; side: StackSide } | null>(null);
+  const [held, setHeld] = React.useState<Held[]>([]);
   const [asList, setAsList] = React.useState(false);
-  const heldRef = React.useRef<Held<T> | null>(null);
+  const timers = React.useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const decidedAt = React.useRef(0);
   const root = React.useRef<HTMLDivElement>(null);
-  const onDecideRef = React.useRef(onDecide);
-  React.useEffect(() => { onDecideRef.current = onDecide; });
-
-  const send = React.useCallback(async () => {
-    const decision = heldRef.current;
-    if (!decision) return;
-    heldRef.current = null;
-    clearTimeout(decision.timer);
-    setHeld(null);
-    let reason: string | void | undefined;
-    try {
-      reason = await onDecideRef.current(decision.item, decision.side);
-    } catch (err) {
-      console.error("[card-stack]", err);
-      reason = "Couldn't save that. Try again.";
-    }
-    if (!reason) return;
-    const why = reason;
-    setReasons((all) => ({ ...all, [decision.key]: why }));
-    setGone((all) => without(all, decision.key));
-  }, []);
-
-  // Leaving, or putting the phone away, sends the decision instead of losing it.
-  React.useEffect(() => {
-    const hidden = () => { if (document.visibilityState === "hidden") void send(); };
-    document.addEventListener("visibilitychange", hidden);
-    window.addEventListener("pagehide", send);
-    return () => {
-      document.removeEventListener("visibilitychange", hidden);
-      window.removeEventListener("pagehide", send);
-      void send();
-    };
-  }, [send]);
 
   // Forget cards the page has taken away, so the same one can come back later.
   const keys = items.map(getKey).join("\n");
   React.useEffect(() => {
     const present = new Set(keys.split("\n"));
     setGone((all) => {
-      const kept = [...all].filter((key) => present.has(key) || key === heldRef.current?.key);
+      const kept = [...all].filter((key) => present.has(key) || timers.current.has(key));
       return kept.length === all.size ? all : new Set(kept);
     });
   }, [keys]);
@@ -102,23 +69,36 @@ export function CardStack<T>({ items, getKey, getName, renderCard, left, right, 
     if (Date.now() - decidedAt.current < SECOND_TAP_MS) return;
     decidedAt.current = Date.now();
     const key = getKey(item);
-    if (heldRef.current?.key === key) return;
-    void send();
-    heldRef.current = { item, key, side, timer: setTimeout(() => void send(), UNDO_MS) };
-    setHeld({ name: getName(item), side });
+    if (timers.current.has(key)) return;
+    timers.current.set(key, setTimeout(async () => {
+      timers.current.delete(key);
+      if (root.current) setHeld((all) => all.filter((decision) => decision.key !== key));
+      let reason: string | void | undefined;
+      try {
+        reason = await onDecide(item, side);
+      } catch (err) {
+        console.error("[card-stack]", err);
+        reason = "Couldn't save that. Try again.";
+      }
+      if (!reason || !root.current) return;
+      const failure = reason;
+      setReasons((all) => ({ ...all, [key]: failure }));
+      setGone((all) => without(all, key));
+    }, UNDO_MS));
+    setHeld((all) => [...all, { key, name: getName(item), side }]);
     setGone((all) => new Set(all).add(key));
     setReasons((all) => Object.fromEntries(Object.entries(all).filter(([other]) => other !== key)));
     // The buttons go away with the last card; keep the keyboard here.
     if (waiting.length === 1) root.current?.focus();
   }
 
-  function undo() {
-    const decision = heldRef.current;
-    if (!decision) return;
-    clearTimeout(decision.timer);
-    heldRef.current = null;
-    setHeld(null);
-    setGone((all) => without(all, decision.key));
+  function undo(key: string) {
+    const timer = timers.current.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timers.current.delete(key);
+    setHeld((all) => all.filter((decision) => decision.key !== key));
+    setGone((all) => without(all, key));
   }
 
   const waiting = items.filter((item) => !gone.has(getKey(item)));
@@ -170,12 +150,12 @@ export function CardStack<T>({ items, getKey, getName, renderCard, left, right, 
       )}
 
       <div role="status" className="min-h-11">
-        {held && (
-          <span className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-[13px] text-muted">{(held.side === "left" ? left : right).done} {held.name}</span>
-            <button type="button" onClick={undo} className="inline-flex min-h-11 shrink-0 items-center px-3 text-[13px] font-semibold text-foreground underline underline-offset-4">Undo</button>
+        {held.map(({ key, name, side }) => (
+          <span key={key} className="flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate text-[13px] text-muted">{(side === "left" ? left : right).done} {name}</span>
+            <button type="button" aria-label={`Undo: ${name}`} onClick={() => undo(key)} className="inline-flex min-h-11 shrink-0 items-center px-3 text-[13px] font-semibold text-foreground underline underline-offset-4">Undo</button>
           </span>
-        )}
+        ))}
       </div>
     </div>
   );

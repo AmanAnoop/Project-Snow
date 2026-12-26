@@ -118,7 +118,7 @@ export function OfficerOverview({ showDues = true, collected, expected, outstand
           <p className="mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{formatCurrency(collected)}</p>
           {expected > 0 ? (
             <>
-              <ProgressBar value={collected} max={expected} className="mt-2 max-w-[200px]" />
+              <ProgressBar value={collected} max={expected} ariaLabel="Dues collected" className="mt-2 max-w-[200px]" />
               <p className="mt-1.5 text-xs text-muted">
                 {Math.round((collected / expected) * 100)}% of {formatCurrency(expected)}
               </p>

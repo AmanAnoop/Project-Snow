@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { CreateButton, useShellAccess } from "@/components/layout/create-button";
+import { buildShortMenu, pageGroupFor } from "@/lib/sidebar-short-menu";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, LogOut, PanelLeft, Plus, Settings, X } from "lucide-react";
@@ -71,8 +73,15 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
     [defaultSections, sidebarPrefs, product],
   );
 
+  // With `short_menu` on, the menu is built from this person's permissions.
+  const shell = useShellAccess();
+  const shortMenu = useMemo(
+    () => (shell ? buildShortMenu(sections, product, shell.can, shell.loading) : null),
+    [shell, sections, product],
+  );
+
   // Primary navigation is deliberately short; the rest lives under "More".
-  const { primaryItems, moreSections } = useMemo(() => {
+  const longMenu = useMemo(() => {
     const home = product === "sports" ? "/sports" : product === "club" ? "/club" : "/dashboard";
     const order = [home, "/roster", "/events", "/payments", "/chats", "/notifications", "/tasks", "/pnm"];
     const labels: Record<string, string> = {
@@ -101,10 +110,10 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       .filter((section) => section.items.length > 0);
     return { primaryItems: primary, moreSections: rest };
   }, [sections, product]);
+  const { primaryItems, moreSections } = shortMenu ?? longMenu;
 
-  const onMorePage = moreSections.some((section) =>
-    section.items.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`)),
-  );
+  // isActive also lights a short-menu group link on any of its pages.
+  const onMorePage = moreSections.some((section) => section.items.some((item) => isActive(item.href)));
   const [moreOpenPref, setMoreOpenPref] = useState(false);
   useEffect(() => {
     try {
@@ -198,7 +207,10 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
   }
 
   function isActive(href: string) {
-    return pathname === href || pathname.startsWith(`${href}/`);
+    if (pathname === href || pathname.startsWith(`${href}/`)) return true;
+    // In the short menu one link stands for a group of pages, so it stays lit on any of them.
+    if (!shortMenu) return false;
+    return Boolean(pageGroupFor(pathname)?.pages.some((page) => page.href === href));
   }
 
   return (
@@ -353,6 +365,12 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
               </Link>
             </div>
           )}
+        </div>
+      )}
+
+      {featureFlags?.short_menu === true && !mobile && (
+        <div style={{ padding: "12px 12px 0" }}>
+          <CreateButton variant="sidebar" />
         </div>
       )}
 
