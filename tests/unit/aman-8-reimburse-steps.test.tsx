@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
-import { amountProblem, fullFormFromSheet, includesSent, parseAmount, ReimbursementSheet, type ReimbursementValues, type SentRequest, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { amountProblem, fullFormFromSheet, parseAmount, ReimbursementSheet, type ReimbursementValues, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker, trackerSteps } from "@/components/reimbursements/reimbursement-tracker";
 import type { Reimbursement } from "@/types";
 
@@ -36,11 +36,23 @@ const pick = (file: File) => fireEvent.change(document.getElementById("reimb-she
 function Harness({
   onSent = vi.fn(),
   onMore = undefined as undefined | ((v: ReimbursementValues) => void),
-  findSent = undefined as undefined | ((s: SentRequest) => Promise<boolean | null>),
+  onUnclear = undefined as undefined | (() => void),
+  onShowRequests = undefined as undefined | (() => void),
+  keepMounted = false,
 }) {
   const [open, setOpen] = useState(true);
+  if (keepMounted) {
+    // Like the page: closing hides the sheet but keeps it, answers and all.
+    return (
+      <>
+        <ReimbursementSheet open={open} onClose={() => setOpen(false)} orgId={ORG} upload={upload} onSent={onSent} onMore={onMore} onUnclear={onUnclear}
+          onShowRequests={onShowRequests ? () => { setOpen(false); onShowRequests(); } : undefined} />
+        {!open && <button type="button" onClick={() => setOpen(true)}>Reopen</button>}
+      </>
+    );
+  }
   return open
-    ? <ReimbursementSheet open onClose={() => setOpen(false)} orgId={ORG} upload={upload} onSent={onSent} onMore={onMore} findSent={findSent} />
+    ? <ReimbursementSheet open onClose={() => setOpen(false)} orgId={ORG} upload={upload} onSent={onSent} onMore={onMore} onUnclear={onUnclear} onShowRequests={onShowRequests} />
     : <p>closed</p>;
 }
 const KEY = expect.stringMatching(/^[0-9a-f-]{36}$/);
@@ -158,118 +170,97 @@ describe("asking for money back in three steps (#294)", () => {
     expect(onMore).toHaveBeenLastCalledWith(expect.objectContaining({ file, amount: "18", description: "Paper plates" }));
   });
 
-  it("after an unclear send, finds the request it saved and doesn't send a second one", async () => {
+  it("after an unclear send, sends nothing again until the person has looked in their requests", async () => {
     let first = true;
     reply = () => {
       if (first) { first = false; return new Response("gateway timeout", { status: 504 }); }
       return new Response(JSON.stringify({ id: "r2" }), { status: 201 });
     };
-    const findSent = vi.fn(async () => true);
-    const onSent = vi.fn();
-    render(<Harness onSent={onSent} findSent={findSent} />);
-    tap("I'll add the receipt later");
-    type("Amount", "$5");
-    type("What was it for?", " Ice ");
-    tap("Next");
-    tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/isn't sent twice/));
-    tap("Send request");
-    await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
-    expect(posts).toHaveLength(1);
-    expect(findSent).toHaveBeenCalledWith({ amount: "5", description: "Ice", since: new Date(1_000_000 + 2000 - 86_400_000).toISOString() });
-    expect(onSent).toHaveBeenCalledTimes(1);
-  });
-
-  it("after an unclear send, sends it again only once it's sure the first wasn't saved", async () => {
-    let first = true;
-    reply = () => {
-      if (first) { first = false; throw new TypeError("Failed to fetch"); }
-      return new Response(JSON.stringify({ id: "r2" }), { status: 201 });
-    };
-    let answer: boolean | null = null;
-    const findSent = vi.fn(async () => answer);
-    render(<Harness findSent={findSent} />);
+    const onUnclear = vi.fn();
+    render(<Harness onUnclear={onUnclear} />);
     tap("I'll add the receipt later");
     type("Amount", "5");
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/isn't sent twice/));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn't tell if it went through. Look in your requests before sending it again."));
+    expect(onUnclear).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("This may already have been sent.")).toBeTruthy();
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn't check your requests yet. Try again in a moment, before sending it again."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Look in your requests first/));
     expect(posts).toHaveLength(1);
-    answer = false;
+    fireEvent.click(screen.getByLabelText("I looked, and it isn't in my requests"));
+    wait();
     tap("Send request");
     await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
     expect(posts).toHaveLength(2);
     expect(posts[1].client_key).toBe(posts[0].client_key);
   });
 
-  it("keeps the full form out of reach until the unclear send is found or ruled out", async () => {
-    reply = () => new Response("gateway timeout", { status: 504 });
-    render(<Harness onMore={vi.fn()} findSent={async () => null} />);
+  it("shows the newest requests after an unclear send, and still won't send on reopening until it's checked", async () => {
+    reply = () => { throw new TypeError("Failed to fetch"); };
+    const onShowRequests = vi.fn();
+    render(<Harness keepMounted onShowRequests={onShowRequests} />);
     tap("I'll add the receipt later");
     type("Amount", "5");
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/isn't sent twice/));
+    await waitFor(() => expect(screen.getByRole("button", { name: "See my requests" })).toBeTruthy());
+    tap("See my requests");
+    expect(onShowRequests).toHaveBeenCalledTimes(1);
+    tap("Reopen");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Couldn't check your requests yet/));
-    expect(screen.queryByRole("button", { name: /More options/ })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Look in your requests first/));
     expect(posts).toHaveLength(1);
   });
 
-  it("says the first one went through when it was changed afterwards, and sends the new one only on another tap", async () => {
-    let first = true;
-    reply = () => {
-      if (first) { first = false; return new Response("gateway timeout", { status: 504 }); }
-      return new Response(JSON.stringify({ id: "r2" }), { status: 201 });
-    };
-    const onSent = vi.fn();
-    render(<Harness onSent={onSent} findSent={async () => true} />);
+  it("still won't send after going back and changing it, until it's checked", async () => {
+    reply = () => new Response("gateway timeout", { status: 504 });
+    render(<Harness />);
     tap("I'll add the receipt later");
     type("Amount", "50");
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/isn't sent twice/));
+    await waitFor(() => expect(screen.getByText("This may already have been sent.")).toBeTruthy());
     tap("Back");
     type("Amount", "5");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Your first request, $50.00 for \u201cIce\u201d, went through. To send this one as well, tap Send request again."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Look in your requests first/));
     expect(posts).toHaveLength(1);
-    expect(onSent).not.toHaveBeenCalled();
-    tap("Send request");
-    await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
-    expect(posts).toHaveLength(2);
-    expect(posts[1].amount).toBe("5");
   });
 
-  it("doesn't look anything up when nothing was unclear", async () => {
-    const findSent = vi.fn(async () => true);
-    render(<Harness findSent={findSent} />);
+  it("asks again after a second unclear send, even once it was ticked", async () => {
+    reply = () => new Response("gateway timeout", { status: 504 });
+    render(<Harness />);
     tap("I'll add the receipt later");
     type("Amount", "5");
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
-    expect(findSent).not.toHaveBeenCalled();
-    expect(posts).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText("This may already have been sent.")).toBeTruthy());
+    fireEvent.click(screen.getByLabelText("I looked, and it isn't in my requests"));
+    wait();
+    tap("Send request");
+    await waitFor(() => expect(posts).toHaveLength(2));
+    await waitFor(() => expect((screen.getByLabelText("I looked, and it isn't in my requests") as HTMLInputElement).checked).toBe(false));
+    tap("Send request");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Look in your requests first/));
+    expect(posts).toHaveLength(2);
   });
 
-  it("finds only the person's own matching request from the last day", () => {
-    const sent = { amount: "1200.50", description: "Venue deposit", since: "2026-12-25T16:00:00.000Z" };
-    const row = { submitted_by: "me", amount: "1200.50", description: "Venue deposit", created_at: "2026-12-26T15:59:30.123456+00:00" };
-    expect(includesSent([row], "me", sent)).toBe(true);
-    expect(includesSent([{ ...row, amount: 1200.5 }], "me", sent)).toBe(true);
-    expect(includesSent([{ ...row, submitted_by: "someone else" }], "me", sent)).toBe(false);
-    expect(includesSent([{ ...row, amount: "1200.00" }], "me", sent)).toBe(false);
-    expect(includesSent([{ ...row, description: "Venue deposit!" }], "me", sent)).toBe(false);
-    expect(includesSent([{ ...row, created_at: "2026-12-24T10:00:00+00:00" }], "me", sent)).toBe(false);
-    expect(includesSent([], "me", sent)).toBe(false);
+  it("keeps the full form out of reach after an unclear send", async () => {
+    reply = () => new Response("gateway timeout", { status: 504 });
+    render(<Harness onMore={vi.fn()} />);
+    tap("I'll add the receipt later");
+    type("Amount", "5");
+    type("What was it for?", "Ice");
+    tap("Next");
+    tap("Send request");
+    await waitFor(() => expect(screen.getByText(/Check your requests before using the full form/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /More options/ })).toBeNull();
   });
 
   it("starts the full form with the amount only when the sheet would have taken it", () => {
@@ -347,7 +338,7 @@ describe("asking for money back in three steps (#294)", () => {
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/check your requests first, so it isn't sent twice/));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Look in your requests before sending it again/));
     expect(onSent).not.toHaveBeenCalled();
   });
 
@@ -360,7 +351,7 @@ describe("asking for money back in three steps (#294)", () => {
     type("What was it for?", "Ice");
     tap("Next");
     tap("Send request");
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn't tell if it went through. Tap Send request again to check your requests first, so it isn't sent twice."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn't tell if it went through. Look in your requests before sending it again."));
     expect(onUnclear).toHaveBeenCalledTimes(1);
   });
 

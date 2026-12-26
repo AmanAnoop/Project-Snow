@@ -80,7 +80,7 @@ export function fullFormFromSheet(values: ReimbursementValues) {
   };
 }
 
-const UNCLEAR = "Couldn't tell if it went through. Tap Send request again to check your requests first, so it isn't sent twice.";
+const UNCLEAR = "Couldn't tell if it went through. Look in your requests before sending it again.";
 
 export type UploadResult = { ok: true; path: string } | { ok: false; error: string };
 
@@ -97,33 +97,8 @@ export interface ReimbursementSheetProps {
   onUnclear?: () => void;
   /** Close this sheet and open the full form, which also has the budget line, carrying what was entered. */
   onMore?: (values: ReimbursementValues) => void;
-  /**
-   * After a send whose result was unclear: whether that request was saved after all.
-   * True when it was, false when it wasn't, null when this couldn't be checked.
-   */
-  findSent?: (sent: SentRequest) => Promise<boolean | null>;
-}
-
-/** What a send that may have gone through asked for, to look for it in the person's requests. */
-export interface SentRequest {
-  amount: string;
-  description: string;
-  /** How far back to look, as an ISO time: a day before it was sent, so a phone clock that's off can't hide it. */
-  since: string;
-}
-
-/** Whether the person's own requests include the one that may have gone through. */
-export function includesSent(
-  rows: Array<{ submitted_by: string; amount: number | string; description: string; created_at: string }>,
-  userId: string,
-  sent: SentRequest,
-): boolean {
-  const since = Date.parse(sent.since);
-  return rows.some((r) =>
-    r.submitted_by === userId
-    && Number(r.amount) === Number(sent.amount)
-    && r.description === sent.description
-    && Date.parse(r.created_at) >= since);
+  /** After an unclear send: close this sheet and show the person's newest requests, fetched again. */
+  onShowRequests?: () => void;
 }
 
 function useObjectUrl(file: File | null) {
@@ -149,15 +124,15 @@ function ReceiptPreview({ file }: { file: File }) {
   );
 }
 
-export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], onSent, onUnclear, onMore, findSent }: ReimbursementSheetProps) {
+export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], onSent, onUnclear, onMore, onShowRequests }: ReimbursementSheetProps) {
   // The receipt already saved, so a second try doesn't upload it again.
   const saved = useRef<{ file: File; path: string } | null>(null);
-  // A send that may have gone through. Nothing is sent again until it has been looked for.
-  const uncertain = useRef<SentRequest | null>(null);
   // Moving to the full form while a request is on its way could send it twice.
   const [sending, setSending] = useState(false);
-  // After "couldn't tell if it went through", the full form would send it again without this request's key.
+  // After "couldn't tell if it went through", nothing is sent again, here or in the full form,
+  // until the person has looked in their requests and says it isn't there.
   const [unclear, setUnclear] = useState(false);
+  const [checked, setChecked] = useState(false);
   const more = (values: ReimbursementValues) =>
     onMore && unclear ? (
       <p className="text-[13px] text-muted">Check your requests before using the full form, in case this one went through.</p>
@@ -279,7 +254,21 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
           ) : (
             <p className="text-[13px] text-warning">No receipt yet. Nobody can approve it until you add one from the request.</p>
           )}
-          <p className="text-[13px] text-muted">You can follow it here: sent, approved, then paid.</p>
+          {unclear ? (
+            <div className="space-y-2 rounded-control border border-border p-3">
+              <p className="text-sm font-medium text-foreground">This may already have been sent.</p>
+              <p className="text-[13px] text-muted">Look in your requests before sending it again.</p>
+              <Button type="button" variant="secondary" onClick={onShowRequests ?? onClose}>
+                See my requests
+              </Button>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground">
+                <input type="checkbox" className="size-5 rounded" checked={checked} disabled={sending} onChange={(e) => setChecked(e.target.checked)} />
+                I looked, and it isn&apos;t in my requests
+              </label>
+            </div>
+          ) : (
+            <p className="text-[13px] text-muted">You can follow it here: sent, approved, then paid.</p>
+          )}
           {more(values)}
         </div>
       ),
@@ -287,11 +276,14 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
   ];
 
   async function submit(values: ReimbursementValues, { clientKey }: { clientKey: string }): Promise<string | undefined> {
+    // It may have been saved: the person checks their requests and says so before anything is sent again.
+    if (unclear && !checked) return "Look in your requests first, in case it went through. If it isn't there, tick the box and send it again.";
     setSending(true);
     try {
       const reason = await send(values, clientKey);
-      // Until the unclear send has been found or ruled out, the full form could send it again.
-      setUnclear(uncertain.current !== null);
+      const stillUnclear = reason === UNCLEAR;
+      setUnclear(stillUnclear);
+      setChecked(false);
       return reason;
     } finally {
       setSending(false);
@@ -299,29 +291,6 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
   }
 
   async function send(values: ReimbursementValues, clientKey: string): Promise<string | undefined> {
-    if (uncertain.current && findSent) {
-      let found: boolean | null;
-      try {
-        found = await findSent(uncertain.current);
-      } catch {
-        found = null;
-      }
-      if (found === null) return "Couldn't check your requests yet. Try again in a moment, before sending it again.";
-      const first = uncertain.current;
-      uncertain.current = null;
-      if (found) {
-        const same = parseAmount(values.amount) === first.amount && values.description.trim() === first.description;
-        if (!same) {
-          // They changed it after the unclear try. The first one was saved, so ask before adding a second.
-          onUnclear?.();
-          return `Your first request, ${dollars.format(Number(first.amount))} for \u201c${first.description}\u201d, went through. To send this one as well, tap Send request again.`;
-        }
-        // It went through the first time. Don't send a second one.
-        saved.current = null;
-        onSent();
-        return undefined;
-      }
-    }
     let receiptUrl: string | null = null;
     if (values.file) {
       if (saved.current?.file === values.file) {
@@ -348,11 +317,7 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
       // The same on every try of this request, so the server can save it once (#211).
       client_key: clientKey,
     };
-    // A day back, so a phone clock that's off can't hide a request that was saved.
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const unclear = () => {
-      // Keep the first unclear try: that's the one that may have been saved.
-      uncertain.current ??= { amount: body.amount ?? "", description: body.description, since };
       onUnclear?.();
       return UNCLEAR;
     };
