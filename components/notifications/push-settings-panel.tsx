@@ -37,7 +37,7 @@ export function PushSettingsPanel({ compact }: PushSettingsPanelProps) {
         <Alert
           type="warning"
           title="Phone and browser alerts are not set up yet"
-          description="The chapter owner needs to finish setup before alerts can reach your phone or browser. You still see every alert here."
+          description="Ask the TouseOS team to turn them on. You still see every alert here."
           className="mb-3"
         />
       )}

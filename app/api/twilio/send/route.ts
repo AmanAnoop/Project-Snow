@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
   if (!isTwilioConfigured()) {
     return NextResponse.json(
-      { error: "Texting is not set up yet. The chapter owner can finish setup in Settings, under Integrations." },
+      { error: "Texting isn't turned on yet. Ask the TouseOS team to turn it on." },
       { status: 503 },
     );
   }
