@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
-import { amountProblem, parseAmount, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { amountProblem, fullFormFromSheet, parseAmount, ReimbursementSheet, type ReimbursementValues, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker, trackerSteps } from "@/components/reimbursements/reimbursement-tracker";
 import type { Reimbursement } from "@/types";
 
@@ -33,12 +33,13 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const photo = () => new File([new Uint8Array([0xff, 0xd8, 0xff])], "receipt.jpg", { type: "image/jpeg" });
 const pick = (file: File) => fireEvent.change(document.getElementById("reimb-sheet-photo")!, { target: { files: [file] } });
 
-function Harness({ onSent = vi.fn() }) {
+function Harness({ onSent = vi.fn(), onMore = undefined as undefined | ((v: ReimbursementValues) => void) }) {
   const [open, setOpen] = useState(true);
   return open
-    ? <ReimbursementSheet open onClose={() => setOpen(false)} orgId={ORG} upload={upload} onSent={onSent} />
+    ? <ReimbursementSheet open onClose={() => setOpen(false)} orgId={ORG} upload={upload} onSent={onSent} onMore={onMore} />
     : <p>closed</p>;
 }
+const KEY = expect.stringMatching(/^[0-9a-f-]{36}$/);
 
 describe("asking for money back in three steps (#294)", () => {
   it("is photo, amount, then a last look, and sends once it's saved", async () => {
@@ -57,7 +58,7 @@ describe("asking for money back in three steps (#294)", () => {
     tap("Send request");
     await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
     expect(upload).toHaveBeenCalledTimes(1);
-    expect(posts).toEqual([{ orgId: ORG, amount: "24.50", category: "Food & catering", description: "Pizza for chapter meeting", eventId: null, receiptUrl: `${ORG}/receipts/abc.jpg` }]);
+    expect(posts).toEqual([{ orgId: ORG, amount: "24.50", category: "Food & catering", description: "Pizza for chapter meeting", eventId: null, receiptUrl: `${ORG}/receipts/abc.jpg`, client_key: KEY }]);
     expect(onSent).toHaveBeenCalledTimes(1);
   });
 
@@ -85,7 +86,15 @@ describe("asking for money back in three steps (#294)", () => {
     expect(amountProblem("12,50")).toBe("Use a dot for cents, like 12.50.");
     expect(amountProblem("1,2,3")).toBe("Enter the amount, like 24.50.");
     expect(parseAmount("1,200.50")).toBe("1200.50");
-    expect(parseAmount("$ 24.5")).toBe("24.5");
+    expect(parseAmount("$24.5")).toBe("24.5");
+    expect(parseAmount("$ 24.5")).toBeNull();
+    expect(parseAmount("  $24.50 ")).toBe("24.50");
+    expect(parseAmount("12$50")).toBeNull();
+    expect(parseAmount("24.50$")).toBeNull();
+    expect(parseAmount("$$24")).toBeNull();
+    expect(parseAmount("1 200")).toBeNull();
+    expect(parseAmount("12. 50")).toBeNull();
+    expect(amountProblem("1 200")).toBe("Enter the amount, like 24.50.");
     expect(parseAmount(".50")).toBe("0.50");
     expect(parseAmount("12,50")).toBeNull();
   });
@@ -123,6 +132,79 @@ describe("asking for money back in three steps (#294)", () => {
     await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
     expect(upload).toHaveBeenCalledTimes(1);
     expect(posts).toHaveLength(2);
+    // The same request key both times, so the server can save it once.
+    expect(posts[0].client_key).toEqual(KEY);
+    expect(posts[1].client_key).toBe(posts[0].client_key);
+  });
+
+  it("keeps the full form, with its budget line, one tap away, carrying what was entered", () => {
+    const onMore = vi.fn();
+    render(<Harness onMore={onMore} />);
+    const file = photo();
+    pick(file);
+    tap("Next");
+    type("Amount", "18");
+    type("What was it for?", "Paper plates");
+    fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+    expect(onMore).toHaveBeenLastCalledWith(expect.objectContaining({ file, amount: "18", description: "Paper plates", category: "Food & catering" }));
+    wait();
+    tap("Next");
+    fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+    expect(onMore).toHaveBeenCalledTimes(2);
+    expect(onMore).toHaveBeenLastCalledWith(expect.objectContaining({ file, amount: "18", description: "Paper plates" }));
+  });
+
+  it("starts the full form with the amount only when the sheet would have taken it", () => {
+    const base = { file: null, later: true, description: "Plates", category: "Decorations", eventId: "e1", byMiles: false, miles: "" };
+    expect(fullFormFromSheet({ ...base, amount: "$1,200.50" }).form).toEqual({
+      amount: "1200.50", category: "Decorations", description: "Plates", eventId: "e1", receiptUrl: "", budgetLineId: "",
+    });
+    for (const bad of ["12$50", "1 200", "12,50", ""]) {
+      expect(fullFormFromSheet({ ...base, amount: bad }).form.amount).toBe("");
+    }
+    const file = photo();
+    expect(fullFormFromSheet({ ...base, file, amount: "5" }).receiptFile).toBe(file);
+  });
+
+  it("after an unclear send, asks to check the requests instead of offering the full form", async () => {
+    reply = () => new Response("gateway timeout", { status: 504 });
+    const onMore = vi.fn();
+    render(<Harness onMore={onMore} />);
+    tap("I'll add the receipt later");
+    type("Amount", "5");
+    type("What was it for?", "Ice");
+    tap("Next");
+    tap("Send request");
+    await waitFor(() => expect(screen.getByText(/Check your requests before using the full form/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /More options/ })).toBeNull();
+  });
+
+  it("offers the full form again after a send that clearly failed", async () => {
+    reply = () => new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+    render(<Harness onMore={vi.fn()} />);
+    tap("I'll add the receipt later");
+    type("Amount", "5");
+    type("What was it for?", "Ice");
+    tap("Next");
+    tap("Send request");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The request wasn't sent. Try again."));
+    expect((screen.getByRole("button", { name: /More options/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("won't move to the full form while the request is on its way", async () => {
+    let answer: (r: Response) => void = () => {};
+    reply = () => new Promise<Response>((r) => { answer = r; });
+    const onMore = vi.fn();
+    render(<Harness onMore={onMore} />);
+    tap("I'll add the receipt later");
+    type("Amount", "5");
+    type("What was it for?", "Ice");
+    tap("Next");
+    tap("Send request");
+    await waitFor(() => expect((screen.getByRole("button", { name: /More options/ }) as HTMLButtonElement).disabled).toBe(true));
+    answer(new Response(JSON.stringify({ id: "r1" }), { status: 201 }));
+    await waitFor(() => expect(screen.getByText("closed")).toBeTruthy());
+    expect(onMore).not.toHaveBeenCalled();
   });
 
   it("stays open with the reason when the upload fails, and sends nothing", async () => {

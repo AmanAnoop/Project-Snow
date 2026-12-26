@@ -17,6 +17,7 @@ import type { Reimbursement } from "@/types";
 import { ApprovalChips, ReimbursementList } from "@/components/reimbursements/reimbursement-list";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOpenFromLink } from "@/hooks/use-open-from-link";
 import {
   DEFAULT_EXEC_THRESHOLD,
   hasReceipt,
@@ -31,7 +32,7 @@ import {
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
-import { formatRate, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { formatRate, fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -54,7 +55,7 @@ function lineLabel(l: LineOption): string {
 
 export default function ReimbursementsPage() {
   const supabase = createClient();
-  const { orgId, userId, role: myRole, can } = usePermissions();
+  const { orgId, userId, role: myRole, can, loading: accessLoading } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
@@ -65,7 +66,11 @@ export default function ReimbursementsPage() {
   const { access: quickSheets } = useQuickSheets(orgId);
   const quick = quickSheets !== null;
   const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep what moved to the full form.
+  const [quickRound, setQuickRound] = useState(0);
   const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
+  // The Create button links here with ?new=1 to request one. Every member can.
+  useOpenFromLink(accessLoading ? null : true, openSubmit);
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -654,11 +659,19 @@ export default function ReimbursementsPage() {
       </Modal>
       {orgId && quick && (
         <ReimbursementSheet
-          key={orgId}
+          key={`${orgId}-${quickRound}`}
           open={quickOpen}
           onClose={() => setQuickOpen(false)}
           orgId={orgId}
           upload={uploadForSheet}
+          onMore={(values) => {
+            const next = fullFormFromSheet(values, mileageRate);
+            setForm(next.form);
+            setReceiptFile(next.receiptFile);
+            setQuickOpen(false);
+            setQuickRound((n) => n + 1);
+            setSubmitOpen(true);
+          }}
           events={events}
           mileageRate={mileageRate}
           onUnclear={() => load(orgId)}

@@ -38,6 +38,8 @@ describe("gas by miles (#300)", () => {
     expect(mileageAmount(1, 0.575)).toBe("0.58");
     expect(mileageAmount(1.8, 0.575)).toBe("1.04");
     expect(parseMiles("12,5")).toBeNull();
+    expect(parseMiles(" 120 ")).toBe(120);
+    expect(parseMiles("12 0")).toBeNull();
     expect(milesProblem("12,5")).toBe("Use a dot for tenths, like 12.5.");
     expect(formatRate(0.655)).toBe("$0.655");
     expect(formatRate(0.67)).toBe("$0.67");
@@ -98,5 +100,14 @@ describe("gas by miles (#300)", () => {
     type("What was it for?", "Drive");
     tap("Next");
     expect(screen.getByRole("alert").textContent).toBe("Enter whole miles or tenths, like 120 or 12.5.");
+  });
+
+  it("hands the worked-out gas amount to the full form, saying how it was worked out", async () => {
+    const { fullFormFromSheet } = await import("@/components/reimbursements/reimbursement-sheet");
+    const v = { file: null, later: true, amount: "", description: "Drive to regionals", category: "Food & catering", eventId: "", byMiles: true, miles: "120" };
+    expect(fullFormFromSheet(v, 0.67).form).toMatchObject({ amount: "80.40", category: "Transportation", description: "Drive to regionals (120 miles at $0.67 a mile)" });
+    expect(fullFormFromSheet({ ...v, miles: "12 0" }, 0.67).form.amount).toBe("");
+    // No rate set: the miles choice isn't offered, so it's an ordinary amount.
+    expect(fullFormFromSheet({ ...v, amount: "9" }, null).form).toMatchObject({ amount: "9", category: "Food & catering" });
   });
 });

@@ -2,7 +2,16 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
+import { loadNeedsYouExtras, planNeedsYou, type NeedsYouCard } from "@/lib/dashboard-needs-you";
+import { NeedsYou } from "@/components/dashboard/needs-you";
+import { loadFirstDay, type FirstStep, type Seat } from "@/lib/dashboard-first-day";
+import { stepsAvailableTo } from "@/lib/reimbursement-routing";
+import { FirstDay } from "@/components/dashboard/first-day";
+import { chapterTools, type ChapterTool } from "@/lib/dashboard-tools";
+import { ChapterTools } from "@/components/dashboard/chapter-tools";
+import type { Permission } from "@/lib/permissions";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { loadDashboardData } from "@/lib/dashboard-data";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
@@ -147,6 +156,69 @@ export default async function DashboardPage() {
   // One to-do list from every module, for members and officers alike.
   const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, role: myRole, timeZone });
 
+  // With `officer_home` on, officers get "what needs you" cards, picked from
+  // their own permissions, in place of the general list.
+  let needsYou: NeedsYouCard[] | null = null;
+  let firstDay: { seat: Seat; steps: FirstStep[] } | null = null;
+  let tools: ChapterTool[] = [];
+  if (isOfficer) {
+    // A switch that can't be read counts as off, as in the app layout.
+    let officerHome = false;
+    try {
+      officerHome = resolveOrgFeatureFlags(await getStoredFeatureFlags(await createServiceClient()), [org.settings ?? {}]).officer_home === true;
+    } catch (err) {
+      console.error("[home] could not read feature switches", err);
+    }
+    const { data: perms, error: permsError } = officerHome
+      ? await supabase.rpc("effective_permissions", { p_org_id: orgId })
+      : { data: null, error: null };
+    if (permsError) console.error("[home] could not read permissions", permsError.message);
+    // Without permissions or with a failed read, keep the general list: it must never look empty by mistake.
+    if (officerHome && !permsError) {
+      const granted = new Set<string>((perms ?? []) as string[]);
+      const can = (permission: Permission) => granted.has(permission);
+      const now = new Date();
+      const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
+      // The last event that has happened, for its survey. A failed read just leaves that link out.
+      const { data: lastEvent, error: lastEventError } = can("manage_events")
+        ? await supabase.from("events").select("id").eq("org_id", orgId).lt("starts_at", now.toISOString()).not("status", "in", "(draft,cancelled)").order("starts_at", { ascending: false }).limit(1).maybeSingle()
+        : { data: null, error: null };
+      if (lastEventError) console.error("[home] could not read the last event", lastEventError.message);
+      tools = chapterTools({ role: myRole, can, lastEventId: lastEvent ? String(lastEvent.id) : null });
+      // Getting started already guides a brand-new chapter, so this waits until that's done.
+      const actor = { userId: user.id, role: myRole };
+      firstDay = showGettingStarted ? null : await loadFirstDay(supabase, {
+        orgId,
+        userId: user.id,
+        timeZone: activeMembership.orgTimeZone,
+        now,
+        can,
+        facts: {
+          owers: owers.length,
+          outstanding,
+          reimbursementsToApprove: failed ? 0 : extras.reimbursements.filter((r) => stepsAvailableTo(r, actor).length > 0).length,
+          hasBudget: data.readFailed.budgets ? null : setupSteps.find((step) => step.id === "budget")?.done ?? null,
+          upcomingEvents: data.readFailed.events ? null : events.length,
+          draftEvents: failed ? 0 : extras.heldEvents.filter((e) => e.status === "draft" && !e.awaiting_risk_approval).length,
+          heldForRisk: failed ? 0 : extras.heldEvents.filter((e) => e.awaiting_risk_approval).length,
+          activeRecruits: pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length,
+        },
+      });
+      needsYou = failed ? null : planNeedsYou(
+        {
+          now,
+          timeZone: activeMembership.orgTimeZone,
+          actor: { userId: user.id, role: myRole },
+          ...extras,
+          dues: financeComplete ? { overduePeople: overdueCount, overdueAmount: finance.members.reduce((sum, m) => sum + m.overdueAmount, 0) } : null,
+          tasks,
+          formsIncomplete,
+        },
+        can,
+      );
+    }
+  }
+
   return (
     <DashboardPageShell
       product="greek"
@@ -197,7 +269,24 @@ export default async function DashboardPage() {
         />
       )}
 
-      {isOfficer && <NeedsAttention items={attention} />}
+      {isOfficer && firstDay && <FirstDay seatTitle={firstDay.seat.title} steps={firstDay.steps} />}
+
+      {isOfficer && needsYou && (
+        <NeedsYou
+          orgId={orgId}
+          cards={needsYou}
+          people={members
+            // Only people with an account can see a task in their to-dos.
+            .filter((m) => m.user_id && (m.membership_status === "active" || m.membership_status === "new_member"))
+            .map((m) => ({ id: m.id, name: m.full_name, src: m.profile_photo_url }))}
+          nextEvent={events[0] ? { id: events[0].id, title: events[0].title, startsAt: events[0].starts_at } : null}
+          timeZone={timeZone}
+        />
+      )}
+
+      {isOfficer && tools.length > 0 && <ChapterTools tools={tools} />}
+
+      {isOfficer && !needsYou && <NeedsAttention items={attention} />}
 
       {isOfficer && <MyTodos todos={todos} limit={5} />}
 
@@ -310,7 +399,7 @@ export default async function DashboardPage() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={String(p.url)} alt={String(p.caption ?? "Event photo")} className="w-full h-full object-cover" />
                         <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/60 to-transparent p-2">
-                          <Badge label={String(p.status)} color={p.status === "approved" ? "green" : "yellow"} className="text-[10px]" />
+                          <Badge label={String(p.status)} color={p.status === "approved" ? "green" : "yellow"} className="text-[11px]" />
                         </div>
                       </div>
                     ))}
@@ -322,19 +411,19 @@ export default async function DashboardPage() {
               <Card>
                 <CardHeader title="Chapter dashboard" icon={<Zap size={16} />} />
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-                  <StatCard title="PNM pipeline" value={pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length} icon={<Zap size={16} />} />
+                  <StatCard title="Recruits in progress" value={pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length} icon={<Zap size={16} />} />
                   <StatCard title="Bids extended" value={pnmLeads.filter((p) => p.status === "bid_extended").length} icon={<Heart size={16} />} />
                   <StatCard title="Engagement" value={`${avgAttendance}%`} icon={<TrendingUp size={16} />} />
                   <StatCard title="Members" value={activeCount} icon={<Users size={16} />} />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    { href: "/pnm", label: "PNM Recruitment" },
+                    { href: "/pnm", label: "Recruitment" },
                     { href: "/social", label: "Photos & posts" },
                     { href: "/risk", label: "Risk" },
                     { href: "/nme", label: "New Members" },
                     { href: "/standards", label: "Standards" },
-                    { href: "/alumni", label: "Alumni CRM" },
+                    { href: "/alumni", label: "Alumni" },
                     { href: "/philanthropy", label: "Philanthropy" },
                   ].map((link) => (
                     <Link key={link.href} href={link.href} className="text-sm font-medium text-greek-600 hover:underline p-2 rounded-lg hover:bg-surface-1">

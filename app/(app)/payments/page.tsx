@@ -26,11 +26,12 @@ import { computeLedger } from "@/lib/finance-ledger";
 import type { FinanceSnapshot } from "@/lib/metrics/finance";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOpenFromLink } from "@/hooks/use-open-from-link";
 
 export default function PaymentsPage() {
   const router = useRouter();
   const { orgId, userId, orgTimeZone } = useOrg();
-  const { can } = usePermissions();
+  const { can, loading: accessLoading } = usePermissions();
   const [payments, setPayments] = useState<PaymentWithMember[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [planCount, setPlanCount] = useState(0);
@@ -118,6 +119,11 @@ export default function PaymentsPage() {
   // The database decides who sees the whole chapter; the screen only follows.
   const canViewAll = finance ? finance.scope === "chapter" : can("manage_payments");
   const canManage = can("manage_payments");
+  // The Create button links here with ?new=1 to start a charge.
+  useOpenFromLink(accessLoading ? null : canManage, () => {
+    chargeKey.current = crypto.randomUUID();
+    setCreateOpen(true);
+  });
 
   const visiblePayments = canViewAll
     ? payments
