@@ -1,4 +1,4 @@
--- Who reads donor contacts, club applications and team waivers (migration 232).
+-- Who reads donor contacts, club applications and team waivers (migration 271).
 -- Run with: supabase test db
 -- People: 1 treasurer, 2 philanthropy chair, 3 social chair, 4 captain, 5 player (the
 -- person on the waiver), 6 another member, 7 suspended treasurer, 8 another chapter's
