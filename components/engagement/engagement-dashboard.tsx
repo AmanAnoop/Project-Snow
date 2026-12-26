@@ -85,7 +85,12 @@ export function EngagementDashboard({
         ))}
       </div>
 
-      {filteredEvents.length === 0 ? (
+      {filteredEvents.length === 0 && events.length > 0 ? (
+        <EmptyState
+          title="No events match this filter"
+          action={<Button size="lg" variant="secondary" onClick={() => setFilter("all")}>Show all</Button>}
+        />
+      ) : filteredEvents.length === 0 ? (
         <EmptyState
           icon={<Users size={32} />}
           title="No engagement events yet"

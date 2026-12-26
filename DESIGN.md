@@ -2,9 +2,9 @@
 
 The direction is **night out, one typeface** (picked 2026-12-04): a dark
 background, soft rounded cards, pill buttons, Geist for every word and
-number, and one accent color that belongs to the chapter. The reference
-screens live at `/design-lab/v2` ("B. One typeface: all Geist"). Dark is the
-default; light stays available in Settings.
+number, and one accent color that belongs to the chapter. This file and
+the shared pieces in `components/ui/` are the reference. Dark is the default;
+light stays available in Settings.
 
 Every screen follows this file. If a screen needs something this file does
 not cover, add the rule here in the same pull request.
