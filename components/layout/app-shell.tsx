@@ -108,7 +108,7 @@ export function AppShell({
         </div>
       </div>
 
-      <BottomNav orgType={org?.type ?? "general_org"} onMore={() => setSidebarOpen(true)} />
+      <BottomNav orgType={org?.type ?? "general_org"} onMore={() => setSidebarOpen(true)} createOn={featureFlags.short_menu === true} />
     </div>
   );
 }

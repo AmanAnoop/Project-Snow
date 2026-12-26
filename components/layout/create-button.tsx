@@ -1,0 +1,96 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
+import { QuickChoices, QuickSheet } from "@/components/ui/quick-sheet";
+import { usePermissions } from "@/hooks/use-permissions";
+import { createOptionsFor, type CreateKind } from "@/lib/sidebar-create";
+
+interface CreateButtonProps {
+  orgType: string;
+  /** "bar" sits in the phone's bottom bar; "sidebar" is the wide button on a computer. */
+  variant: "bar" | "sidebar";
+}
+
+interface Pick {
+  kind: CreateKind | null;
+}
+
+const START: Pick = { kind: null };
+
+/**
+ * One "+" for making things. It offers only what this person can make, and
+ * each choice opens where that thing is made. Shown only with `short_menu` on.
+ */
+export function CreateButton({ orgType, variant }: CreateButtonProps) {
+  const router = useRouter();
+  const { can } = usePermissions();
+  const [open, setOpen] = useState(false);
+  const options = createOptionsFor(orgType, can);
+  if (options.length === 0) return null;
+
+  const button =
+    variant === "bar" ? (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="ds-bottom-nav-item"
+        data-active="false"
+        style={{ position: "relative", background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }}
+        aria-haspopup="dialog"
+      >
+        <span className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden>
+          <Plus size={18} strokeWidth={2} />
+        </span>
+        Create
+      </button>
+    ) : (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="ds-btn ds-btn-primary flex w-full items-center justify-center gap-2"
+        style={{ minHeight: 44 }}
+        aria-haspopup="dialog"
+      >
+        <Plus size={16} aria-hidden />
+        Create
+      </button>
+    );
+
+  return (
+    <>
+      {button}
+      <QuickSheet<Pick>
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Create"
+        initial={START}
+        submitLabel="Open"
+        steps={[
+          {
+            id: "kind",
+            question: "What do you want to make?",
+            content: ({ values, set, next }) => (
+              <QuickChoices
+                label="What do you want to make?"
+                value={values.kind}
+                options={options.map((option) => ({ value: option.kind, label: option.label, detail: option.detail }))}
+                onChange={(kind) => {
+                  set({ kind });
+                  next();
+                }}
+              />
+            ),
+            check: (values) => (values.kind ? undefined : "Pick one to go on."),
+          },
+        ]}
+        onSubmit={(values) => {
+          const option = options.find((item) => item.kind === values.kind);
+          if (!option) return "That isn't something you can make here. Pick another.";
+          router.push(option.href);
+        }}
+      />
+    </>
+  );
+}

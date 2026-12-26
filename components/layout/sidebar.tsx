@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CreateButton } from "@/components/layout/create-button";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, LogOut, PanelLeft, Plus, Settings, X } from "lucide-react";
@@ -353,6 +354,12 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
               </Link>
             </div>
           )}
+        </div>
+      )}
+
+      {featureFlags?.short_menu === true && !mobile && (
+        <div style={{ padding: "12px 12px 0" }}>
+          <CreateButton orgType={orgType} variant="sidebar" />
         </div>
       )}
 

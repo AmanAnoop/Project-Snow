@@ -17,14 +17,17 @@ import {
 } from "lucide-react";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
 import { getProductId } from "@/lib/org-product";
+import { CreateButton } from "@/components/layout/create-button";
 
 interface BottomNavProps {
   orgType: string;
   /** Opens the full navigation drawer (everything not in the bar). */
   onMore: () => void;
+  /** Shows the "+" Create item. Comes from the `short_menu` switch. */
+  createOn?: boolean;
 }
 
-export function BottomNav({ orgType, onMore }: BottomNavProps) {
+export function BottomNav({ orgType, onMore, createOn = false }: BottomNavProps) {
   const pathname = usePathname();
   const { count: unreadCount } = useUnreadNotifications();
   const product = getProductId(orgType);
@@ -58,10 +61,10 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
 
   return (
     <nav className="ds-bottom-nav" aria-label="Main navigation">
-      {items.map((item) => {
+      {items.map((item, index) => {
         const Icon = item.icon;
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
+        const link = (
           <Link
             key={item.href}
             href={item.href}
@@ -78,6 +81,11 @@ export function BottomNav({ orgType, onMore }: BottomNavProps) {
             )}
           </Link>
         );
+        // The "+" sits in the middle of the bar, after the first two items.
+        if (createOn && index === 1) {
+          return [link, <CreateButton key="create" orgType={orgType} variant="bar" />];
+        }
+        return link;
       })}
       <button
         type="button"
