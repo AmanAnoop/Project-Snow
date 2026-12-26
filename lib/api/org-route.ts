@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
-import { dbError } from "@/lib/api/errors";
+import { dbError, logError } from "@/lib/api/errors";
 import { requirePermission } from "@/lib/api-org-role";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { Permission, RoleName } from "@/lib/permissions";
-import { isOrgSuspended } from "@/lib/platform-feature-flags";
+import { flagsFromEnv, isOrgSuspended, mergeFeatureFlags, resolveOrgFeatureFlags, type ReleaseSwitch } from "@/lib/platform-feature-flags";
 import { limitPublicRequest } from "@/lib/rate-limit";
 
 /**
@@ -24,6 +24,7 @@ import { limitPublicRequest } from "@/lib/rate-limit";
  *   4. `permission`, `roles` and `authorize`       -> 403 (all that are given must pass;
  *      503 when the permission can't be looked up)
  *   5. the organization is not suspended           -> 403
+ *   6. `feature`: the switch is on for this chapter -> 403
  *
  * MOVING A ROUTE OVER
  *
@@ -78,6 +79,7 @@ const SIGNED_OUT = "Your session has ended. Sign in again.";
 const NOT_ALLOWED = "You don't have permission to do this.";
 const SUSPENDED_MEMBER = "Your membership is suspended. Ask a chapter officer for help.";
 const BAD_INPUT = "Some of the information is missing or not valid. Check it and try again.";
+const FEATURE_OFF = "This feature isn't turned on for your chapter.";
 const NOT_FOUND = "We couldn't find that.";
 
 type AnyZod = z.ZodTypeAny;
@@ -120,6 +122,11 @@ export interface OrgRouteOptions<
   permission?: Permission;
   /** Caller's role must be one of these (use when no permission fits). */
   roles?: readonly RoleName[];
+  /**
+   * A planned feature: refused unless its switch is on for the platform and for
+   * the chapter the request is about (`native_app` has no chapter switch).
+   */
+  feature?: ReleaseSwitch;
   /** Any other access rule. Only `true` allows; a string refuses with that sentence. */
   authorize?: (
     ctx: OrgRouteContext<z.infer<TBody>, z.infer<TQuery>, z.infer<TParams>, z.infer<TForm>>,
@@ -200,6 +207,18 @@ async function readInput<TBody extends AnyZod, TQuery extends AnyZod, TParams ex
   return { ok: true, input, orgIdFromRequest };
 }
 
+/** The stored switches, or null when they can't be read, so a failed read never opens a feature. */
+async function readPlatformSwitches(): Promise<Record<string, boolean> | null> {
+  const service = (await createServiceClient()) as SupabaseClient;
+  const { data, error } = await service.from("platform_settings").select("value").eq("key", "feature_flags").maybeSingle();
+  if (error) {
+    logError("orgRoute.feature", error);
+    return null;
+  }
+  const value = data?.value;
+  return value && typeof value === "object" ? mergeFeatureFlags(value as Record<string, boolean>) : flagsFromEnv();
+}
+
 /** Wraps a route so a thrown error is logged and answered in plain words. */
 function guarded(run: (request: Request, args?: RouteArgs) => Promise<Response>) {
   // Next refuses a route whose second argument may be undefined, and callers
@@ -264,6 +283,12 @@ export function orgRoute<
     const org = membership.organizations as { settings?: unknown } | { settings?: unknown }[] | null;
     const settings = Array.isArray(org) ? org[0]?.settings : org?.settings;
     if (isOrgSuspended(settings)) return jsonError("This organization is suspended", 403);
+
+    if (options.feature) {
+      const platform = await readPlatformSwitches();
+      if (!platform) return jsonError("Couldn't check this feature. Try again.", 503);
+      if (resolveOrgFeatureFlags(platform, [settings])[options.feature] !== true) return jsonError(FEATURE_OFF, 403);
+    }
 
     const ctx = { request, supabase, user, orgId, role, ...input };
     if (options.authorize) {
