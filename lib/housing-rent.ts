@@ -16,11 +16,10 @@ import {
 
 /**
  * Rent charges from room assignments into `payments` (item "Housing rent",
- * category housing). The schedule is `planRentCharges` (lib/housing-charges.ts);
- * the unique index from migration 087 (assignment + period) makes this safe to
- * run again: periods already charged are skipped, and a race on the same stay
- * loses quietly. A member's other stays are checked here, in code, before
- * charging (see planRentCharges), not by the index.
+ * category housing). The schedule is `planRentCharges` (lib/housing-charges.ts).
+ * Each charge is saved with the months it covers, and `post_housing_rent`
+ * (migration 288) writes only charges whose months are still free, so running
+ * this again, or two runs at once, never charges a member twice for a month.
  */
 
 export const HOUSING_RENT_ITEM_TITLE = "Housing rent";
@@ -150,45 +149,36 @@ export async function createHousingRentCharges(
     return { ...empty, message: "No room assignments to charge for this period." };
   }
 
-  // Every rent charge these members already have, on any of their stays, so a
-  // move made after rent was posted doesn't charge the same month twice.
-  // Semester charges have their own key; a short run (the daily one) also looks
-  // for semesters that started on the first of a month in the year before.
+  // What these members are already charged for, on any of their stays: the charges
+  // of this term, and the months saved with every rent charge.
   const months = monthsBetween(term.start, term.end);
-  const semesterKeys = new Set([semesterPeriodKey(term)]);
-  if (months.length < 3) {
-    const [y, m] = term.start.split("-").map(Number);
-    for (let back = 0; back < 12; back += 1) {
-      const d = new Date(Date.UTC(y, m - 1 - back, 1));
-      semesterKeys.add(semesterPeriodKey({ start: d.toISOString().slice(0, 10) }));
-    }
-  }
-  const periods = [...months, ...semesterKeys];
-  const { data: existingRows, error: existingError } = await fetchAllRows<{
-    id: string; housing_assignment_id: string | null; rent_period: string | null; member_id: string; amount: number | null;
-  }>(() =>
-    charges
-      .from("payments")
-      .select("id, housing_assignment_id, rent_period, member_id, amount")
-      .eq("org_id", orgId)
-      .in("rent_period", periods)
-      .in("member_id", [...new Set(assignments.map((a) => a.memberId))]));
-  // Without this list a move could be charged twice, so stop rather than guess.
-  if (existingError) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
-  const posted = existingRows ?? [];
+  const memberIds = [...new Set(assignments.map((a) => a.memberId))];
+  const [postedRes, monthsRes] = await Promise.all([
+    fetchAllRows<{ id: string; housing_assignment_id: string | null; rent_period: string | null }>(() =>
+      charges
+        .from("payments")
+        .select("id, housing_assignment_id, rent_period")
+        .eq("org_id", orgId)
+        .in("rent_period", [...months, semesterPeriodKey(term)])
+        .in("member_id", memberIds)),
+    fetchAllRows<{ id: string; member_id: string; month: string; payments: { housing_assignment_id: string | null } | Array<{ housing_assignment_id: string | null }> | null }>(() =>
+      charges
+        .from("housing_rent_months")
+        .select("id, member_id, month, payments(housing_assignment_id)")
+        .eq("org_id", orgId)
+        .in("month", months)
+        .in("member_id", memberIds)),
+  ]);
+  // Without these lists the plan could promise a month twice, so stop rather than guess.
+  if (postedRes.error || monthsRes.error) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
+  const posted = postedRes.data ?? [];
   const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
-  const chargedForMember = new Map<string, string>();
-  const semesterAmounts = new Map<string, number>();
-  for (const p of posted) {
-    if (p.rent_period?.startsWith("term:") && p.amount != null) semesterAmounts.set(`${p.member_id}|${p.rent_period}`, Number(p.amount));
-    if (!p.rent_period) continue;
-    const key = `${p.member_id}|${p.rent_period}`;
-    // A charge whose room was removed (assignment gone) still counts as charged.
-    if (p.housing_assignment_id) chargedForMember.set(key, String(p.housing_assignment_id));
-    else if (!chargedForMember.has(key)) chargedForMember.set(key, "");
-  }
+  const chargedMonths = new Map((monthsRes.data ?? []).map((row) => {
+    const payment = Array.isArray(row.payments) ? row.payments[0] : row.payments;
+    return [`${row.member_id}|${row.month}`, String(payment?.housing_assignment_id ?? "")];
+  }));
 
-  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember, semesterAmounts });
+  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedMonths });
   const plan = dueToday == null ? fullPlan : {
     charges: fullPlan.charges.filter((c) => dueToday.has(c.assignmentId)),
     skipped: fullPlan.skipped.filter((x) => dueToday.has(x.assignmentId)),
@@ -218,28 +208,24 @@ export async function createHousingRentCharges(
   const itemId = await findOrCreateRentItem(charges, orgId);
   if (!itemId) return { ...empty, failed: plan.charges.length, message: "Couldn't create the Housing rent payment item." };
 
-  const { data: inserted, error: insertError } = await charges
-    .from("payments")
-    .upsert(
-      plan.charges.map((c) => ({
-        org_id: orgId,
-        member_id: c.memberId,
-        payment_item_id: itemId,
-        amount: c.amount,
-        paid_amount: 0,
-        status: "pending",
-        due_date: c.dueDate,
-        notes: `Rent: ${c.note}`,
-        housing_assignment_id: c.assignmentId,
-        rent_period: c.period,
-      })),
-      { onConflict: "housing_assignment_id,rent_period", ignoreDuplicates: true },
-    )
-    .select("id");
-
-  const created = insertError ? 0 : (inserted ?? []).length;
-  const raced = insertError ? 0 : plan.charges.length - created;
-  const failed = insertError ? plan.charges.length : 0;
+  const { data: result, error: postError } = await charges.rpc("post_housing_rent", {
+    p_org_id: orgId,
+    p_item_id: itemId,
+    p_charges: plan.charges.map((c) => ({
+      member_id: c.memberId,
+      assignment_id: c.assignmentId,
+      period: c.period,
+      months: c.months,
+      amount: c.amount,
+      due_date: c.dueDate,
+      notes: `Rent: ${c.note}`,
+    })),
+  });
+  if (postError) console.error("[housing-rent] not posted", postError.code);
+  const written = result as { created: number; skipped: number } | null;
+  const created = postError ? 0 : written?.created ?? 0;
+  const raced = postError ? 0 : written?.skipped ?? 0;
+  const failed = postError ? plan.charges.length : 0;
 
   if (options.actorId) {
     await supabase.from("audit_logs").insert({
