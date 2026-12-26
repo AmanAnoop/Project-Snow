@@ -63,6 +63,23 @@ SET LOCAL ROLE anon;
 SELECT is(pg_temp.can(NULL, ins), 'no', tbl || ': a signed-out person cannot add') FROM rules;
 SELECT is(pg_temp.can(NULL, format('SELECT 1 FROM %I', tbl)), 'no', tbl || ': or read') FROM rules;
 
+-- ── A match that isn't revealed yet ──────────────────────────
+-- Person 11 now also holds a new member education seat.
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{}', true);
+INSERT INTO org_positions (id, org_id, key, title) VALUES ('a2843000-0000-0000-0000-000000000002', 'a284aaaa-0000-0000-0000-000000000000', 'p284_nme', 'Test educator seat');
+INSERT INTO position_permissions (position_id, permission) VALUES ('a2843000-0000-0000-0000-000000000002', 'manage_nme');
+INSERT INTO org_position_holders (org_id, position_id, user_id) VALUES
+  ('a284aaaa-0000-0000-0000-000000000000', 'a2843000-0000-0000-0000-000000000002', 'a2840000-0000-0000-0000-000000000011');
+INSERT INTO big_little_matches (org_id, big_id, little_id, status) VALUES
+  ('a284aaaa-0000-0000-0000-000000000000', 'a2842000-0000-0000-0000-000000000002', 'a2842000-0000-0000-0000-000000000011', 'suggested');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.can(n, $$SELECT 1 FROM big_little_matches WHERE status = 'suggested'$$), CASE WHEN n IN (8, 9, 10) THEN 'no' ELSE 'yes' END,
+  format('unrevealed match: person %s sees it', n)) FROM generate_series(1, 11) n;
+SELECT is(pg_temp.can(n, $$UPDATE big_little_matches SET status = 'confirmed' WHERE status = 'suggested'$$), CASE WHEN n IN (1, 2, 3, 5, 11) THEN 'yes' ELSE 'no' END,
+  format('unrevealed match: person %s confirms it', n)) FROM generate_series(1, 11) n;
+SELECT is(pg_temp.can(8, $$SELECT 1 FROM big_little_matches WHERE status = 'revealed'$$), 'yes', 'a member still sees a revealed match');
+
 RESET ROLE;
 SELECT * FROM finish();
 ROLLBACK;

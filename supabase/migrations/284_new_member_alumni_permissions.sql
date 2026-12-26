@@ -8,7 +8,9 @@
 --   alumni_profiles      manage_alumni or edit_roster
 --   alumni_campaigns     manage_alumni
 --   club_service_goals   edit_roster
--- Who reads them is unchanged. Safe to run twice.
+-- Whoever manages big/little matches also sees the ones not revealed yet, a
+-- seat included. Members see revealed ones only. Otherwise who reads these
+-- tables is unchanged. Safe to run twice.
 DO $$
 DECLARE
   pol record;
@@ -51,3 +53,22 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+DO $$
+DECLARE
+  pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'big_little_matches' AND permissive = 'PERMISSIVE' AND cmd = 'SELECT'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.big_little_matches', pol.policyname);
+  END LOOP;
+END;
+$$;
+CREATE POLICY big_little_matches_select ON public.big_little_matches FOR SELECT TO authenticated
+  USING (public.is_org_officer(org_id)
+    OR public.has_permission(org_id, 'edit_roster')
+    OR public.has_permission(org_id, 'manage_recruitment')
+    OR public.has_permission(org_id, 'manage_nme')
+    OR (public.is_org_member(org_id) AND status = 'revealed'));
