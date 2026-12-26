@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission } from "@/lib/api-org-role";
 import {
   rankRushMatches,
   type MemberRushProfile,
@@ -21,18 +22,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "org_id and pnm_id required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "view_recruitment") && !can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["view_recruitment", "manage_recruitment"]);
+  if (denied) return denied;
 
   if (!refresh) {
     const { data: cached } = await supabase
@@ -63,7 +54,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .in("membership_status", ["active", "new_member", "alumni"]);
 
-  if (memErr) return NextResponse.json({ error: memErr.message }, { status: 500 });
+  if (memErr) return dbError(memErr, { where: "pnm.matches.GET" });
 
   const ranked = rankRushMatches(
     pnm as RushProfile,
@@ -71,10 +62,11 @@ export async function GET(request: Request) {
     15,
   );
 
-  await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnmId);
+  const { error: clearError } = await supabase.from("pnm_rush_matches").delete().eq("pnm_id", pnmId);
+  if (clearError) return dbError(clearError, { where: "pnm.matches.GET" });
 
   if (ranked.length > 0) {
-    await supabase.from("pnm_rush_matches").insert(
+    const { error } = await supabase.from("pnm_rush_matches").insert(
       ranked.map((r) => ({
         org_id: orgId,
         pnm_id: pnmId,
@@ -84,6 +76,7 @@ export async function GET(request: Request) {
         match_reasons: r.matchReasons,
       })),
     );
+    if (error) return dbError(error, { where: "pnm.matches.GET" });
   }
 
   const { data: stored } = await supabase

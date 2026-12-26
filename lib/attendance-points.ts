@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { can, type RoleName } from "@/lib/permissions";
 import { getSupabaseUrl } from "@/lib/supabase/public-config";
 
 export interface PointRule {
@@ -136,17 +135,11 @@ export async function savePointRules(
 
 /** Same rule as the points settings page (app/api/attendance-point-rules). */
 async function maySavePointsMinimum(supabase: SupabaseClient, orgId: string): Promise<boolean> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return false;
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .not("status", "in", "(removed,pending_invite,suspended)")
-    .maybeSingle();
-  const role = data?.role as RoleName | undefined;
-  return Boolean(role) && (["manage_events", "edit_roster", "manage_org_settings"] as const).some((p) => can(role!, p));
+  const answers = await Promise.all(
+    ["manage_events", "edit_roster", "manage_org_settings"].map((permission) =>
+      supabase.rpc("has_permission", { p_org_id: orgId, p_permission: permission })),
+  );
+  return answers.some(({ data }) => data === true);
 }
 
 /**
