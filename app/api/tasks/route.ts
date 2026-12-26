@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -91,7 +92,7 @@ export async function GET(request: Request) {
     .order("priority")
     .order("due_date", { ascending: true, nullsFirst: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "tasks.GET" });
 
   const taskIds = (data ?? []).map((t) => t.id);
   const assigneeMap: Record<string, Array<{ user_id: string; assignee_name: string | null; member_id: string | null }>> = {};
@@ -206,7 +207,7 @@ export async function POST(request: Request) {
   }
 
   const { data, error } = await insertTaskRow(supabase, insertPayload);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "tasks.POST" });
 
   if (resolved.length) {
     await syncTaskAssignees(supabase, data.id, resolved);
@@ -371,7 +372,7 @@ export async function PATCH(request: Request) {
   if (positionKey === null) updates.assigned_position = null;
 
   const { data, error } = await updateTaskRow(supabase, id, updates);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "tasks.PATCH" });
 
   if (status && status !== existing.status && orgId) {
     await logActivity(supabase, {
@@ -432,6 +433,6 @@ export async function DELETE(request: Request) {
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const { error } = await supabase.from("tasks").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "tasks.DELETE" });
   return NextResponse.json({ success: true });
 }

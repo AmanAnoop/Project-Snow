@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { GOVERNANCE_MEETING_OPTIONAL_COLUMNS, insertRowWithOptionalColumns } from "@/lib/db-optional-columns";
 import { requirePermission } from "@/lib/api-org-role";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("scheduled_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
     GOVERNANCE_MEETING_OPTIONAL_COLUMNS,
   );
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -90,6 +91,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.PATCH" });
   return NextResponse.json(data);
 }

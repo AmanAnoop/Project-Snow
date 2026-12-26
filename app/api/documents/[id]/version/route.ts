@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError, logError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 
@@ -35,14 +36,6 @@ export async function POST(
 
   const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
 
-  await supabase.from("document_versions").insert({
-    document_id: documentId,
-    version: currentVersion,
-    storage_path: doc.storage_path,
-    url: doc.url,
-    uploaded_by: user.id,
-  });
-
   const { data: updated, error: updateError } = await supabase
     .from("documents")
     .update({
@@ -59,8 +52,18 @@ export async function POST(
     .single();
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
+    return dbError(updateError, { where: "documents.[id].version.POST" });
   }
+
+  // Only once the new file is in place, so a refused change leaves no history row.
+  const { error: historyError } = await supabase.from("document_versions").insert({
+    document_id: documentId,
+    version: currentVersion,
+    storage_path: doc.storage_path,
+    url: doc.url,
+    uploaded_by: user.id,
+  });
+  if (historyError) logError("documents.[id].version.history", historyError);
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,

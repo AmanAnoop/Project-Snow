@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import JSZip from "jszip";
 import { createClient } from "@/lib/supabase/server";
 import { photoDisplayUrl } from "@/lib/photo-access";
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     .eq("org_id", orgId)
     .in("id", photoIds);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "social.content-pack.POST" });
   if (!photos?.length) return NextResponse.json({ error: "No photos found" }, { status: 404 });
 
   const zip = new JSZip();

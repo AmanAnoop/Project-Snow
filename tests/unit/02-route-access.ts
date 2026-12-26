@@ -12,6 +12,8 @@ export interface RouteAccess {
   call: () => Promise<Response>;
   /** What a refused person gets. Default 403. */
   refused?: number;
+  /** Every active member may use it, so seats don't matter. */
+  anyMember?: boolean;
   /** Tables the route changes. Nothing may be written for a refused person. */
   writes?: readonly string[];
 }
@@ -60,7 +62,7 @@ export function checkRouteAccess(route: RouteAccess, reset: () => FakeDb, organi
       signInAs(db, "parent", "active", ORG, organizations);
       db.seats = [permission];
       const { status } = await route.call();
-      if (route.seats.includes(permission)) expect(status, permission).toBeLessThan(400);
+      if (route.anyMember || route.seats.includes(permission)) expect(status, permission).toBeLessThan(400);
       else expect(status, permission).toBe(refused);
     }
   });
@@ -71,6 +73,15 @@ export function checkRouteAccess(route: RouteAccess, reset: () => FakeDb, organi
     db.seats = [...route.seats];
     await expectRefused(db);
   });
+
+  if (!route.anyMember) {
+    it("refuses, and asks to try again, when access can't be checked", async () => {
+      const db = reset();
+      signInAs(db, "president", "active", ORG, organizations);
+      db.failOn.add("rpc.has_permission");
+      await expectRefused(db, 503);
+    });
+  }
 
   it("refuses a president of another chapter", async () => {
     const db = reset();

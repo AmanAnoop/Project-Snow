@@ -96,6 +96,38 @@ const routes: RouteAccess[] = [
 ];
 describe.each(routes)("$name", (route) => checkRouteAccess(route, reset));
 
+describe("when the database turns a change down after the check", () => {
+  beforeEach(() => signInAs(db, "president"));
+
+  it("doesn't say a folder was deleted when it wasn't", async () => {
+    db.tables.document_folders = [];
+    expect((await folders.DELETE(request("DELETE", undefined, `?id=folder1&org_id=${ORG}`))).status).toBe(404);
+  });
+
+  it("adds nothing to a document's history", async () => {
+    db.failOn.add("documents.update");
+    const res = await documentVersion.POST(
+      request("POST", { orgId: ORG, storagePath: "new.pdf" }), { params: Promise.resolve({ id: "doc1" }) });
+    expect(res.status).toBe(500);
+    expect(writesTo(db, "document_versions")).toEqual([]);
+  });
+
+  it("reminds nobody when it can't read who has answered", async () => {
+    db.failOn.add("form_responses.select");
+    expect((await formReminders.POST(request("POST", { orgId: ORG }))).status).toBe(500);
+    expect(sent.notify).not.toHaveBeenCalled();
+  });
+});
+
+it("reminds only people who haven't answered", async () => {
+  signInAs(db, "general_member");
+  db.seats = ["manage_documents"];
+  db.tables.member_profiles.push({ id: "mp2", org_id: ORG, user_id: "u3", full_name: "Second Member", membership_status: "active" });
+  db.tables.form_responses = [{ form_id: "form1", member_id: "mp1" }];
+  await formReminders.POST(request("POST", { orgId: ORG }));
+  expect(sent.notify.mock.calls.map((call) => (call as unknown as [unknown, { userId: string }])[1].userId)).toEqual(["u3"]);
+});
+
 describe("closing a vote", () => {
   const close = () => votes.POST(request("POST", { voteId: "vote1", action: "close" }));
 
@@ -168,6 +200,7 @@ describe("texting people about a task", () => {
       { id: "m2", org_id: OTHER_ORG, user_id: "u1", role: "president", status: "active" },
     ];
     expect((await change({ org_id: OTHER_ORG })).status).toBe(200);
+    expect(db.tables.tasks[0].org_id).toBe(ORG);
     expect(sent.text).not.toHaveBeenCalled();
   });
 });

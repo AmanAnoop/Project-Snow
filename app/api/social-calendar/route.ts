@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
       .order("scheduled_date", { ascending: true }),
   ]);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "social-calendar.GET" });
 
   const calendarRows = (data ?? []).map((row) => ({ ...row, source: "calendar" as const }));
   const collabRows = (collabs ?? [])
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
     photo_ids: Array.isArray(photoIds) ? photoIds : [],
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "social-calendar.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -107,6 +108,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "social-calendar.PATCH" });
   return NextResponse.json(data);
 }

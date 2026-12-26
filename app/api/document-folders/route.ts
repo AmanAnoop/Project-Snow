@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("name");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -70,7 +71,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.PATCH" });
   return NextResponse.json(data);
 }
 
@@ -87,8 +88,10 @@ export async function DELETE(request: Request) {
   const denied = await requirePermission(supabase, orgId, "manage_documents");
   if (denied) return denied;
 
-  await supabase.from("documents").update({ folder_id: null }).eq("folder_id", id);
-  const { error } = await supabase.from("document_folders").delete().eq("id", id).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Its documents stay, without a folder (the foreign key clears it).
+  const { data: deleted, error } = await supabase
+    .from("document_folders").delete().eq("id", id).eq("org_id", orgId).select("id");
+  if (error) return dbError(error, { where: "document-folders.DELETE" });
+  if (!deleted?.length) return NextResponse.json({ error: "We couldn't delete that folder." }, { status: 404 });
   return NextResponse.json({ success: true });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { z } from "zod";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getMemberRole, requirePermission } from "@/lib/api-org-role";
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.votes.GET" });
   return NextResponse.json((data ?? []).map((v) => redactBallots(v as VoteRow, user.id)));
 }
 
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
       })
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "governance.votes.POST" });
     return NextResponse.json(redactBallots(data as VoteRow, user.id), { status: 201 });
   }
 
@@ -113,7 +114,7 @@ export async function POST(request: Request) {
       .eq("id", voteId)
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "governance.votes.POST" });
     return NextResponse.json(redactBallots(data as VoteRow, user.id));
   }
 
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
     const ballots = { ...((current.votes as Record<string, string> | null) ?? {}), [user.id]: String(option) };
     const { data: saved, error: saveErr } = await service
       .from("governance_votes").update({ votes: ballots }).eq("id", voteId).select().single();
-    if (saveErr) return NextResponse.json({ error: saveErr.message }, { status: 500 });
+    if (saveErr) return dbError(saveErr, { where: "governance.votes.POST" });
     return NextResponse.json(redactBallots(saved as VoteRow, user.id));
   }
   if (castErr) {
