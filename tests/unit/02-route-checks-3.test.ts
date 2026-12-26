@@ -8,10 +8,11 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => fakeClient(db, "user"),
   createServiceClient: async () => fakeClient(db, "service"),
 }));
-const points = vi.hoisted(() => ({ award: vi.fn(async () => ({ awarded: true, points: 1 })) }));
+const points = vi.hoisted(() => ({ award: vi.fn(async () => ({ awarded: true, points: 1 })), minimum: vi.fn(async () => ({})) }));
 vi.mock("@/lib/attendance-points", async (original) => ({
   ...(await original<typeof import("@/lib/attendance-points")>()),
   awardCheckInPoints: points.award,
+  saveEligibilityMin: points.minimum,
 }));
 
 import * as alumni from "@/app/api/alumni/route";
@@ -37,6 +38,7 @@ function reset(): FakeDb {
     ],
   };
   points.award.mockClear();
+  points.minimum.mockClear();
   return db;
 }
 beforeEach(() => { reset(); });
@@ -120,5 +122,34 @@ describe("reading point rules", () => {
     expect(await canManage()).toBe(true);
     signInAs(db, "president", "suspended");
     expect(await canManage()).toBe(false);
+  });
+});
+
+describe("saving point rules and the minimum together", () => {
+  const rules = [{ event_type: "chapter", points: 2, label: "Chapter" }];
+  const save = (body: object) => pointRules.PUT(request("PUT", { orgId: ORG, eligibilityMin: 50, ...body }));
+
+  it("saves both", async () => {
+    signInAs(db, "president");
+    expect((await save({ rules })).status).toBe(200);
+    expect(writesTo(db, "attendance_point_rules")).toHaveLength(1);
+    expect(points.minimum).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes neither when the rules are turned down", async () => {
+    signInAs(db, "general_member");
+    db.seats = ["manage_events"];
+    db.failOn.add("attendance_point_rules.upsert");
+    expect((await save({ rules })).status).toBe(400);
+    db.tables.attendance_point_rules = [{ id: "r1", org_id: ORG, event_type: "chapter", points: 1 }];
+    db.hidden = ["attendance_point_rules"];
+    expect((await save({ rules: [] })).status).toBe(403);
+    expect(points.minimum).not.toHaveBeenCalled();
+  });
+
+  it("saves the minimum by itself", async () => {
+    signInAs(db, "president");
+    expect((await save({})).status).toBe(200);
+    expect(points.minimum).toHaveBeenCalledTimes(1);
   });
 });

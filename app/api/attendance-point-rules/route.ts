@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 import {
@@ -59,12 +60,16 @@ export async function PUT(request: Request) {
   const denied = await requireAnyPermission(supabase, orgId, RULE_PERMISSIONS);
   if (denied) return denied;
 
-  if (eligibilityMin != null) {
-    const elig = await saveEligibilityMin(supabase, orgId, eligibilityMin);
-    if (elig.error) return NextResponse.json({ error: elig.error }, { status: 500 });
-  }
+  // Saved after the rules, so rules that are turned down change nothing.
+  const saveMinimum = async () => {
+    if (eligibilityMin == null) return null;
+    const { error } = await saveEligibilityMin(supabase, orgId, eligibilityMin);
+    return error ? NextResponse.json({ error }, { status: 500 }) : null;
+  };
 
   if (rules != null) {
+    const hidden = await refuseIfHidden(supabase, "attendance_point_rules", orgId);
+    if (hidden) return hidden;
     const cleaned: PointRule[] = [];
     for (let i = 0; i < rules.length; i++) {
       const row = normalizePointRule(rules[i]);
@@ -72,10 +77,14 @@ export async function PUT(request: Request) {
     }
     const result = await savePointRules(supabase, orgId, cleaned);
     if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+    const failed = await saveMinimum();
+    if (failed) return failed;
     const min = await getEligibilityMin(supabase, orgId);
     return NextResponse.json({ rules: result.rules, eligibilityMin: min, persisted: true });
   }
 
+  const failed = await saveMinimum();
+  if (failed) return failed;
   const min = await getEligibilityMin(supabase, orgId);
   const saved = await getPointRules(supabase, orgId);
   return NextResponse.json({ rules: saved, eligibilityMin: min });
