@@ -14,6 +14,8 @@ import { OrgSuspensionGuard } from "@/components/layout/org-suspension-guard";
 import { OrgThemeProvider } from "@/components/theme/org-theme-provider";
 import { ActiveOrgProvider, type ActiveOrgSnapshot } from "@/components/providers/active-org-provider";
 import { userHasGreekOrg } from "@/lib/org-product";
+import { CreateAccessProvider } from "@/components/layout/create-button";
+import { PageGroupTabs } from "@/components/layout/page-group-tabs";
 import type { Organization, Profile } from "@/types";
 
 interface AppShellProps {
@@ -53,8 +55,17 @@ export function AppShell({
     return () => mq.removeEventListener("change", onChange);
   }, []);
   const hasGreekMembership = userHasGreekOrg(orgs);
+  const orgType = org?.type ?? "general_org";
+  // The Create button sits in the bar and the sidebar, so the chapter context
+  // wraps the whole shell and its permissions are looked up once.
+  const withCreate = (node: React.ReactNode) =>
+    featureFlags.short_menu === true ? (
+      <CreateAccessProvider orgType={orgType} featureFlags={featureFlags}>{node}</CreateAccessProvider>
+    ) : node;
 
   return (
+    <ActiveOrgProvider initial={activeOrg ?? null}>
+    {withCreate(
     <div className="ds-app">
       <OrgThemeProvider org={org} />
       <ServiceWorkerRegister />
@@ -99,16 +110,19 @@ export function AppShell({
                 orgType={org?.type ?? "general_org"}
                 hasGreekMembership={hasGreekMembership}
               >
-                <ActiveOrgProvider initial={activeOrg ?? null}>
-                  {children}
-                </ActiveOrgProvider>
+                {featureFlags.short_menu === true && (
+                  <PageGroupTabs orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
+                )}
+                {children}
               </ProductRouteGuard>
             </PlatformRouteGuard>
           </OrgSuspensionGuard>
         </div>
       </div>
 
-      <BottomNav orgType={org?.type ?? "general_org"} onMore={() => setSidebarOpen(true)} />
-    </div>
+      <BottomNav orgType={orgType} onMore={() => setSidebarOpen(true)} createOn={featureFlags.short_menu === true} />
+    </div>,
+    )}
+    </ActiveOrgProvider>
   );
 }
