@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 import { canVerifySession } from "@/lib/study-hours";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     .order("session_date", { ascending: false })
     .limit(200);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "study-hours.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
     verified_at: autoVerify ? new Date().toISOString() : null,
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "study-hours.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -101,6 +102,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "study-hours.PATCH" });
   return NextResponse.json(data);
 }

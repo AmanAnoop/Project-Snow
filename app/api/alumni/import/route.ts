@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
   }
 
   const { data, error } = await supabase.from("alumni_profiles").insert(inserts).select("id");
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "alumni.import.POST" });
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
