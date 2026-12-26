@@ -34,7 +34,7 @@ export function NeedsYou({ orgId, cards, people, nextEvent, timeZone }: NeedsYou
   const router = useRouter();
   const [done, setDone] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   const shown = cards.filter((card) => !done.has(card.id));
 
   function finished(id: string) {
@@ -48,7 +48,7 @@ export function NeedsYou({ orgId, cards, people, nextEvent, timeZone }: NeedsYou
       <h2 id="needs-you-title" className="text-base font-semibold text-foreground">
         {shown.length === 0 ? "Nothing needs you right now" : `${plural(shown.length, "thing needs", "things need")} you`}
       </h2>
-      {notice && <p role="status" className="text-[13px] text-warning">{notice}</p>}
+      {notice && <p role="status" className={`text-[13px] ${notice.warn ? "text-warning" : "text-muted"}`}>{notice.text}</p>}
       {shown.length > 0 && (
         <ol className="m-0 list-none border-t border-border p-0">
           {shown.map((card, index) => {
@@ -73,8 +73,17 @@ export function NeedsYou({ orgId, cards, people, nextEvent, timeZone }: NeedsYou
                   onClose={() => setOpen(null)}
                   onDone={() => finished(card.id)}
                   onUnsure={(message) => {
-                    setNotice(message);
+                    setNotice({ text: message, warn: true });
                     finished(card.id);
+                  }}
+                  onSent={(message) => {
+                    setNotice({ text: message, warn: false });
+                    finished(card.id);
+                  }}
+                  onPartlySent={(message) => {
+                    setNotice({ text: message, warn: true });
+                    setOpen(null);
+                    router.refresh();
                   }}
                 />
               </li>
@@ -138,6 +147,10 @@ interface ActionProps {
   onDone: () => void;
   /** The outcome isn't known; say this and don't offer the same send again. */
   onUnsure: (message: string) => void;
+  /** Everyone got it. Says what the server said. */
+  onSent: (message: string) => void;
+  /** Some people weren't reached, so the card stays. */
+  onPartlySent: (message: string) => void;
 }
 
 function CardAction(props: ActionProps) {
@@ -190,7 +203,8 @@ function CardAction(props: ActionProps) {
 
 const UNSURE_REMINDER = "We couldn't confirm the reminder went out. Check Dues before sending it again.";
 
-function RemindAction({ orgId, main, describedBy, open, onOpen, onClose, onDone, onUnsure }: ActionProps & { card: Extract<NeedsYouCard, { kind: "remind_overdue" }> }) {
+function RemindAction({ orgId, main, describedBy, open, onOpen, onClose, onUnsure, onSent, onPartlySent }: ActionProps & { card: Extract<NeedsYouCard, { kind: "remind_overdue" }> }) {
+  const [partlySent, setPartlySent] = useState(false);
   // The exact number comes from the server first, and the send must match it.
   const [count, setCount] = useState<number | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -213,6 +227,11 @@ function RemindAction({ orgId, main, describedBy, open, onOpen, onClose, onDone,
     } catch {
       setCheckError("Couldn't check who this goes to. Try again.");
     }
+  }
+
+  // Sending again would remind the people it already reached a second time.
+  if (partlySent) {
+    return <Button asChild size="lg" variant={main ? "primary" : "secondary"} className="shrink-0"><Link href="/payments" aria-describedby={describedBy}>Open Dues</Link></Button>;
   }
 
   return (
@@ -265,8 +284,22 @@ function RemindAction({ orgId, main, describedBy, open, onOpen, onClose, onDone,
             return data?.error || "The number of people changed. Check and send again.";
           }
           const problem = await answer(res, "The reminder wasn't sent. Try again.");
-          if (!problem) onDone();
-          return problem;
+          if (problem) return problem;
+          // A 200 only means the server tried. What it says decides.
+          const sent = (await res.json().catch(() => null)) as { reminded?: number; notReached?: number; message?: string } | null;
+          if (typeof sent?.reminded !== "number" || typeof sent.notReached !== "number") {
+            onUnsure(UNSURE_REMINDER);
+            return undefined;
+          }
+          const message = sent.message || `Reminded ${plural(sent.reminded, "member", "members")}.`;
+          if (sent.reminded === 0) return message;
+          if (sent.notReached > 0) {
+            setPartlySent(true);
+            onPartlySent(message);
+          } else {
+            onSent(message);
+          }
+          return undefined;
         }}
       />
     </>

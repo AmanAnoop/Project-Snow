@@ -66,7 +66,7 @@ describe("Needs you on Home", () => {
   it("checks how many people a reminder reaches, and sends only that number", async () => {
     const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
-      return body.preview ? json({ people: 3 }) : json({ sent: 3 });
+      return body.preview ? json({ people: 3 }) : json({ reminded: 3, notReached: 0, message: "Reminded 3 people." });
     });
     vi.stubGlobal("fetch", fetch);
     show([remind]);
@@ -78,6 +78,38 @@ describe("Needs you on Home", () => {
     const sent = JSON.parse(String((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body));
     expect(sent).toEqual({ orgId: "o1", audience: "overdue_only", sendVia: "both", expectedCount: 3 });
     await waitFor(() => expect(screen.queryByText("4 members are late on dues")).toBeNull());
+    expect(screen.getByRole("status").textContent).toBe("Reminded 3 people.");
+  });
+
+  /** Taps Remind, then Send, with this answer from the server. */
+  async function send(answer: unknown) {
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+      (JSON.parse(String(init?.body)).preview ? json({ people: 3 }) : json(answer)));
+    vi.stubGlobal("fetch", fetch);
+    show([remind]);
+    fireEvent.click(screen.getByRole("button", { name: "Remind" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send to 3 members" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  }
+
+  it("keeps the card when only some people were reached, says so, and doesn't offer the same send again", async () => {
+    await send({ reminded: 2, notReached: 1, message: "Reminded 2 of 3 people. 1 could not be reached." });
+    expect((await screen.findByRole("status")).textContent).toBe("Reminded 2 of 3 people. 1 could not be reached.");
+    expect(screen.getByText("4 members are late on dues")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remind" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Dues" }).getAttribute("href")).toBe("/payments");
+  });
+
+  it("stays open and says so when nobody was reached", async () => {
+    await send({ reminded: 0, notReached: 3, message: "Reminded 0 of 3 people. 3 could not be reached." });
+    expect(await screen.findByText("Reminded 0 of 3 people. 3 could not be reached.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to 3 members" })).toBeTruthy();
+    expect(screen.getByText("4 members are late on dues")).toBeTruthy();
+  });
+
+  it("doesn't call it sent when the answer doesn't say who was reached", async () => {
+    await send({ ok: true });
+    expect(await screen.findByText(/couldn't confirm the reminder went out/)).toBeTruthy();
   });
 
   it("shows the new number when it changed before sending", async () => {
