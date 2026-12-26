@@ -1084,6 +1084,12 @@
     }
   }
 
+  /* Toasts sit above the bottom menu on a phone, not on top of it. */
+  .app-toasts { bottom: 16px !important; }
+  @media (max-width: 1023px) {
+    .app-toasts { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; }
+  }
+
   .ds-bottom-nav-item {
     flex: 1;
     display: flex;

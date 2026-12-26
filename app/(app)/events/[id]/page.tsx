@@ -1,3 +1,4 @@
+import { suggestedPriceText } from "@/lib/event-price";
 import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
@@ -11,6 +12,7 @@ import { ChevronLeft, ExternalLink } from "lucide-react";
 import { EventHeroActions } from "@/components/events/event-hero-actions";
 import { EventDetailLocationSection } from "@/components/events/event-detail-location-section";
 import { eventCoverSrc } from "@/lib/event-cover";
+import { eventEndsAt, isHelperAccessOpen } from "@/lib/event-time";
 import EventRsvpButton from "./rsvp-button";
 import { EventDetailActions } from "@/components/events/event-detail-actions";
 import { EventPollsPanel } from "@/components/events/event-polls-panel";
@@ -56,6 +58,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
 
   const isPast = new Date(String(event.starts_at)) < new Date();
   const isUpcoming = !isPast;
+  const times = { starts_at: String(event.starts_at), ends_at: event.ends_at ? String(event.ends_at) : null };
+  // People arrive after the start too, so door codes stay until the end.
+  const isOver = eventEndsAt(times) <= new Date();
   // Checked in the database: the person's role and every seat they hold.
   const { data: mayEdit } = await supabase.rpc("has_permission", {
     p_org_id: membership.orgId,
@@ -159,6 +164,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 <span className="text-right text-foreground">{String(event.dress_code)}</span>
               </div>
             )}
+            {event.suggested_price != null && (
+              <div className={kv}>
+                <span className="text-muted">Suggested price</span>
+                <span className="text-right text-foreground">{suggestedPriceText(Number(event.suggested_price))}</span>
+              </div>
+            )}
             {Boolean(event.playlist_url) && (
               <div className={kv}>
                 <span className="text-muted">Playlist</span>
@@ -176,9 +187,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
           <EventCommentsPanel eventId={id} />
-          {isUpcoming && <EventRotatingTicket eventId={id} />}
-          {canEditEvent && isUpcoming && <EventChapterQrCard eventId={id} />}
-          {canNameEventStaff && !isPast && <EventStaffAccessPanel eventId={id} />}
+          {!isOver && <EventRotatingTicket eventId={id} />}
+          {canEditEvent && !isOver && <EventChapterQrCard eventId={id} />}
+          {canNameEventStaff && isHelperAccessOpen(times) && <EventStaffAccessPanel eventId={id} />}
           <EventQrCard eventId={id} eventTitle={String(event.title)} />
           {canEditEvent && <ActivityTimeline orgId={membership.orgId} entityType="event" entityId={id} title="Event history" />}
           </>

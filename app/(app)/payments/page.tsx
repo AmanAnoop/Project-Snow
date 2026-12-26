@@ -423,7 +423,7 @@ export default function PaymentsPage() {
 
 
       <PaymentDetailModal
-        cardsOn={stripeCheckoutEnabled}
+        cardsOn={cards ? cards.canPay : undefined}
         open={Boolean(selectedPayment)}
         onClose={() => setSelectedPayment(null)}
         orgId={orgId}

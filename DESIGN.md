@@ -128,10 +128,23 @@ classes), so more shadcn components can be added with
 | `Tabs` | Switching views of one thing | |
 | `Table` | Records on desktop | Pass `mobileRow` so phones get a compact row, not a card per record. |
 | `Modal` | A focused task | Becomes a bottom sheet on phones. |
+| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Send its `clientKey` to the server as `client_key`. For money, access and messages the last step is a review. |
+| `PeoplePicker` | Choosing people or an audience | Faces, then groups, then search. Always shows the final count. Pass only people the viewer may choose. |
+| `undoToast` | Taking back something that just saved | Five seconds. Only where undoing is truly possible. |
+| `SavedMark`, `useSavedValue` | Editing the thing itself | The screen changes on the tap. "Saved" appears only after the server said so. A failed save goes back and says why. |
+| `NotSaved`, `useSaveQueue` | Work on a bad connection | Lists what has not reached the server and sends it in order. The server must ignore a repeated `client_key`. |
+| `CardStack` | Approving things one at a time | Swipe or tap, five seconds to undo, a plain list one tap away. The decision is sent when those seconds end. Pass `swipe={false}` for cases, injuries, hardship and votes on people. |
+| `SentenceEditor` | Rules | Reads as a sentence. Use `sentenceText` for the review and the log. |
+| `LivePreview` | Rules, messages, charges, access | Who it affects, before saving. Keep the save button off until `onReady` gives a count. |
+| `LiveCount`, `useLiveCount` | Door, check-in, safety, fundraising | The server counts. Says so when the number may be old. |
+| `ProgressRing` | Points, hours, dues plans | Say what gets the person there in `next`. |
 | `Alert` | Something the person must know | Says what happened and what to do. |
 | `PageSkeleton`, `Skeleton` | Loading | Shaped like the content that is coming. |
 | `EmptyState` | Nothing here yet | One line, one action. |
+| `LoadView` | Loading, failed, empty or the content | One wrapper, so a failed load never looks empty. |
+| `RowsSkeleton`, `CardsSkeleton` | Loading part of a page | Rows or a grid. |
 | `ErrorState` | Loading failed | Always offers "Try again". |
+| `RouteError` | An `error.tsx` file | Asks the server again on "Try again". |
 
 ## 4. Every screen must have
 

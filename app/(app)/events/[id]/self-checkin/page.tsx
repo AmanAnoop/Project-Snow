@@ -35,7 +35,10 @@ export default function SelfCheckInPage() {
         setStatus("error");
         setMessage(data.message ?? "Could not check you in.");
       }
-    })();
+    })().catch(() => {
+      setStatus("error");
+      setMessage("Not saved yet. Check your connection, then scan the code again.");
+    });
   }, [eventId, token]);
 
   return (

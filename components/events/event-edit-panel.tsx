@@ -48,6 +48,9 @@ export function EventEditPanel({
   const [expectedAttendance, setExpectedAttendance] = useState(
     event.expected_attendance != null ? String(event.expected_attendance) : "",
   );
+  const [suggestedPrice, setSuggestedPrice] = useState(
+    event.suggested_price != null ? String(event.suggested_price) : "",
+  );
   const [locationValues, setLocationValues] = useState<LocationFieldValues>({
     venueName: String(event.location ?? ""),
     address: String(event.address ?? ""),
@@ -96,6 +99,10 @@ export function EventEditPanel({
         alcohol,
         offCampus,
         expectedAttendance: expectedAttendance ? parseInt(expectedAttendance, 10) : null,
+        // Sent only when changed, so other edits never touch it.
+        ...(suggestedPrice !== (event.suggested_price != null ? String(event.suggested_price) : "")
+          ? { suggestedPrice: suggestedPrice || null }
+          : {}),
       }),
     });
     setSaving(false);
@@ -155,6 +162,16 @@ export function EventEditPanel({
               Off campus
             </label>
           </div>
+          <Input
+            label="Suggested price per person ($)"
+            type="number"
+            min={0}
+            step="0.01"
+            placeholder="25.00"
+            hint="Shown on the event page. It doesn't charge anyone."
+            value={suggestedPrice}
+            onChange={(e) => setSuggestedPrice(e.target.value)}
+          />
           <LocationFields
             variant="event"
             orgId={orgId}
