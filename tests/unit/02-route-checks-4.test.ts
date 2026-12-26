@@ -28,6 +28,8 @@ function reset(): FakeDb {
       { id: "theirs", org_id: ORG, user_id: "u2", full_name: "Test Player" },
     ],
     organizations: [{ id: ORG, settings: {} }],
+    sports_equipment: [{ id: "eq1", org_id: ORG, quantity_available: 0 }],
+    sports_equipment_assignments: [{ id: "as1", equipment_id: "eq1", member_id: "theirs", returned_at: null }],
     sports_injuries: [{ id: "inj1", org_id: ORG, member_id: "theirs", is_cleared: false }],
     sports_travel_roster: [{ id: "r1", trip_id: "trip1", member_id: "theirs", confirmed: false }],
     sports_travel_trips: [{ id: "trip1", org_id: ORG, status: "planning" }],
@@ -125,5 +127,53 @@ describe("waivers", () => {
       "owner", "president", "vice_president", "treasurer", "secretary", "risk_manager", "captain", "coach",
       "travel_coordinator", "safety_officer", "campus_rec_admin",
     ].sort());
+  });
+});
+
+describe("recording someone else's waiver", () => {
+  const record = () => waivers.POST(request("POST", { orgId: ORG, waiverType: "liability", memberId: "theirs" }));
+
+  it("works through a Manage waivers seat", async () => {
+    signInAs(db, "player");
+    expect((await record()).status).toBe(403);
+    db.seats = ["manage_waivers"];
+    expect((await record()).status).toBe(200);
+  });
+
+  it("is refused when access can't be checked", async () => {
+    signInAs(db, "safety_officer");
+    db.failOn.add("rpc.has_permission");
+    expect((await record()).status).toBe(503);
+    expect(db.writes).toEqual([]);
+  });
+});
+
+describe("when the database turns a seat holder's change down", () => {
+  const inStock = () => db.tables.sports_equipment[0].quantity_available;
+  beforeEach(() => {
+    signInAs(db, "player", "active", ORG, TEAM);
+    db.seats = ["manage_equipment", "manage_travel"];
+  });
+
+  it.each([
+    ["returning one item", { action: "return", assignmentId: "as1" }],
+    ["returning several items", { action: "return_bulk", assignmentIds: ["as1"] }],
+  ])("%s says it is still signed out and leaves the count alone", async (_name, body) => {
+    const send = () => equipment.POST(request("POST", { orgId: ORG, ...body }));
+    // The person may see the item but not change it.
+    db.failOn.add("sports_equipment_assignments.update");
+    expect((await send()).status).toBeGreaterThanOrEqual(400);
+    expect(inStock()).toBe(0);
+    db.failOn.clear();
+    expect((await send()).status).toBe(200);
+    expect(inStock()).toBe(1);
+  });
+
+  it("taking someone off a trip says it didn't happen", async () => {
+    const remove = () => tripRoster.POST(request("POST", { orgId: ORG, memberId: "theirs", action: "remove" }), params);
+    db.hidden = ["sports_travel_roster"];
+    expect((await remove()).status).toBe(404);
+    db.hidden = [];
+    expect((await remove()).status).toBe(200);
   });
 });

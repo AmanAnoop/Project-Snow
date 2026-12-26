@@ -35,7 +35,10 @@ export async function POST(
   if (denied) return denied;
 
   if (action === "remove") {
-    await supabase.from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId);
+    const { data: removed, error } = await supabase
+      .from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId).select("id");
+    if (error) return dbError(error, { where: "sports.travel.[tripId].roster.POST" });
+    if (!removed?.length) return NextResponse.json({ error: "We couldn't take them off this trip." }, { status: 404 });
     return NextResponse.json({ ok: true });
   }
 

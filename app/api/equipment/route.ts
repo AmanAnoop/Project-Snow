@@ -4,6 +4,8 @@ import { plainError } from "@/lib/api/plain-error";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 
+const NOT_RETURNED = "We couldn't mark that as returned. It is still signed out.";
+
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -126,15 +128,17 @@ export async function POST(request: Request) {
 
     if (!a) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
 
-    const { error } = await supabase
+    const { data: returned, error } = await supabase
       .from("sports_equipment_assignments")
       .update({
         returned_at: new Date().toISOString(),
         condition: condition ?? "good",
       })
-      .eq("id", assignmentId);
+      .eq("id", assignmentId)
+      .select("id");
 
     if (error) return dbError(error, { where: "equipment.POST" });
+    if (!returned?.length) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
 
     const { data: equip } = await supabase
       .from("sports_equipment")
@@ -165,10 +169,12 @@ export async function POST(request: Request) {
         .eq("id", assignmentId)
         .maybeSingle();
       if (!a) continue;
-      await supabase
+      const { data: returned } = await supabase
         .from("sports_equipment_assignments")
         .update({ returned_at: new Date().toISOString(), condition: "good" })
-        .eq("id", assignmentId);
+        .eq("id", assignmentId)
+        .select("id");
+      if (!returned?.length) continue;
       const { data: equip } = await supabase
         .from("sports_equipment")
         .select("quantity_available")
@@ -182,6 +188,7 @@ export async function POST(request: Request) {
       }
       count += 1;
     }
+    if (assignmentIds.length > 0 && count === 0) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
     return NextResponse.json({ returned: count });
   }
 
