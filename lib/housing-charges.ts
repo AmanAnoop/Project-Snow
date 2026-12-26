@@ -13,6 +13,15 @@
  * Monthly rent is charged in full for every month the stay overlaps the term
  * (no proration). A semester charge uses the assignment's rent amount, or the
  * room's monthly rent × the months the stay overlaps the term.
+ *
+ * Moves and swaps: a member who changes rooms has two stays. Each month is
+ * charged once per member, to the stay they start that month in. A semester
+ * charge covers the whole term when it has a set price, and the months it was
+ * charged for when it is room rent × months. The months are saved with the
+ * charge, and the database holds one charge per member and month (migration
+ * 288). A later stay is charged only for months nobody has charged yet; whatever it can't charge is listed as not
+ * charged with the reason, so an officer can settle it by hand. A move never
+ * adds a second charge for the same month by itself.
  */
 
 export type RentPeriod = "monthly" | "semester";
@@ -41,6 +50,8 @@ export interface PlannedCharge {
   assignmentId: string;
   memberId: string;
   period: string;
+  /** The months this charge covers, saved with it. */
+  months: string[];
   dueDate: string;
   amount: number;
   note: string;
@@ -156,37 +167,87 @@ function money(n: number): number {
 export function planRentCharges(
   assignments: AssignmentForRent[],
   term: Term,
-  options: { defaultDueDay?: number; existing?: Set<string> } = {},
+  options: {
+    defaultDueDay?: number;
+    existing?: Set<string>;
+    /**
+     * `${memberId}|YYYY-MM` for every month the member is already charged for,
+     * mapped to the assignment that holds the charge ("" when its room was
+     * removed). These are the months saved with each charge, so a price that
+     * changed since makes no difference. Include the stay's own charges too.
+     */
+    chargedMonths?: Map<string, string>;
+  } = {},
 ): { charges: PlannedCharge[]; skipped: SkippedAssignment[]; alreadyCharged: number } {
   const charges: PlannedCharge[] = [];
   const skipped: SkippedAssignment[] = [];
   let alreadyCharged = 0;
   const existing = options.existing ?? new Set<string>();
   const orgDueDay = clampDueDay(options.defaultDueDay, 1);
+  const roomOf = (x: AssignmentForRent) => (x.roomNumber ? `Room ${x.roomNumber}` : "Room");
+  const termMonths = monthsBetween(term.start, term.end);
+  const termKey = semesterPeriodKey(term);
 
-  for (const a of assignments) {
+  // member|YYYY-MM → the room whose charge covers that month for that member.
+  const heldBy = new Map<string, string>();
+  const holdMonths = (memberId: string, months: string[], room: string) => {
+    for (const month of months) {
+      const key = `${memberId}|${month}`;
+      if (!heldBy.has(key)) heldBy.set(key, room);
+    }
+  };
+  // Months already charged on any of the member's stays, or on a room since removed.
+  for (const [key, holderId] of options.chargedMonths ?? []) {
+    const cut = key.indexOf("|");
+    const month = key.slice(cut + 1);
+    if (!termMonths.includes(month)) continue;
+    const holder = assignments.find((x) => x.id === holderId);
+    holdMonths(key.slice(0, cut), [month], holder ? roomOf(holder) : "another room");
+  }
+  /** Set-price semester stays that couldn't be charged in full; their reason is written last. */
+  const splitTerms: Array<{ stay: AssignmentForRent; months: string[] }> = [];
+
+  // Earlier stays first, so a member's first room of the month (or term) holds the charge.
+  const ordered = [...assignments].sort((x, y) => (x.moveIn ?? "").localeCompare(y.moveIn ?? ""));
+
+  for (const a of ordered) {
     const stay = stayOverlap(a, term.start, term.end);
     if (!stay) {
       skipped.push({ assignmentId: a.id, reason: "Not living in the house this semester" });
       continue;
     }
-    const room = a.roomNumber ? `Room ${a.roomNumber}` : "Room";
+    const room = roomOf(a);
+    const stayMonths = monthsBetween(stay.start, stay.end);
+    const heldMonth = (month: string) => heldBy.get(`${a.memberId}|${month}`);
 
     if (a.rentPeriod === "semester") {
-      const months = monthsBetween(stay.start, stay.end).length;
-      const amount = a.rentAmount != null ? Number(a.rentAmount) : Number(a.roomRent ?? 0) * months;
-      if (!(amount > 0)) {
+      const flat = a.rentAmount != null;
+      if (!((flat ? Number(a.rentAmount) : Number(a.roomRent ?? 0)) > 0)) {
         skipped.push({ assignmentId: a.id, reason: "No rent amount set" });
         continue;
       }
-      const period = semesterPeriodKey(term);
-      if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
+      if (existing.has(`${a.id}|${termKey}`)) { alreadyCharged += 1; continue; }
+      const free = stayMonths.filter((month) => !heldMonth(month));
+      const firstHeld = stayMonths.map(heldMonth).find(Boolean);
+      if (free.length === 0) {
+        skipped.push({ assignmentId: a.id, reason: `already charged for ${term.label} in ${firstHeld}` });
+        continue;
+      }
+      // A set semester price can't be split, so a part-charged term is left to the officer.
+      if (flat && free.length < stayMonths.length) {
+        splitTerms.push({ stay: a, months: stayMonths });
+        continue;
+      }
+      // A set price covers the whole term; room rent covers the months it was charged for.
+      const covers = flat ? termMonths.filter((month) => !heldMonth(month)) : free;
+      holdMonths(a.memberId, covers, room);
       charges.push({
         assignmentId: a.id,
         memberId: a.memberId,
-        period,
+        period: termKey,
+        months: covers,
         dueDate: stay.start,
-        amount: money(amount),
+        amount: money(flat ? Number(a.rentAmount) : Number(a.roomRent) * free.length),
         note: `${room} · ${term.label}`,
       });
       continue;
@@ -198,8 +259,14 @@ export function planRentCharges(
       continue;
     }
     const dueDay = clampDueDay(a.rentDueDay, orgDueDay);
-    for (const period of monthsBetween(stay.start, stay.end)) {
+    for (const period of stayMonths) {
       if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
+      const other = heldMonth(period);
+      if (other) {
+        skipped.push({ assignmentId: a.id, reason: `already charged for ${monthLabel(period)} in ${other}` });
+        continue;
+      }
+      holdMonths(a.memberId, [period], room);
       const y = Number(period.slice(0, 4));
       const m = Number(period.slice(5, 7));
       const due = `${period}-${pad(Math.min(dueDay, lastDayOfMonth(y, m)))}`;
@@ -209,11 +276,24 @@ export function planRentCharges(
         assignmentId: a.id,
         memberId: a.memberId,
         period,
+        months: [period],
         dueDate: maxKey(due, monthStayStart),
         amount: money(monthly),
         note: `${room} · ${monthLabel(period)}`,
       });
     }
+  }
+
+  // Written after every stay is planned, so the reason names only what is still uncharged.
+  for (const { stay: a, months } of splitTerms) {
+    const left = months.filter((month) => !heldBy.has(`${a.memberId}|${month}`));
+    const rooms = [...new Set(months.map((month) => heldBy.get(`${a.memberId}|${month}`)).filter(Boolean))].join(" and ");
+    skipped.push({
+      assignmentId: a.id,
+      reason: left.length === 0
+        ? `already charged for ${term.label} in ${rooms}`
+        : `the set ${term.label} price can't be split, so charge ${left.map(monthLabel).join(", ")} for ${roomOf(a)} by hand`,
+    });
   }
 
   return { charges, skipped, alreadyCharged };
@@ -416,6 +496,17 @@ export function canMoveMaintenance(from: string, to: string): boolean {
     closed: ["open"],
   };
   return (allowed[from] ?? []).includes(to);
+}
+
+const REPAIR_PHOTO_RE = /^([0-9a-f-]{36})\/maintenance\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+
+/**
+ * The bucket path of a repair photo this chapter uploaded, or null. The path
+ * is kept in maintenance_photos (migration 287), never as a link.
+ */
+export function repairPhotoPath(orgId: string, path: string | null | undefined): string | null {
+  const m = path ? REPAIR_PHOTO_RE.exec(path) : null;
+  return m && m[1] === orgId.toLowerCase() ? path! : null;
 }
 
 export function isSafePhotoUrl(v: string | null | undefined): boolean {
