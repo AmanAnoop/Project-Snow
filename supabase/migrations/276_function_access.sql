@@ -68,3 +68,23 @@ COMMENT ON FUNCTION public.has_permission(uuid, text) IS
   'Signed-out visitors: called by access rules that also run for them, and always false for them.';
 COMMENT ON FUNCTION public.event_org_id(uuid) IS
   'Signed-out visitors: called by the RSVP rules, which also run for them. Returns only the id of the chapter an event belongs to.';
+
+-- These two answer about the person asking, which is how the GreekMatch rules
+-- use them. The server can still ask about anyone.
+CREATE OR REPLACE FUNCTION public.greekmatch_enabled_for(p_user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT (p_user_id = (SELECT auth.uid()) OR NOT public.is_end_user_session()) AND EXISTS (
+    SELECT 1 FROM public.org_members om
+    JOIN public.organizations o ON o.id = om.org_id
+    WHERE om.user_id = p_user_id
+      AND om.status::text = 'active'
+      AND (o.settings -> 'platform_modules' ->> 'greekmatch') = 'true'
+  );
+$$;
+CREATE OR REPLACE FUNCTION public.greekmatch_has_active_profile(p_user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT (p_user_id = (SELECT auth.uid()) OR NOT public.is_end_user_session()) AND EXISTS (
+    SELECT 1 FROM public.greekmatch_profiles p
+    WHERE p.user_id = p_user_id AND p.is_active = true AND p.paused = false
+  );
+$$;
