@@ -175,12 +175,15 @@ export function buildShortMenu(
   return { primaryItems, moreSections, officer };
 }
 
-/** The tabs for the group this page is in: only pages the person's menu has. */
+/**
+ * The tabs for the group this page is in: only pages the person's menu has.
+ * Only on a group's own pages, not inside them (a chat room, a print page).
+ */
 export function groupTabsFor(pathname: string, sections: SidebarSectionDef[]): Array<{ href: string; tab: string; active: boolean }> {
-  const group = pageGroupFor(pathname);
+  const group = PAGE_GROUPS.find((g) => g.pages.some((page) => page.href === pathname));
   if (!group) return [];
   const present = new Set(sections.flatMap((section) => section.items.map((item) => item.href)));
   const tabs = group.pages.filter((page) => present.has(page.href));
   if (tabs.length < 2) return [];
-  return tabs.map((page) => ({ ...page, active: under(pathname, page.href) }));
+  return tabs.map((page) => ({ ...page, active: page.href === pathname }));
 }

@@ -112,9 +112,8 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
   }, [sections, product]);
   const { primaryItems, moreSections } = shortMenu ?? longMenu;
 
-  const onMorePage = moreSections.some((section) =>
-    section.items.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`)),
-  );
+  // isActive also lights a short-menu group link on any of its pages.
+  const onMorePage = moreSections.some((section) => section.items.some((item) => isActive(item.href)));
   const [moreOpenPref, setMoreOpenPref] = useState(false);
   useEffect(() => {
     try {

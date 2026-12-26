@@ -60,6 +60,15 @@ describe("short menu", () => {
     expect(moreHrefs(admin)).toEqual(expect.arrayContaining(["/admin", "/reports"]));
   });
 
+  it("sends a group's link to its first page the person still has", () => {
+    const noChats = greek.map((s) => ({ ...s, items: s.items.filter((i) => i.href !== "/chats") }));
+    const messages = buildShortMenu(noChats, "greek", member).primaryItems.find((i) => i.label === "Messages");
+    expect(messages?.href).toBe("/comms");
+    const noSocial = greek.map((s) => ({ ...s, items: s.items.filter((i) => i.href !== "/social") }));
+    const photos = buildShortMenu(noSocial, "greek", member).moreSections.flatMap((s) => s.items).filter((i) => i.label === "Photos & social");
+    expect(photos.map((i) => i.href)).toEqual(["/social-calendar"]);
+  });
+
   it("never lists a link twice", () => {
     for (const can of [member, officer("manage_recruitment", "manage_org_settings", "view_reports")]) {
       const menu = buildShortMenu(greek, "greek", can);
@@ -84,7 +93,7 @@ describe("short menu", () => {
 
 describe("group tabs", () => {
   it("shows the group's pages, with the current one marked", () => {
-    const tabs = groupTabsFor("/comms/announcements", greek);
+    const tabs = groupTabsFor("/comms", greek);
     expect(tabs.map((t) => t.tab)).toEqual(["Chats", "Announcements", "Feed"]);
     expect(tabs.find((t) => t.active)?.href).toBe("/comms");
   });
@@ -94,6 +103,16 @@ describe("group tabs", () => {
     const tabs = groupTabsFor("/social", sports).map((t) => t.href);
     expect(tabs).not.toContain("/social-collab");
     expect(tabs).toEqual(["/social", "/yearbook"]);
+  });
+
+  it("stays off pages inside a group page, like a chat room or a print page", () => {
+    expect(groupTabsFor("/chats/room-1", greek)).toEqual([]);
+    expect(groupTabsFor("/yearbook/print", buildSidebarNavigation("sports", {}))).toEqual([]);
+  });
+
+  it("follows the pages the person hid from their menu", () => {
+    const hidden = greek.map((s) => ({ ...s, items: s.items.filter((i) => i.href !== "/feed") }));
+    expect(groupTabsFor("/chats", hidden).map((t) => t.tab)).toEqual(["Chats", "Announcements"]);
   });
 
   it("shows nothing off a grouped page", () => {
