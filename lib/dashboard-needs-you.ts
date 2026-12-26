@@ -1,4 +1,5 @@
 import type { Permission } from "@/lib/permissions";
+import { addDaysToKey, todayInZone } from "@/lib/datetime";
 import { stepsAvailableTo, type ApprovalStep, type RoutableReimbursement } from "@/lib/reimbursement-routing";
 
 /** The most cards Home shows. The rest wait on their own pages. */
@@ -23,6 +24,8 @@ export type NeedsYouCard =
 
 export interface NeedsYouFacts {
   now: Date;
+  /** The chapter's zone: task due dates are calendar days there. */
+  timeZone: string;
   actor: { userId: string; role: string };
   reimbursements: Array<RoutableReimbursement & { id: string; submitted_by_name?: string | null; description?: string | null; created_at?: string | null }>;
   /** Only when the person can read every charge. */
@@ -78,6 +81,8 @@ export function planNeedsYou(facts: NeedsYouFacts, can: (permission: Permission)
     });
   }
 
+  // Who signs depends on the event's risk tier and seat, which the event page
+  // checks. Home only says the event is held and links to it.
   if (can("manage_incidents")) {
     for (const e of facts.heldEvents) {
       if (!e.awaiting_risk_approval) continue;
@@ -96,10 +101,14 @@ export function planNeedsYou(facts: NeedsYouFacts, can: (permission: Permission)
   }
 
   if (can("manage_tasks")) {
+    // Due dates are calendar days, so compare days in the chapter's zone.
+    const today = todayInZone(facts.timeZone, now);
+    const weekOut = addDaysToKey(today, 7);
     for (const t of facts.tasks) {
       if (t.assigned_to || t.assignee_name) continue;
-      const overdue = Boolean(t.due_date && new Date(t.due_date) < now);
-      const soon = Boolean(t.due_date && new Date(t.due_date).getTime() - now.getTime() < 7 * DAY);
+      const due = t.due_date ? t.due_date.slice(0, 10) : null;
+      const overdue = Boolean(due && due < today);
+      const soon = Boolean(due && due <= weekOut);
       if (!overdue && !soon) continue;
       scored.push({ score: overdue ? 80 : 55, card: { kind: "assign_task", id: `task-${t.id}`, taskId: t.id, title: t.title, dueDate: t.due_date, overdue } });
     }
@@ -130,15 +139,15 @@ type Query = {
 
 /**
  * Reads what the cards need beyond the dashboard's own data. Each read goes
- * through the person's own database access; a read that fails leaves its
- * cards out and says so in the log, rather than guessing.
+ * through the person's own database access. `failed` says a read failed, so
+ * Home can fall back to its general list instead of saying nothing is waiting.
  */
 export async function loadNeedsYouExtras(
   supabase: Db,
   orgId: string,
   now: Date,
   can: (permission: Permission) => boolean,
-): Promise<Pick<NeedsYouFacts, "reimbursements" | "heldEvents">> {
+): Promise<Pick<NeedsYouFacts, "reimbursements" | "heldEvents"> & { failed: boolean }> {
   const from = (table: string) => supabase.from(table) as Query;
   const wantsMoney = can("manage_payments") || can("manage_budget");
   const wantsEvents = can("manage_incidents") || can("manage_events");
@@ -166,6 +175,8 @@ export async function loadNeedsYouExtras(
   if (heldEvents.error) console.error("[home] could not read held events", heldEvents.error.message);
 
   return {
+    // A read that failed must not look like "nothing needs you".
+    failed: Boolean(reimbursements.error || heldEvents.error),
     reimbursements: (reimbursements.error ? [] : reimbursements.data ?? []) as NeedsYouFacts["reimbursements"],
     heldEvents: (heldEvents.error ? [] : heldEvents.data ?? []) as NeedsYouFacts["heldEvents"],
   };

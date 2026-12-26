@@ -10,7 +10,7 @@ import type { NeedsYouCard } from "@/lib/dashboard-needs-you";
 
 const approve: NeedsYouCard = { kind: "approve_reimbursement", id: "a", reimbursementId: "r1", step: "treasurer", who: "Sam Lee", amount: 42, what: "Pizza for rush", waitingDays: 3 };
 const remind: NeedsYouCard = { kind: "remind_overdue", id: "b", people: 4, amount: 600 };
-const assign: NeedsYouCard = { kind: "assign_task", id: "c", taskId: "t1", title: "Book the venue", dueDate: "2026-12-25T18:00:00Z", overdue: true };
+const assign: NeedsYouCard = { kind: "assign_task", id: "c", taskId: "t1", title: "Book the venue", dueDate: "2026-12-25", overdue: true };
 const people = [{ id: "m1", name: "Jo Park" }, { id: "m2", name: "Ana Ruiz" }];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -110,6 +110,49 @@ describe("Needs you on Home", () => {
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/tasks");
     expect(init.method).toBe("PATCH");
-    expect(JSON.parse(String(init.body))).toEqual({ id: "t1", assigneeMemberIds: ["m1"] });
+    expect(JSON.parse(String(init.body))).toEqual({ id: "t1", assigneeMemberIds: ["m1"], assignedPosition: null });
+  });
+
+  it("shows a task's due date as a day, with no made-up time", () => {
+    show([assign]);
+    const line = screen.getByText(/^Due/);
+    expect(line.textContent).toMatch(/25/);
+    expect(line.textContent).not.toMatch(/\d:\d\d/);
+  });
+
+  it("checks again from the same button when the first check failed", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++calls === 1 ? json({ error: "timeout" }, 500) : json({ people: 2 }))));
+    show([remind]);
+    fireEvent.click(screen.getByRole("button", { name: "Remind" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("button", { name: "Send to 2 members" })).toBeTruthy();
+  });
+
+  it("doesn't offer the same reminder again when it can't tell whether it went out", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.preview) return json({ people: 3 });
+      throw new TypeError("network down");
+    }));
+    show([remind]);
+    fireEvent.click(screen.getByRole("button", { name: "Remind" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send to 3 members" }));
+    expect(await screen.findByText(/couldn't confirm the reminder went out/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remind" })).toBeNull();
+  });
+
+  it("gives only the most urgent card the main button, and ties each button to its sentence", () => {
+    show([approve, remind]);
+    const approveButton = screen.getByRole("button", { name: "Approve" });
+    const remindButton = screen.getByRole("button", { name: "Remind" });
+    expect(approveButton.className).toContain("bg-primary");
+    expect(remindButton.className).not.toContain("bg-primary");
+    expect(document.getElementById(String(approveButton.getAttribute("aria-describedby")))?.textContent).toBe("Sam Lee asked to be paid back $42");
+  });
+
+  it("says a risk hold is waiting, without claiming this officer signs it", () => {
+    show([{ kind: "risk_hold", id: "r", eventId: "e1", title: "Formal", startsAt: "2027-01-05T02:00:00Z" }]);
+    expect(screen.getByText("Formal is held until risk approval")).toBeTruthy();
   });
 });
