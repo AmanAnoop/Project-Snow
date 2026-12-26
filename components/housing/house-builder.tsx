@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import toast from "react-hot-toast";
-import { Button, ErrorState, QuickChoices, Section } from "@/components/ui";
+import { Avatar, Button, ErrorState, QuickChoices, Section } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
   TEMPLATE_SHAPES,
@@ -13,6 +13,7 @@ import {
   type HouseTemplate,
   type RoomBox,
 } from "@/lib/board/house-layout";
+import type { RentChange, RentTerms } from "@/lib/housing-charges";
 
 /**
  * House builder (#261): draw the house as floors on a grid and put rooms on
@@ -27,6 +28,28 @@ export interface BuilderRoom {
   room_number: string;
   capacity: number;
 }
+
+/** Who lives where today, for officers placing people. Members never get names. */
+export interface BuilderPeople {
+  /** Stays active today: one per person in a room. */
+  living: Array<{ roomId: string; memberId: string; name: string }>;
+  /** Stays that start after today: their beds are taken. */
+  upcoming: Array<{ roomId: string; memberId: string; name: string; moveIn: string }>;
+  /** Active members with no current or upcoming room. */
+  waiting: Array<{ memberId: string; name: string }>;
+  /** The chapter's today, as YYYY-MM-DD: new stays start then. */
+  today: string;
+}
+
+type RentChoice = {
+  memberId: string;
+  roomId: string;
+  message: string;
+  /** The exact old and new rent on the screen, sent back with "Use the new rent". */
+  terms: { from: RentTerms; to: RentTerms };
+  /** The old rent, when it can be kept as is. */
+  keep: { amount: number; period: "monthly" | "semester" } | null;
+};
 
 type Spot = RoomBox & { roomId: string };
 type Layout = HouseShape & { revision: number };
@@ -54,11 +77,13 @@ export function nextRoomNumber(floor: number, taken: string[]): string {
 
 const bedsLabel = (n: number) => `${n} ${n === 1 ? "bed" : "beds"}`;
 
-export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
+export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
   orgId: string;
   rooms: BuilderRoom[];
-  /** Reload the room list after the builder adds a room. */
+  /** Reload the room list after the builder adds a room or places someone. */
   onRoomsChanged: () => void;
+  /** Given to housing officers only. */
+  people?: BuilderPeople;
 }) {
   const [state, setState] = useState<"loading" | "off" | "error" | Loaded>("loading");
   const [floor, setFloor] = useState<number | null>(null);
@@ -70,6 +95,12 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
   /** Rooms this screen created that the room list hasn't reloaded yet. */
   const [added, setAdded] = useState<BuilderRoom[]>([]);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"rooms" | "people">("rooms");
+  const [pickedPerson, setPickedPerson] = useState<string | null>(null);
+  /** People placed here whose list hasn't reloaded yet: memberId → roomId. */
+  const [justPlaced, setJustPlaced] = useState<Record<string, string>>({});
+  const [rentChoice, setRentChoice] = useState<RentChoice | null>(null);
+  const rentChoiceRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const instructionRef = useRef<HTMLParagraphElement>(null);
@@ -90,6 +121,12 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
   }, [orgId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Drop people from `justPlaced` once the list shows them in a room.
+  useEffect(() => {
+    if (!people) return;
+    setJustPlaced((map) => Object.fromEntries(Object.entries(map).filter(([memberId]) => !people.living.some((l) => l.memberId === memberId))));
+  }, [people]);
 
   // Drop rooms from `added` once the room list has them.
   useEffect(() => {
@@ -112,6 +149,20 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
   }, [loaded, pending]);
   const roomById = useMemo(() => new Map(allRooms.map((r) => [r.id, r])), [allRooms]);
   const tray = allRooms.filter((r) => !spots.some((s) => s.roomId === r.id));
+
+  const living = useMemo(() => {
+    if (!people) return [];
+    const names = new Map(people.waiting.map((w) => [w.memberId, w.name]));
+    return [
+      ...people.living,
+      ...Object.entries(justPlaced).map(([memberId, roomId]) => ({ roomId, memberId, name: names.get(memberId) ?? "" })),
+    ];
+  }, [people, justPlaced]);
+  const waiting = (people?.waiting ?? []).filter((w) => !(w.memberId in justPlaced));
+  const occupantsOf = (roomId: string) => living.filter((l) => l.roomId === roomId);
+  const comingTo = (roomId: string) => (people?.upcoming ?? []).filter((u) => u.roomId === roomId);
+  /** Beds taken now or by someone moving in later: a new open-ended stay overlaps both. */
+  const takenIn = (roomId: string) => occupantsOf(roomId).length + comingTo(roomId).length;
 
   const say = (message: string) => setNotice(message);
   function startBusy() { busyRef.current = true; setBusy(true); }
@@ -259,6 +310,63 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
     if (!saved) say(`Room ${room.room_number} was added and is waiting in the tray.`);
   }
 
+  /** Gives a waiting member a bed in a room from today, asking first if their rent would change. */
+  async function placePerson(memberId: string, roomId: string, rent?: { agreed?: RentChoice["terms"]; keep?: RentChoice["keep"] }) {
+    if (!people || busyRef.current) return;
+    const room = roomById.get(roomId);
+    const name = people.waiting.find((w) => w.memberId === memberId)?.name ?? "This member";
+    const label = `Room ${room?.room_number ?? ""}`.trim();
+    if (room && takenIn(roomId) >= room.capacity) {
+      say(`${label} is full (${bedsLabel(room.capacity)}). Pick another room.`);
+      return;
+    }
+    startBusy();
+    setRentChoice(null);
+    say(`Saving ${name} in ${label}…`);
+    const res = await fetch("/api/housing/assignments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orgId,
+        roomId,
+        memberId,
+        moveIn: people.today,
+        confirmedRent: rent?.agreed ?? null,
+        ...(rent?.keep ? { rentAmount: rent.keep.amount, rentPeriod: rent.keep.period } : {}),
+      }),
+    }).catch(() => null);
+    const body = res ? await res.json().catch(() => null) : null;
+    endBusy();
+    if (res?.ok) {
+      setPickedPerson(null);
+      setJustPlaced((map) => ({ ...map, [memberId]: roomId }));
+      say(`${name} is in ${label} from today.`);
+      onRoomsChanged();
+      focusLater(() => instructionRef.current?.focus());
+      return;
+    }
+    const error: string = body?.error ?? (res ? "Couldn't give them the room. Try again." : "Couldn't reach the server. Check your connection and try again.");
+    if (res?.status === 409 && body?.rentChange) {
+      // Also the answer when a price changed after the officer chose: the new amounts, asked again.
+      const { from, to, message } = body.rentChange as RentChange;
+      const keep = from.amount != null && (from.period === "monthly" || !from.fromRoom) ? { amount: from.amount, period: from.period } : null;
+      setRentChoice({ memberId, roomId, message, terms: { from, to }, keep });
+      say(`${rent ? "The rent changed since you looked. " : ""}${message} Choose the rent to finish.`);
+      focusLater(() => rentChoiceRef.current?.querySelector<HTMLElement>("button")?.focus());
+      return;
+    }
+    say(`${name} wasn't placed. ${error}`);
+    toast.error(error);
+    focusLater(() => instructionRef.current?.focus());
+  }
+
+  function pickPerson(memberId: string | null) {
+    if (!memberId && rentChoice) say("Not placed.");
+    setPickedPerson(memberId);
+    setRentChoice(null);
+    focusLater(() => instructionRef.current?.focus());
+  }
+
   /** Arrow keys move between squares; Escape puts the room down. */
   function onSquareKey(e: KeyboardEvent<HTMLButtonElement>, x: number, y: number) {
     if (!layout) return;
@@ -356,10 +464,14 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
 
   const here = spots.filter((s) => s.floor === floor);
   const pickedRoom = picked ? roomById.get(picked) : null;
+  const placingPeople = canEdit && Boolean(people) && mode === "people";
+  const pickedName = pickedPerson ? waiting.find((w) => w.memberId === pickedPerson)?.name : null;
   const leaveFloor = () => {
     const was = floor;
     setFloor(null);
     setPicked(null);
+    setPickedPerson(null);
+    setRentChoice(null);
     focusLater(() => floorListRef.current?.querySelector<HTMLElement>(`[data-floor="${was}"]`)?.focus());
   };
 
@@ -374,12 +486,50 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
           <h3 ref={headingRef} tabIndex={-1} className="text-sm font-medium outline-none">Floor {floor}</h3>
         </div>
 
+        {canEdit && people && (
+          <div role="group" aria-label="What to arrange" className="flex gap-2">
+            {(["rooms", "people"] as const).map((m) => (
+              <Button
+                key={m}
+                size="lg"
+                variant="secondary"
+                aria-pressed={mode === m}
+                className={cn(mode === m && "ring-2 ring-[var(--color-org-text)]")}
+                onClick={() => { setMode(m); setPicked(null); setPickedPerson(null); setRentChoice(null); }}
+              >
+                {m === "rooms" ? "Rooms" : "People"}
+              </Button>
+            ))}
+          </div>
+        )}
+
         {canEdit && (
           <p ref={instructionRef} tabIndex={-1} className="text-sm text-muted outline-none">
-            {pickedRoom
-              ? `Now tap the square for the top-left corner of Room ${pickedRoom.room_number}. Arrow keys move, Escape cancels.`
-              : "Tap a room, then tap where it goes."}
+            {placingPeople
+              ? pickedName
+                ? `Now tap the room for ${pickedName}. They move in today.`
+                : "Tap a person, then tap their room."
+              : pickedRoom
+                ? `Now tap the square for the top-left corner of Room ${pickedRoom.room_number}. Arrow keys move, Escape cancels.`
+                : "Tap a room, then tap where it goes."}
           </p>
+        )}
+
+        {rentChoice && (
+          <div ref={rentChoiceRef} role="group" aria-label="Rent for this move" className="space-y-2 rounded-md border border-border bg-bg-subtle p-3">
+            <p className="text-sm font-medium">{rentChoice.message}</p>
+            <div className="flex flex-wrap gap-2">
+              {rentChoice.keep && (
+                <Button size="lg" variant="secondary" disabled={busy} onClick={() => void placePerson(rentChoice.memberId, rentChoice.roomId, { keep: rentChoice.keep })}>
+                  Keep the old rent
+                </Button>
+              )}
+              <Button size="lg" variant="secondary" disabled={busy} onClick={() => void placePerson(rentChoice.memberId, rentChoice.roomId, { agreed: rentChoice.terms })}>
+                Use the new rent
+              </Button>
+              <Button size="lg" variant="secondary" onClick={() => pickPerson(null)}>Cancel</Button>
+            </div>
+          </div>
         )}
 
         {/* The squares scroll inside this box on a narrow phone; the page doesn't. */}
@@ -398,7 +548,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
             {Array.from({ length: layout.rows }, (_, y) =>
               Array.from({ length: layout.cols }, (_, x) => {
                 const style = { gridColumn: x + 1, gridRow: y + 1 };
-                return canEdit && picked ? (
+                return canEdit && picked && !placingPeople ? (
                   <button
                     key={`${x},${y}`}
                     type="button"
@@ -429,12 +579,44 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
                 picked && "pointer-events-none",
                 picked && !isPicked && "opacity-70",
               );
-              const content = (
+              const occupants = placingPeople ? occupantsOf(s.roomId) : [];
+              const coming = placingPeople ? comingTo(s.roomId) : [];
+              const capacity = room?.capacity ?? 0;
+              const open = capacity - occupants.length - coming.length;
+              const fill = !room ? "" : open > 0 ? `${open} open ${open === 1 ? "bed" : "beds"}` : open === 0 ? "Full" : `Over by ${-open}`;
+              const comingText = coming.map((c) => `${c.name || "Someone"} moves in ${c.moveIn}`).join(", ");
+              const content = placingPeople ? (
+                <>
+                  <span className="font-medium">{label}</span>
+                  <span className="flex flex-wrap gap-0.5" aria-hidden="true">
+                    {occupants.map((o) => <Avatar key={o.memberId} name={o.name || "?"} size="xs" />)}
+                  </span>
+                  <span className={cn(open < 0 ? "font-medium text-error" : "text-muted")}>{fill}</span>
+                  {comingText && <span className="text-muted">{comingText}</span>}
+                </>
+              ) : (
                 <>
                   <span className="font-medium">{label}</span>
                   <span className="text-muted">{saving ? "Saving…" : room ? bedsLabel(room.capacity) : ""}</span>
                 </>
               );
+              if (placingPeople) {
+                const names = occupants.map((o) => o.name).filter(Boolean).join(", ");
+                return (
+                  <button
+                    key={s.roomId}
+                    type="button"
+                    style={style}
+                    data-room={s.roomId}
+                    className={cn(cls, open < 0 && "border-error")}
+                    aria-label={`${label}: ${names ? `${names}. ` : ""}${fill}.${comingText ? ` ${comingText}.` : ""}${pickedName ? ` Put ${pickedName} here.` : ""}`}
+                    aria-disabled={busy || !pickedPerson}
+                    onClick={() => { if (pickedPerson && !busyRef.current) void placePerson(pickedPerson, s.roomId); }}
+                  >
+                    {content}
+                  </button>
+                );
+              }
               return canEdit ? (
                 <button
                   key={s.roomId}
@@ -457,7 +639,34 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged }: {
           </div>
         </div>
 
-        {canEdit && (
+        {placingPeople && (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted">People without a room ({waiting.length})</p>
+            {waiting.length === 0 ? (
+              <p className="text-sm text-muted">Everyone has a room.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-2">
+                {waiting.map((w) => (
+                  <li key={w.memberId}>
+                    <Button
+                      size="lg"
+                      variant="secondary"
+                      aria-pressed={pickedPerson === w.memberId}
+                      disabled={busy}
+                      className={cn(pickedPerson === w.memberId && "ring-2 ring-[var(--color-org-text)]")}
+                      onClick={() => pickPerson(pickedPerson === w.memberId ? null : w.memberId)}
+                    >
+                      <span aria-hidden="true"><Avatar name={w.name} size="xs" /></span> {w.name}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted">To move someone out or change dates, use the room list below.</p>
+          </div>
+        )}
+
+        {canEdit && !placingPeople && (
           <div className="space-y-3">
             {picked && (
               <div className="flex flex-wrap gap-2">
