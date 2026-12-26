@@ -12,6 +12,7 @@ vi.mock("@/components/theme/theme-toggle", () => ({ ThemeToggle: () => null }));
 
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { Sidebar } from "@/components/layout/sidebar";
+import { AppProviders } from "@/components/providers/app-providers";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { MyTodos } from "@/components/dashboard/my-todos";
 import { NeedsAttention } from "@/components/dashboard/needs-attention";
@@ -43,7 +44,7 @@ describe("accessibility of the shell and Home", () => {
 
   it("sidebar has no problems axe can find", async () => {
     const org = { id: "o1", name: "Test chapter", type: "fraternity", settings: {} } as never;
-    const { container } = render(<Sidebar org={org} orgs={[org]} profile={null} orgType="fraternity" featureFlags={{}} />);
+    const { container } = render(<Sidebar org={org} orgs={[org]} profile={null} orgType="fraternity" featureFlags={{}} />, { wrapper: AppProviders });
     expect(await violations(container)).toEqual([]);
   });
 

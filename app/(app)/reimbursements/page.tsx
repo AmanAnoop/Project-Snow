@@ -32,7 +32,7 @@ import {
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
-import { formatRate, fullFormFromSheet, includesSent, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { formatRate, fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -675,13 +675,10 @@ export default function ReimbursementsPage() {
           events={events}
           mileageRate={mileageRate}
           onUnclear={() => load(orgId)}
-          findSent={async (sent) => {
-            if (!userId) return null;
-            const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(orgId)}`, { cache: "no-store" });
-            if (!res.ok) return null;
-            const rows = (await res.json().catch(() => null)) as Array<{ submitted_by: string; amount: number | string; description: string; created_at: string }> | null;
-            if (!Array.isArray(rows)) return null;
-            return includesSent(rows, userId, sent);
+          onShowRequests={() => {
+            setQuickOpen(false);
+            setTab("pending");
+            load(orgId);
           }}
           onSent={() => {
             toast.success("Request sent to the treasurer");
