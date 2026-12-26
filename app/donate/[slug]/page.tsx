@@ -18,6 +18,17 @@ export default function PublicDonatePage() {
   const [form, setForm] = useState({ amount: "", donorName: "", donorEmail: "", message: "", isAnonymous: false });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  /** Null until the server says whether this chapter takes card gifts. */
+  const [cardsOn, setCardsOn] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    fetch(`/donate/${encodeURIComponent(slug)}/card-status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status) => { if (current) setCardsOn(status?.canPay === true); })
+      .catch(() => { if (current) setCardsOn(false); });
+    return () => { current = false; };
+  }, [slug]);
 
   useEffect(() => {
     if (searchParams.get("success") === "1") {
@@ -141,14 +152,19 @@ export default function PublicDonatePage() {
             <input type="checkbox" checked={form.isAnonymous} onChange={(e) => setForm({ ...form, isAnonymous: e.target.checked })} />
             Donate anonymously
           </label>
-          <Button className="w-full" icon={<CreditCard size={14} />} loading={submitting} onClick={donateWithCard}>
-            Pay with card
-          </Button>
+          {cardsOn && (
+            <Button className="w-full" icon={<CreditCard size={14} />} loading={submitting} onClick={donateWithCard}>
+              Pay with card
+            </Button>
+          )}
+          {cardsOn === false && (
+            <p className="text-sm text-muted-foreground" role="status">Card payments are off for this chapter right now.</p>
+          )}
           <Button className="w-full" variant="secondary" icon={<Heart size={14} />} loading={submitting} onClick={recordManualDonation}>
             Record cash / check (manual)
           </Button>
           <p className="text-xs text-muted-foreground text-center">
-            Card payments are processed securely via Stripe. Manual entries are for offline gifts logged by the chapter.
+            {cardsOn && "Card payments are processed securely via Stripe. "}Manual entries are for offline gifts logged by the chapter.
           </p>
         </Card>
         )}
