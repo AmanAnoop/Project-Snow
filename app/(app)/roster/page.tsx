@@ -203,8 +203,13 @@ export default function RosterPage() {
       body: JSON.stringify({ batchId: lastImportId }),
     });
     setUndoing(false);
-    const data = await res.json().catch(() => ({})) as { error?: string; undone?: number; kept?: number };
+    const data = await res.json().catch(() => ({})) as { error?: string; undone?: number; kept?: number; gone?: boolean };
     if (!res.ok) {
+      // Undone elsewhere or too old: stop offering it on this device.
+      if (data.gone) {
+        setLastImportId(null);
+        clearLastImport(orgId);
+      }
       toast.error(data.error ?? "Could not undo the import.");
       return;
     }
