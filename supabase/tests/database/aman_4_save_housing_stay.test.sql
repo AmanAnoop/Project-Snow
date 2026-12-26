@@ -48,6 +48,8 @@ SET LOCAL ROLE authenticated;
 SELECT is(pg_temp.place(1, 5, 2, 500, 600), 'PT409 rent_changed', 'the new rent is not what was agreed to');
 SELECT is(pg_temp.place(1, 5, 2, 450, 650), 'PT409 rent_changed', 'nor is the old one');
 SELECT is(pg_temp.place(1, 5, 2, NULL, 650), 'PT409 rent_changed', 'a move is not saved as if it were not one');
+-- A refused save also undoes the sign-in made inside it, so sign in again to look.
+SELECT set_config('request.jwt.claims', '{"sub":"a2890000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT is((SELECT count(*) FROM housing_assignments), 1::bigint, 'nothing was saved');
 
 -- ── Who may save ─────────────────────────────────────────────
