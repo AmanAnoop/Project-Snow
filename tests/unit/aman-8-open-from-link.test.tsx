@@ -54,6 +54,17 @@ describe("useOpenFromLink", () => {
     expect(replace).toHaveBeenCalledWith("/payments?tab=owed", { scroll: false });
   });
 
+  it("opens again when Create is used a second time on the same page", () => {
+    const open = vi.fn();
+    const { rerender } = render(<Page allowed open={open} />);
+    query = "";
+    rerender(<Page allowed open={open} />);
+    query = "new=1";
+    rerender(<Page allowed open={open} />);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(replace).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing without ?new=1", () => {
     query = "tab=owed";
     const open = vi.fn();

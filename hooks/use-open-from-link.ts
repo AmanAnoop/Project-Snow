@@ -18,7 +18,12 @@ export function useOpenFromLink(allowed: boolean | null, open: () => void) {
   openRef.current = open;
 
   useEffect(() => {
-    if (handled.current || allowed === null || params.get("new") !== "1") return;
+    // Cleared once the address no longer asks, so Create can open the form again on this page.
+    if (params.get("new") !== "1") {
+      handled.current = false;
+      return;
+    }
+    if (handled.current || allowed === null) return;
     handled.current = true;
     if (allowed) openRef.current();
     const rest = new URLSearchParams(params.toString());
