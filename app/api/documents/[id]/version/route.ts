@@ -6,7 +6,7 @@ import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 
 /**
  * Replaces a document's file. The old version goes into its history and the
- * document moves forward in one step (save_document_version, migration 286),
+ * document moves forward in one step (save_document_version, migration 291),
  * or neither happens. `expectedVersion` is the version the person was looking
  * at: when someone else saved a newer one meanwhile, the answer is 409.
  */

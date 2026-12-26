@@ -1,4 +1,4 @@
--- Saving a new document version in one step (migration 286). Run with: supabase test db
+-- Saving a new document version in one step (migration 291). Run with: supabase test db
 -- People: 1 secretary, 2 member with a documents seat, 3 plain member, 4 suspended secretary,
 -- 5 another chapter's owner. Signed out is null.
 BEGIN;

@@ -6,7 +6,7 @@ import { ALL_ROLES, checkRouteAccess, ORG, OTHER_ORG, request, signInAs, type Ro
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => {
   const storage = { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://files.test/${path}` } }) }) };
-  /** save_document_version(), as migration 286 defines it; the real one is proved in ajay_2_document_versions.test.sql. */
+  /** save_document_version(), as migration 291 defines it; the real one is proved in ajay_2_document_versions.test.sql. */
   const saveVersion = (args: Record<string, unknown>) => {
     const doc = db.tables.documents.find((d) => d.id === args.p_document_id)!;
     if (db.failOn.has("rpc.save_document_version")) return { data: null, error: { code: "57014", message: "canceling statement" } };
