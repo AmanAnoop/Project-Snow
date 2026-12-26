@@ -39,7 +39,7 @@ export function chapterTools({ role, can, lastEventId }: Who): ChapterTool[] {
     tools.push({ id: "handoff", label: "Treasurer handoff", detail: "Pass the books to the next treasurer", href: "/payments/handoff" });
   }
   if (can("view_payments") || can("manage_payments")) {
-    tools.push({ id: "receipts", label: "Payment receipts", detail: "Open a member to see their receipts", href: "/payments" });
+    tools.push({ id: "receipts", label: "Payment receipts", detail: "Open a member, then a charge, for its receipt", href: "/payments" });
   }
   return tools;
 }
