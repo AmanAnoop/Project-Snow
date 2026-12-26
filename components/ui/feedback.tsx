@@ -92,10 +92,12 @@ interface ProgressBarProps {
   color?: "green" | "blue" | "yellow" | "red" | "purple";
   size?: "sm" | "md";
   label?: string;
+  /** What the bar measures, for screen readers, when there is no visible `label`. */
+  ariaLabel?: string;
   className?: string;
 }
 
-export function ProgressBar({ value, max = 100, size = "sm", label, className }: ProgressBarProps) {
+export function ProgressBar({ value, max = 100, size = "sm", label, ariaLabel, className }: ProgressBarProps) {
   const pct = max > 0 ? Math.max(0, Math.min(100, Math.round((value / max) * 100))) : 0;
   return (
     <div className={cn("flex flex-col gap-1", className)}>
@@ -105,7 +107,7 @@ export function ProgressBar({ value, max = 100, size = "sm", label, className }:
           <span className="font-mono tabular-nums">{pct}%</span>
         </div>
       )}
-      <div className={cn("overflow-hidden rounded-full bg-bg-subtle", size === "sm" ? "h-1" : "h-2")} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      <div className={cn("overflow-hidden rounded-full bg-bg-subtle", size === "sm" ? "h-1" : "h-2")} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? ariaLabel}>
         <div className="h-full rounded-full bg-primary transition-[width] duration-slow ease-out-soft" style={{ width: `${pct}%` }} />
       </div>
     </div>

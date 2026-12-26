@@ -1,78 +1,57 @@
 import { NextResponse } from "next/server";
-import { dbError, logError } from "@/lib/api/errors";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { requirePermission } from "@/lib/api-org-role";
+import { dbError } from "@/lib/api/errors";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+/**
+ * Replaces a document's file. The old version goes into its history and the
+ * document moves forward in one step (save_document_version, migration 291),
+ * or neither happens. `expectedVersion` is the version the person was looking
+ * at: when someone else saved a newer one meanwhile, the answer is 409.
+ */
+export const POST = orgRoute(
+  {
+    params: z.object({ id: uuid }),
+    body: z.object({
+      orgId: uuid,
+      storagePath: z.string().trim().min(1).max(1000),
+      expectedVersion: z.number().int().min(1),
+      fileSizeBytes: z.number().int().min(0).max(2_147_483_647).nullish(),
+      mimeType: z.string().max(200).nullish(),
+    }),
+  },
+  async ({ supabase, user, orgId, params, body }) => {
+    const denied = await requirePermission(supabase, orgId, "manage_documents");
+    if (denied) return denied;
 
-  const { id: documentId } = await params;
-  const { orgId, storagePath, fileSizeBytes, mimeType } = await request.json();
-  if (!orgId || !storagePath) {
-    return NextResponse.json({ error: "orgId and storagePath required" }, { status: 400 });
-  }
+    const { data: doc, error: docError } = await supabase
+      .from("documents").select("id").eq("id", params.id).eq("org_id", orgId).maybeSingle();
+    if (docError) return dbError(docError, { where: "documents.version.find" });
+    if (!doc) return jsonError("We couldn't find that document.", 404);
 
-  const denied = await requirePermission(supabase, orgId, "manage_documents");
-  if (denied) return denied;
+    const { data: urlData } = supabase.storage.from("documents").getPublicUrl(body.storagePath);
+    const { data: saved, error } = await supabase.rpc("save_document_version", {
+      p_document_id: params.id,
+      p_expected_version: body.expectedVersion,
+      p_storage_path: body.storagePath,
+      p_url: urlData.publicUrl,
+      p_file_size_bytes: body.fileSizeBytes ?? null,
+      p_mime_type: body.mimeType ?? null,
+    });
+    if (error?.code === "PT409") {
+      return jsonError("Someone else saved a newer version. Reload to see it, then try again.", 409);
+    }
+    if (error) return dbError(error, { where: "documents.version.save", fallback: "The new version wasn't saved. The document is as it was. Try again." });
 
-  const { data: doc, error: docErr } = await supabase
-    .from("documents")
-    .select("*")
-    .eq("id", documentId)
-    .eq("org_id", orgId)
-    .maybeSingle();
-
-  if (docErr || !doc) {
-    return NextResponse.json({ error: "Document not found" }, { status: 404 });
-  }
-
-  const currentVersion = Number((doc as { version?: number }).version ?? 1);
-  const nextVersion = currentVersion + 1;
-
-  const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
-
-  const { data: updated, error: updateError } = await supabase
-    .from("documents")
-    .update({
-      storage_path: storagePath,
-      url: urlData.publicUrl,
-      version: nextVersion,
-      file_size_bytes: fileSizeBytes ?? null,
-      mime_type: mimeType ?? null,
-      uploaded_by: user.id,
-    })
-    .eq("id", documentId)
-    .eq("org_id", orgId)
-    .select()
-    .single();
-
-  if (updateError) {
-    return dbError(updateError, { where: "documents.[id].version.POST" });
-  }
-
-  // Only once the new file is in place, so a refused change leaves no history row.
-  const { error: historyError } = await supabase.from("document_versions").insert({
-    document_id: documentId,
-    version: currentVersion,
-    storage_path: doc.storage_path,
-    url: doc.url,
-    uploaded_by: user.id,
-  });
-  if (historyError) logError("documents.[id].version.history", historyError);
-
-  await supabase.from("audit_logs").insert({
-    org_id: orgId,
-    actor_id: user.id,
-    action: "document_version_uploaded",
-    resource_type: "documents",
-    resource_id: documentId,
-    metadata: { version: nextVersion },
-  });
-
-  return NextResponse.json(updated);
-}
+    await supabase.from("audit_logs").insert({
+      org_id: orgId,
+      actor_id: user.id,
+      action: "document_version_uploaded",
+      resource_type: "documents",
+      resource_id: params.id,
+      metadata: { version: (saved as { version?: number } | null)?.version },
+    });
+    return NextResponse.json(saved);
+  },
+);

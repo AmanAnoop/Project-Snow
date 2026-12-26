@@ -17,27 +17,18 @@ export default async function HealthPage() {
   if (!membership) redirect("/onboarding");
 
   const result = await loadHealthScoreForOrg(supabase, membership.orgId, user.id);
-  if ("error" in result) {
-    return (
-      <HealthPageClient
-        orgId={membership.orgId}
-        initial={{
-          composite: null,
-          metricsUsed: 0,
-          metricsTotal: 0,
-          meta: {},
-        }}
-      />
-    );
-  }
+  // Shows the error screen. "Not enough data yet" would be untrue.
+  if ("error" in result) throw new Error(`[health] ${result.error}`);
 
   return (
     <HealthPageClient
+      key={membership.orgId}
       orgId={membership.orgId}
       initial={{
         composite: result.composite,
         metricsUsed: result.metricsUsed,
         metricsTotal: result.metricsTotal,
+        partial: result.partial,
         meta: result.meta as Partial<Record<HealthMetricKey, { score: number; hasData: boolean; detail?: string }>>,
       }}
     />
