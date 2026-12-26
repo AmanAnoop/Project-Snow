@@ -24,6 +24,21 @@ export async function loadHealthScoreForOrg(
     loadFinanceSnapshot(supabase, orgId),
   ]);
 
+  // A failed read counts as "no data" below, which would move the score.
+  let partial = false;
+  const check = (part: string, error: { message: string } | null) => {
+    if (!error) return;
+    partial = true;
+    console.error(`[health] could not read ${part}`, error.message);
+  };
+  check("members", membersRes.error);
+  check("payments", paymentsRes.error);
+  check("recruits", pnmRes.error);
+  check("events", eventsRes.error);
+  check("tasks", tasksRes.error);
+  check("reimbursements", reimbsRes.error);
+  check("budgets", budgetsRes.error);
+
   const members = membersRes.data ?? [];
   const activeMemberCount = members.filter((m) =>
     ["active", "new_member"].includes(String(m.membership_status)),
@@ -32,16 +47,18 @@ export async function loadHealthScoreForOrg(
   const eventIds = (eventsRes.data ?? []).map((e: { id: string }) => e.id);
   let rsvps: Array<{ checked_in: boolean; event_id: string }> = [];
   if (eventIds.length > 0) {
-    const { data } = await supabase.from("event_rsvps").select("checked_in, event_id").in("event_id", eventIds);
+    const { data, error } = await supabase.from("event_rsvps").select("checked_in, event_id").in("event_id", eventIds);
+    check("attendance", error);
     rsvps = (data ?? []) as typeof rsvps;
   }
 
   let waivers: Array<{ status: string; waiver_type: string; member_id: string }> | undefined;
   if (org.type === "club_sports") {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("sports_waivers")
       .select("status, waiver_type, member_id")
       .eq("org_id", orgId);
+    check("waivers", error);
     waivers = (data ?? []) as typeof waivers;
   }
 
@@ -60,7 +77,8 @@ export async function loadHealthScoreForOrg(
     finance: finance.summary,
   });
 
-  if (composite !== null && userId) {
+  // A score with a part missing is never kept as the chapter's score.
+  if (composite !== null && userId && !partial) {
     // Only the server writes the score history (migration 211), and only from
     // an officer's view: a member's reads are narrower, so their score would be
     // wrong. The snapshot is a convenience, so a failed write is logged and the
@@ -92,5 +110,6 @@ export async function loadHealthScoreForOrg(
     metricsUsed,
     metricsTotal,
     activeMemberCount,
+    partial,
   };
 }
