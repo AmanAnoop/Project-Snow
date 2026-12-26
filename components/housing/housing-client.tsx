@@ -889,7 +889,7 @@ export function HousingClient() {
               {rentPlan.planned.length > 8 && <p className="text-xs text-muted-foreground">…and {rentPlan.planned.length - 8} more</p>}
               {rentPlan.notCharged.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  Not charged: {rentPlan.notCharged.map((s) => `${assignmentById.get(s.assignmentId)?.member_profiles?.full_name ?? "a resident"} (${s.reason.toLowerCase()})`).join(", ")}
+                  Not charged: {rentPlan.notCharged.map((s) => `${assignmentById.get(s.assignmentId)?.member_profiles?.full_name ?? "a resident"} (${s.reason.charAt(0).toLowerCase()}${s.reason.slice(1)})`).join(", ")}
                 </p>
               )}
             </div>
