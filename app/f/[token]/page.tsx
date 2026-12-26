@@ -5,21 +5,15 @@ import { useParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { Button, Card, Input, PageHeader } from "@/components/ui";
 import { SignaturePad } from "@/components/forms/signature-pad";
-
-interface FormField {
-  id: string;
-  label: string;
-  type: string;
-  required: boolean;
-  options?: string[];
-  placeholder?: string;
-}
+import { formatInZone } from "@/lib/datetime";
+import { MAX_EMAIL, MAX_NAME, missingRequired, visibleFields, type PublicFormField } from "@/lib/form-public";
 
 interface FormTemplate {
   id: string;
   title: string;
   description: string | null;
-  fields: FormField[];
+  fields: PublicFormField[];
+  due_date: string | null;
 }
 
 export default function PublicFormPage() {
@@ -27,6 +21,7 @@ export default function PublicFormPage() {
   const token = params.token as string;
   const [form, setForm] = useState<FormTemplate | null>(null);
   const [loading, setLoading] = useState(true);
+  const [problem, setProblem] = useState<"closed" | "missing" | "failed" | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState("");
@@ -34,13 +29,15 @@ export default function PublicFormPage() {
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/forms/share?token=${encodeURIComponent(token)}`);
-    if (!res.ok) {
-      setLoading(false);
-      return;
+    setLoading(true);
+    setProblem(null);
+    try {
+      const res = await fetch(`/api/forms/share?token=${encodeURIComponent(token)}`);
+      if (res.ok) setForm((await res.json()).form as FormTemplate);
+      else setProblem(res.status === 410 ? "closed" : res.status === 404 || res.status === 400 ? "missing" : "failed");
+    } catch {
+      setProblem("failed");
     }
-    const json = await res.json();
-    setForm(json.form as FormTemplate);
     setLoading(false);
   }, [token]);
 
@@ -53,26 +50,37 @@ export default function PublicFormPage() {
       toast.error("Enter your name to submit");
       return;
     }
-    const missing = form.fields.filter((f) => f.required && (answers[f.id] === undefined || answers[f.id] === ""));
+    const missing = missingRequired(form.fields, answers);
     if (missing.length > 0) {
       toast.error(`Complete required fields: ${missing.map((f) => f.label).join(", ")}`);
       return;
     }
     setSubmitting(true);
-    const res = await fetch("/api/forms/responses/public", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token,
-        submitterName: name,
-        submitterEmail: email,
-        responses: answers,
-        signature: typeof answers.signature === "string" ? answers.signature : undefined,
-      }),
-    });
-    setSubmitting(false);
+    let res: Response;
+    try {
+      res = await fetch("/api/forms/responses/public", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          submitterName: name,
+          submitterEmail: email,
+          responses: answers,
+          signature: typeof answers.signature === "string" ? answers.signature : undefined,
+        }),
+      });
+    } catch {
+      toast.error("Your answers weren't sent. Check your connection and try again.");
+      return;
+    } finally {
+      setSubmitting(false);
+    }
+    if (res.status === 410) {
+      setProblem("closed");
+      return;
+    }
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error ?? "Submit failed");
+      toast.error((await res.json().catch(() => ({}))).error ?? "Your answers weren't sent. Try again.");
       return;
     }
     setSubmitted(true);
@@ -81,6 +89,28 @@ export default function PublicFormPage() {
 
   if (loading) {
     return <div className="p-8 text-center text-muted-foreground">Loading form…</div>;
+  }
+
+  if (problem === "closed") {
+    return (
+      <div className="max-w-lg mx-auto p-6">
+        <Card className="text-center p-8">
+          <p className="font-semibold text-lg">This form is closed</p>
+          <p className="text-sm text-muted-foreground mt-2">It no longer takes answers. Ask the person who sent you the link if you still need to fill it out.</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (problem === "failed") {
+    return (
+      <div className="max-w-lg mx-auto p-6">
+        <Card className="text-center p-8 space-y-4">
+          <p className="font-semibold text-lg">This form didn&apos;t load</p>
+          <Button size="lg" onClick={load}>Try again</Button>
+        </Card>
+      </div>
+    );
   }
 
   if (!form) {
@@ -101,10 +131,13 @@ export default function PublicFormPage() {
   return (
     <div className="max-w-lg mx-auto p-4 ds-page-stack">
       <PageHeader title={form.title} description={form.description ?? "Complete all required fields below."} />
+      {form.due_date && (
+        <p className="text-sm text-muted-foreground">Open through {formatInZone(form.due_date.slice(0, 10), "date")}</p>
+      )}
       <Card className="space-y-4 p-4">
-        <Input label="Your name *" value={name} onChange={(e) => setName(e.target.value)} />
-        <Input label="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        {form.fields.map((field) => (
+        <Input label="Your name *" maxLength={MAX_NAME} value={name} onChange={(e) => setName(e.target.value)} />
+        <Input label="Email (optional)" type="email" maxLength={MAX_EMAIL} value={email} onChange={(e) => setEmail(e.target.value)} />
+        {visibleFields(form.fields, answers).map((field) => (
           <div key={field.id} className="space-y-1.5">
             <label className="text-sm font-medium">
               {field.label}
@@ -150,7 +183,7 @@ export default function PublicFormPage() {
             )}
           </div>
         ))}
-        <Button className="w-full" loading={submitting} onClick={submit}>Submit</Button>
+        <Button size="lg" className="w-full" loading={submitting} onClick={submit}>Submit</Button>
       </Card>
     </div>
   );
