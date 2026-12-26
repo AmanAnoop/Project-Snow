@@ -1,3 +1,4 @@
+import { suggestedPriceText } from "@/lib/event-price";
 import { formatDate } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
@@ -157,6 +158,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <div className={kv}>
                 <span className="text-muted">Dress</span>
                 <span className="text-right text-foreground">{String(event.dress_code)}</span>
+              </div>
+            )}
+            {event.suggested_price != null && (
+              <div className={kv}>
+                <span className="text-muted">Suggested price</span>
+                <span className="text-right text-foreground">{suggestedPriceText(Number(event.suggested_price))}</span>
               </div>
             )}
             {Boolean(event.playlist_url) && (

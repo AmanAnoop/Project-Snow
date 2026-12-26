@@ -4,6 +4,7 @@ import { resolveEventCoverUrl } from "@/lib/event-cover";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { riskTier } from "@/lib/risk-model";
+import { parseSuggestedPrice } from "@/lib/event-price";
 import { MAX_WEEKLY_REPEATS, weeklyOccurrences } from "@/lib/event-time";
 
 export async function GET(request: Request) {
@@ -36,8 +37,10 @@ export async function POST(request: Request) {
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
     riskLevel, budgetAmount, dresscode, playlistUrl, theme, isPrivate,
     coverImageUrl, isPointOpportunity, pointValue, pointCategory,
-    expectedAttendance, offCampus, repeatWeeks,
+    expectedAttendance, offCampus, repeatWeeks, suggestedPrice,
   } = body;
+  const price = parseSuggestedPrice(suggestedPrice);
+  if (!price.ok) return NextResponse.json({ error: price.error }, { status: 400 });
   // Weekly repeats: the number of weeks including the first (2 to 26).
   const weeks = Number.isInteger(repeatWeeks) && repeatWeeks >= 2
     ? Math.min(MAX_WEEKLY_REPEATS, repeatWeeks as number)
@@ -76,6 +79,7 @@ export async function POST(request: Request) {
     expected_attendance: attendance,
     off_campus: Boolean(offCampus),
     budget_amount: budgetAmount,
+    ...(price.value !== null ? { suggested_price: price.value } : {}),
     dress_code: dresscode,
     playlist_url: playlistUrl,
     theme,

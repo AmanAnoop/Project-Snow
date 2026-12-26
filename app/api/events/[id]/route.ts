@@ -3,6 +3,7 @@ import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { createClient } from "@/lib/supabase/server";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { parseSuggestedPrice } from "@/lib/event-price";
 
 export async function PATCH(
   request: Request,
@@ -53,6 +54,11 @@ export async function PATCH(
         : Math.max(0, Math.round(Number(body.expectedAttendance) || 0));
   }
   if (body.budgetAmount !== undefined) updates.budget_amount = body.budgetAmount;
+  if (body.suggestedPrice !== undefined) {
+    const price = parseSuggestedPrice(body.suggestedPrice);
+    if (!price.ok) return NextResponse.json({ error: price.error }, { status: 400 });
+    updates.suggested_price = price.value;
+  }
   if (body.isPrivate !== undefined) updates.is_private = body.isPrivate;
   if (body.coverImageUrl !== undefined) updates.cover_image_url = body.coverImageUrl;
   if (body.isPointOpportunity !== undefined) updates.is_point_opportunity = body.isPointOpportunity;
