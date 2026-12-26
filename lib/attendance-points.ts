@@ -221,6 +221,7 @@ export async function awardCheckInPoints(params: {
     .eq("org_id", orgId)
     .eq("member_id", memberId)
     .eq("event_id", eventId)
+    .limit(1)
     .maybeSingle();
 
   if (existing) return { awarded: false, points: 0, reason: "already_awarded" };
@@ -268,8 +269,11 @@ export async function awardCheckInPoints(params: {
     category,
     entry_type: "earned",
     created_by: createdBy ?? null,
+    // The database keeps one entry per member and source (migration 285).
+    source_key: `checkin:${eventId}`,
   });
 
+  if (error?.code === "23505") return { awarded: false, points: 0, reason: "already_awarded" };
   if (error) return { awarded: false, points: 0, reason: error.message };
   return { awarded: true, points };
 }
