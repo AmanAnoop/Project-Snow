@@ -28,3 +28,16 @@ describe("buttons are big enough to tap on a phone (#284)", () => {
     expect(buttonVariants({ size: "lg" })).not.toContain("pointer:coarse");
   });
 });
+
+describe("other shared pieces at phone size (#284)", () => {
+  it("makes tabs 44px tall on a touch screen", async () => {
+    const { Tabs } = await import("@/components/ui");
+    render(<Tabs tabs={[{ id: "a", label: "Upcoming" }, { id: "b", label: "Past" }]} active="a" onChange={() => {}} />);
+    expect(screen.getByRole("tab", { name: "Upcoming" }).className).toContain("[@media(pointer:coarse)]:min-h-11");
+  });
+
+  it("keeps Home's photo badges at 11px or larger", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("app/(app)/dashboard/page.tsx", "utf8")).not.toMatch(/text-\[(9|10)px\]/);
+  });
+});
