@@ -13,3 +13,5 @@ export { ActionMenu, Modal } from "./modal";
 export { LocalTime } from "./local-time";
 export { ConfirmDialog, ConfirmProvider, useConfirm, type ConfirmDialogProps } from "./confirm-dialog";
 export { ErrorScreen } from "./error-screen";
+export { QuickChoices, QuickSheet, type QuickForm, type QuickSheetProps, type QuickStep } from "./quick-sheet";
+export { PeoplePicker, type PeoplePickerProps, type PickerGroup, type PickerPerson } from "./people-picker";
