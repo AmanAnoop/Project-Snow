@@ -63,9 +63,17 @@ export function toggleGroup(value: string[], memberIds: string[]): string[] {
 export function PeoplePicker({ people, groups = [], value, onChange, suggested = [], single, label, firstFaces = 12 }: PeoplePickerProps) {
   const [query, setQuery] = React.useState("");
   const [view, setView] = React.useState<"first" | "all" | "chosen">("first");
+  const [needsReview, setNeedsReview] = React.useState(false);
 
   const byId = React.useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
-  const chosen = React.useMemo(() => new Set(value), [value]);
+  const chosen = React.useMemo(() => new Set(value.filter((id) => byId.has(id))), [value, byId]);
+  const hasRemovedPeople = value.some((id) => !byId.has(id));
+  const reviewRequired = hasRemovedPeople || needsReview;
+  React.useEffect(() => {
+    if (!hasRemovedPeople) return;
+    setNeedsReview(true);
+    onChange([...chosen]);
+  }, [chosen, hasRemovedPeople, onChange]);
   const usualFirst = React.useMemo(() => {
     const usual = [...new Set(suggested)].flatMap((id) => byId.get(id) ?? []);
     const usualIds = new Set(usual.map((p) => p.id));
@@ -73,8 +81,6 @@ export function PeoplePicker({ people, groups = [], value, onChange, suggested =
   }, [people, suggested, byId]);
 
   const chosenPeople = usualFirst.filter((p) => chosen.has(p.id));
-  // Someone chosen earlier who has since left the list still counts, and is said out loud.
-  const missing = chosen.size - chosenPeople.length;
   const searching = query.trim() !== "";
   const matches = searching ? usualFirst.filter((p) => matchesPerson(p, query)) : view === "chosen" ? chosenPeople : usualFirst;
   const shown = searching || view !== "first" ? matches : matches.slice(0, firstFaces);
@@ -84,7 +90,7 @@ export function PeoplePicker({ people, groups = [], value, onChange, suggested =
     else onChange(chosen.has(id) ? [...chosen].filter((other) => other !== id) : [...chosen, id]);
   }
 
-  if (people.length === 0) return <EmptyState title="No one to choose yet" />;
+  if (people.length === 0 && !reviewRequired) return <EmptyState title="No one to choose yet" />;
 
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-4">
@@ -118,7 +124,7 @@ export function PeoplePicker({ people, groups = [], value, onChange, suggested =
           })}
         </ul>
       ) : (
-        <EmptyState title={searching ? `No one matches "${query.trim()}"` : "No one chosen yet"} className="py-2" />
+        <EmptyState title={people.length === 0 ? "No one to choose yet" : searching ? `No one matches "${query.trim()}"` : "No one chosen yet"} className="py-2" />
       )}
 
       {!searching && view === "first" && matches.length > shown.length && (
@@ -140,7 +146,7 @@ export function PeoplePicker({ people, groups = [], value, onChange, suggested =
                 type="button"
                 aria-pressed={state}
                 disabled={ids.length === 0}
-                onClick={() => onChange(toggleGroup(value, ids))}
+                onClick={() => onChange(toggleGroup([...chosen], ids))}
                 className={cn(
                   "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-[13px] font-medium transition-colors duration-fast disabled:opacity-50",
                   state === true ? "border-ink bg-ink text-ink-foreground" : state === "mixed" ? "border-foreground text-foreground" : "border-border text-foreground hover:bg-bg-subtle",
@@ -154,23 +160,37 @@ export function PeoplePicker({ people, groups = [], value, onChange, suggested =
         </div>
       )}
 
-      <SearchInput value={query} onChange={setQuery} placeholder="Search by name" />
-
-      <div className="sticky bottom-0 flex min-h-14 items-center gap-3 border-t border-border bg-bg-raised py-1">
-        {chosenPeople.length > 0 && <span aria-hidden><AvatarStack people={chosenPeople} max={3} size="sm" /></span>}
-        <div className="min-w-0 flex-1">
-          <p aria-live="polite" className="text-sm font-semibold text-foreground">
-            {single ? chosenPeople[0]?.name ?? "No one chosen" : chosen.size === 0 ? "No one chosen" : chosen.size === 1 ? "1 person" : `${chosen.size} people`}
-          </p>
-          {missing > 0 && <p className="text-xs text-warning">{missing} no longer on this list</p>}
+      <div className="sticky bottom-0 bg-bg-raised pt-2">
+        {people.length > 0 && (
+          <div onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault();
+          }}>
+            <SearchInput value={query} onChange={setQuery} placeholder="Search by name" />
+          </div>
+        )}
+        <div className="mt-2 flex min-h-14 items-center gap-3 border-t border-border py-1">
+          {chosenPeople.length > 0 && <span aria-hidden><AvatarStack people={chosenPeople} max={3} size="sm" /></span>}
+          <div className="min-w-0 flex-1">
+            <p aria-live="polite" className="text-sm font-semibold text-foreground">
+              {single ? chosenPeople[0]?.name ?? "No one chosen" : chosen.size === 0 ? "No one chosen" : chosen.size === 1 ? "1 person" : `${chosen.size} people`}
+            </p>
+          </div>
+          {!single && chosen.size > 0 && (
+            <>
+              <button type="button" onClick={() => { setQuery(""); setView(view === "chosen" ? "first" : "chosen"); }} className="min-h-11 px-1 text-[13px] font-medium text-foreground underline underline-offset-4">
+                {view === "chosen" ? "Back" : "See who"}
+              </button>
+              <button type="button" onClick={() => { onChange([]); setView("first"); }} className="min-h-11 px-1 text-[13px] font-medium text-muted underline underline-offset-4">Clear</button>
+            </>
+          )}
         </div>
-        {!single && chosen.size > 0 && (
-          <>
-            <button type="button" onClick={() => { setQuery(""); setView(view === "chosen" ? "first" : "chosen"); }} className="min-h-11 px-1 text-[13px] font-medium text-foreground underline underline-offset-4">
-              {view === "chosen" ? "Back" : "See who"}
+        {reviewRequired && (
+          <div className="border-t border-border pt-2">
+            <p role="status" className="text-xs text-muted">We removed people who left the list. Check who is still selected.</p>
+            <button type="button" data-review-required onClick={() => setNeedsReview(false)} className="min-h-11 text-[13px] font-medium text-foreground underline underline-offset-4">
+              Use updated selection
             </button>
-            <button type="button" onClick={() => { onChange([]); setView("first"); }} className="min-h-11 px-1 text-[13px] font-medium text-muted underline underline-offset-4">Clear</button>
-          </>
+          </div>
         )}
       </div>
     </div>

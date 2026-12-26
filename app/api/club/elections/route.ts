@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { can, type RoleName } from "@/lib/permissions";
 import { getProductId } from "@/lib/org-product";
 
@@ -31,41 +32,35 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const ids = (elections ?? []).map((e) => e.id);
-  let candidates: Array<Record<string, unknown>> = [];
-  let votes: Array<{ election_id: string; candidate_id: string }> = [];
+  const [candidatesRes, resultsRes, mineRes, statesRes] = await Promise.all([
+    ids.length
+      ? supabase.from("club_election_candidates").select("*").in("election_id", ids)
+      : Promise.resolve({ data: [], error: null }),
+    // Counts come back for closed elections only.
+    supabase.rpc("club_election_results", { p_org_id: orgId }),
+    supabase.rpc("my_club_votes", { p_org_id: orgId }),
+    supabase.rpc("club_election_states", { p_org_id: orgId }),
+  ]);
+  const failed = candidatesRes.error ?? resultsRes.error ?? mineRes.error ?? statesRes.error;
+  if (failed) return dbError(failed, { where: "club.elections.list", fallback: "Couldn't load elections. Try again." });
 
-  if (ids.length > 0) {
-    const [cRes, vRes] = await Promise.all([
-      supabase.from("club_election_candidates").select("*").in("election_id", ids),
-      supabase.from("club_election_votes").select("election_id, candidate_id").in("election_id", ids),
-    ]);
-    candidates = cRes.data ?? [];
-    votes = vRes.data ?? [];
-  }
-
-  const voteCounts = new Map<string, number>();
-  for (const v of votes) {
-    voteCounts.set(v.candidate_id, (voteCounts.get(v.candidate_id) ?? 0) + 1);
-  }
-
-  const enriched = (elections ?? []).map((e) => ({
-    ...e,
-    candidates: candidates
-      .filter((c) => c.election_id === e.id)
-      .map((c) => ({ ...c, votes: voteCounts.get(String(c.id)) ?? 0 })),
-    myVote: votes.find((v) => v.election_id === e.id && false) ?? null,
-  }));
-
-  const { data: myVotes } = await supabase
-    .from("club_election_votes")
-    .select("election_id, candidate_id")
-    .eq("voter_user_id", user.id)
-    .in("election_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
+  const candidates = (candidatesRes.data ?? []) as Array<{ id: string; election_id: string } & Record<string, unknown>>;
+  const votes = new Map(((resultsRes.data ?? []) as Array<{ candidate_id: string; votes: number }>)
+    .map((row) => [row.candidate_id, Number(row.votes)]));
+  const mine = new Map(((mineRes.data ?? []) as Array<{ election_id: string; candidate_id: string }>)
+    .map((row) => [row.election_id, row.candidate_id]));
+  // Whether it is open right now, from its times as well as its status.
+  const states = new Map(((statesRes.data ?? []) as Array<{ election_id: string; state: string }>)
+    .map((row) => [row.election_id, row.state]));
 
   return NextResponse.json({
-    elections: enriched.map((e) => ({
+    elections: (elections ?? []).map((e) => ({
       ...e,
-      myVoteCandidateId: myVotes?.find((v) => v.election_id === e.id)?.candidate_id ?? null,
+      state: states.get(e.id) ?? "closed",
+      candidates: candidates
+        .filter((c) => c.election_id === e.id)
+        .map((c) => ({ ...c, votes: votes.get(c.id) ?? null })),
+      myVoteCandidateId: mine.get(e.id) ?? null,
     })),
   });
 }
