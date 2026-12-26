@@ -48,6 +48,70 @@ interface PnmInviteAttendee {
 export default function CheckInPage() {
   const params = useParams();
   const eventId = params.id as string;
+  return <DoorAccess key={eventId} eventId={eventId} />;
+}
+
+function DoorAccess({ eventId }: { eventId: string }) {
+  const [supabase] = useState(createClient);
+  const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "failed">("checking");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      setAccess("failed");
+      controller.abort();
+    }, 10000);
+
+    async function checkAccess() {
+      try {
+        const { data, error } = await supabase.rpc("has_event_permission", {
+          p_event_id: eventId,
+          p_permission: "scan_tickets",
+        }).abortSignal(controller.signal);
+        if (!controller.signal.aborted) setAccess(error ? "failed" : data === true ? "allowed" : "denied");
+      } catch {
+        if (!controller.signal.aborted) setAccess("failed");
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    void checkAccess();
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [attempt, eventId, supabase]);
+
+  if (access === "allowed") return <DoorCheckIn eventId={eventId} />;
+
+  return (
+    <div className="mx-auto max-w-lg space-y-3">
+      {access === "checking" && <p role="status">Checking door access…</p>}
+      {access === "denied" && (
+        <Alert
+          type="info"
+          title="You aren't on the door for this event"
+          description="Ask your president to add you under Event helpers on the event page."
+        />
+      )}
+      {access === "failed" && (
+        <>
+          <Alert type="warning" title="Couldn't check door access" description="Check your connection and try again." />
+          <Button className="min-h-11" onClick={() => {
+            setAccess("checking");
+            setAttempt((previous) => previous + 1);
+          }}>
+            Retry
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function DoorCheckIn({ eventId }: { eventId: string }) {
   const supabase = createClient();
   const { orgTimeZone } = useOrg();
   const [event, setEvent] = useState<Record<string, unknown> | null>(null);
@@ -58,8 +122,6 @@ export default function CheckInPage() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"list" | "qr">("qr");
-  /** Whether this person works this door. Null while asking. */
-  const [mayWork, setMayWork] = useState<boolean | null>(null);
   const [stale, setStale] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -124,15 +186,6 @@ export default function CheckInPage() {
       window.removeEventListener("online", back);
     };
   }, [loadData]);
-
-  // Ask before opening the camera. The server checks again on every check-in,
-  // so when this answer doesn't arrive the door still opens.
-  useEffect(() => {
-    let current = true;
-    supabase.rpc("has_event_permission", { p_event_id: eventId, p_permission: "scan_tickets" })
-      .then(({ data, error }) => { if (current) setMayWork(error ? true : data === true); });
-    return () => { current = false; };
-  }, [supabase, eventId]);
 
   // Live door count: every phone at the door refreshes on its own, so two
   // officers see the same numbers without reloading.
@@ -301,18 +354,6 @@ export default function CheckInPage() {
     (m) => !rsvpMemberIds.has(m.id) && (!query || m.full_name.toLowerCase().includes(query.toLowerCase())),
   );
 
-  if (mayWork === false) {
-    return (
-      <div className="mx-auto max-w-lg">
-        <Alert
-          type="info"
-          title="You aren't on the door for this event"
-          description="Ask your president to add you under Event helpers on the event page."
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4 max-w-lg mx-auto">
       <div className="flex items-start justify-between gap-3">
@@ -382,7 +423,7 @@ export default function CheckInPage() {
         ))}
       </div>
 
-      {mode === "qr" && mayWork && (
+      {mode === "qr" && (
         <DoorScanner onCode={scanCode} timeOf={timeOf} onUseList={() => setMode("list")} />
       )}
 

@@ -36,10 +36,14 @@ export function sentenceText(parts: SentencePart[], values: SentenceValues): str
 }
 
 export function readSlot(slot: NumberSlot | MoneySlot, text: string): { value: number } | { error: string } {
-  const clean = text.trim().replace(/^\$/, "").replace(/,/g, "");
-  const ok = slot.kind === "money" ? /^\d+(\.\d{1,2})?$/.test(clean) : /^\d+$/.test(clean);
-  if (!ok) return { error: slot.kind === "money" ? "Enter an amount, such as 25 or 25.50." : "Enter a whole number." };
-  const value = Number(clean);
+  const amount = text.trim();
+  const valid = slot.kind === "money"
+    ? /^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)
+    : /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(amount);
+  const value = Number(amount.replace(/^\$/, "").replace(/,/g, ""));
+  if (!valid || !Number.isFinite(value)) {
+    return { error: slot.kind === "money" ? "Enter an amount, such as 25 or 25.50." : "Enter a whole number." };
+  }
   const say = (n: number) => slotText(slot, n);
   const min = slot.min ?? 0;
   if (value < min) return { error: `The least is ${say(min)}.` };

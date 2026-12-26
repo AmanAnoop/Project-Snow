@@ -48,6 +48,39 @@ describe("QuickSheet", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Who's coming?"));
   });
 
+  it("keeps Enter in search from publishing on the last question", () => {
+    const onSubmit = vi.fn();
+    render(<Sheet onSubmit={onSubmit} start={[{ id: "who", question: "Who's coming?", content: () => <PeoplePicker label="Who" people={people} value={[]} onChange={() => {}} /> }]} />);
+    tap("Open");
+    type("Search by name", "José");
+    expect(fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" })).toBe(false);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("asks for review before submitting when the roster changes on the last question", async () => {
+    const onSubmit = vi.fn();
+    function WithRoster({ roster }: { roster: PeoplePickerProps["people"] }) {
+      return (
+        <QuickSheet open onClose={() => {}} title="New event" initial={{ who: ["a", "b"] }} submitLabel="Publish event"
+          steps={[{ id: "who", question: "Who's coming?", content: ({ values, set }) => (
+            <PeoplePicker label="Who" people={roster} value={values.who} onChange={(who) => set({ who })} />
+          ) }]} onSubmit={onSubmit} />
+      );
+    }
+    const { rerender } = render(<WithRoster roster={people} />);
+    expect(screen.getByText("2 people")).toBeTruthy();
+    rerender(<WithRoster roster={people.filter((person) => person.id !== "b")} />);
+    expect(screen.getByText("1 person")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sam Lee, Treasurer" })).toBeNull();
+    tap("Publish event");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use updated selection" }));
+    tap("Use updated selection");
+    await act(async () => tap("Publish event"));
+    expect(onSubmit.mock.calls[0][0]).toEqual({ who: ["a"] });
+  });
+
   it("says what is missing and stays on the question", () => {
     render(<Sheet onSubmit={vi.fn()} />);
     tap("Open"); tap("Next");
@@ -174,10 +207,12 @@ describe("PeoplePicker", () => {
     expect(screen.getByText('No one matches "zzz"')).toBeTruthy();
   });
 
-  it("counts someone who has left the list and says so", () => {
-    render(<Picker value={["a", "gone"]} />);
-    expect(screen.getByText("2 people")).toBeTruthy();
-    expect(screen.getByText("1 no longer on this list")).toBeTruthy();
+  it("clears the selection and explains the change when nobody remains eligible", () => {
+    const onChange = vi.fn();
+    render(<Picker people={[]} value={["a", "gone"]} onChange={onChange} />);
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(screen.getByText("No one chosen")).toBeTruthy();
+    expect(screen.getByText(/We removed people who left the list/)).toBeTruthy();
   });
 
   it("replaces the choice when only one person is wanted", () => {

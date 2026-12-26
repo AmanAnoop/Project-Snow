@@ -15,6 +15,7 @@ import { NewDmModal } from "@/components/chats/new-dm-modal";
 import type { ChatRoomSummary } from "@/components/chats/types";
 import { canModerateWith } from "@/lib/chat-access";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOpenFromLink } from "@/hooks/use-open-from-link";
 import { timeAgo } from "@/lib/utils";
 import type { MemberProfile } from "@/types";
 import type { RoleName } from "@/lib/permissions";
@@ -37,6 +38,8 @@ export function ChatsPageClient({ orgId, userId }: ChatsPageClientProps) {
 
   const permissions = usePermissions();
   const canManage = !permissions.loading && canModerateWith(permissions.can);
+  // The Create button links here with ?new=1 to write a message. Every member can.
+  useOpenFromLink(true, () => setDmOpen(true));
 
   const loadRooms = useCallback(async () => {
     setLoading(true);

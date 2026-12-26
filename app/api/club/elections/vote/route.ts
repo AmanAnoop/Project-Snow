@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { getProductId } from "@/lib/org-product";
 
 export async function POST(request: Request) {
@@ -23,24 +24,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { data: election } = await supabase
-    .from("club_elections")
-    .select("status")
-    .eq("id", electionId)
-    .eq("org_id", orgId)
-    .single();
-
-  if (!election || election.status !== "open") {
-    return NextResponse.json({ error: "Election is not open" }, { status: 400 });
-  }
-
-  const { error } = await supabase.from("club_election_votes").upsert({
-    election_id: electionId,
-    org_id: orgId,
-    voter_user_id: user.id,
-    candidate_id: candidateId,
-  }, { onConflict: "election_id,voter_user_id" });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // The database checks the voter, the election and the candidate in one step.
+  const { error } = await supabase.rpc("cast_club_vote", {
+    p_election_id: electionId,
+    p_candidate_id: candidateId,
+  });
+  if (error) return dbError(error, { where: "club.elections.vote", fallback: "Your vote wasn't saved. Try again." });
   return NextResponse.json({ ok: true });
 }

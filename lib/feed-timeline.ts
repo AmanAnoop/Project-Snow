@@ -35,6 +35,14 @@ export async function loadFeedTimeline(
       .limit(6),
   ]);
 
+  // A part that failed must not look like a quiet week.
+  let failed = false;
+  for (const [part, { error }] of Object.entries({ announcements: announcementsRes, events: eventsRes, photos: photosRes })) {
+    if (!error) continue;
+    failed = true;
+    console.error(`[feed] could not read ${part}`, error.message);
+  }
+
   const announcements = (announcementsRes.data ?? []) as Array<Record<string, unknown>>;
   const events = (eventsRes.data ?? []) as Array<Record<string, unknown>>;
   const photosRaw = (photosRes.data ?? []) as Array<Record<string, unknown>>;
@@ -68,5 +76,5 @@ export async function loadFeedTimeline(
     })),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-  return { announcements, events, photos, timeline };
+  return { announcements, events, photos, timeline, failed };
 }

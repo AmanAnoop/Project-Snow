@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Heart, RefreshCw, TrendingUp } from "lucide-react";
 import {
-  Alert, Badge, Button, Card, CardHeader, PageHeader, ProgressBar, StatCard,
+  Alert, Badge, Button, Card, CardHeader, ErrorState, PageHeader, ProgressBar, StatCard,
 } from "@/components/ui";
 import { healthScoreLabel, type HealthMetricKey, metricsNeedingWork } from "@/lib/health-score";
 
@@ -17,6 +17,8 @@ export interface HealthPageInitialData {
   composite: number | null;
   metricsUsed: number;
   metricsTotal: number;
+  /** Some numbers could not be read, so the score may be off. */
+  partial: boolean;
   meta: Partial<Record<HealthMetricKey, MetricMeta>>;
 }
 
@@ -42,17 +44,17 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
   const [metricsUsed, setMetricsUsed] = useState(initial.metricsUsed);
   const [metricsTotal, setMetricsTotal] = useState(initial.metricsTotal);
   const [meta, setMeta] = useState<Partial<Record<HealthMetricKey, MetricMeta>> | null>(initial.meta);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [partial, setPartial] = useState(initial.partial);
+  const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   async function refresh() {
     setRefreshing(true);
-    setLoadError(null);
+    setLoadError(false);
     try {
       const res = await fetch(`/api/health?org_id=${encodeURIComponent(orgId)}`);
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setLoadError((err as { error?: string }).error ?? "Failed to load health score");
+        setLoadError(true);
         return;
       }
       const data = await res.json();
@@ -60,6 +62,10 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
       setMeta(data.meta ?? null);
       setMetricsUsed(data.metricsUsed ?? 0);
       setMetricsTotal(data.metricsTotal ?? 0);
+      setPartial(Boolean(data.partial));
+    } catch (err) {
+      console.error("[health]", err);
+      setLoadError(true);
     } finally {
       setRefreshing(false);
     }
@@ -80,10 +86,14 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
       />
 
       {loadError && (
-        <Alert type="error" title="Could not load health score" description={loadError} />
+        <ErrorState title="The score didn't update" description="You're seeing the last one. Check your connection and try again." onRetry={() => void refresh()} />
       )}
 
-      {composite === null && !loadError && (
+      {partial && !loadError && (
+        <Alert type="warning" title="This score may be off" description="Some of the numbers behind it didn't load. Tap Refresh to try again." />
+      )}
+
+      {composite === null && !loadError && !partial && (
         <Alert
           type="info"
           title="Not enough data yet"

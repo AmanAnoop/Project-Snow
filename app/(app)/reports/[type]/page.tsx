@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Download } from "lucide-react";
-import { Button, Card, ErrorState, PageHeader } from "@/components/ui";
+import { Alert, Button, Card, EmptyState, LoadView, PageHeader, PageSkeleton, RowsSkeleton } from "@/components/ui";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
 import { downloadReportCsv, loadReport, REPORT_META, type ReportRow } from "@/lib/report-builders";
@@ -14,38 +14,40 @@ export default function ReportDetailPage() {
   const params = useParams();
   const type = String(params.type);
   const { orgId, orgName } = useOrg();
-  const meta = Object.hasOwn(REPORT_META, type) ? REPORT_META[type] : undefined;
   const { can, loading: permissionsLoading } = usePermissions();
-  const allowed = can("view_reports");
+
+  if (!Object.hasOwn(REPORT_META, type)) {
+    return (
+      <EmptyState title="We don't have that report" action={<Button asChild variant="secondary"><Link href="/reports" className="no-underline">See all reports</Link></Button>} />
+    );
+  }
+  if (permissionsLoading) return <PageSkeleton stats={0} rows={6} />;
+  if (!orgId || !can("view_reports")) return <Alert type="warning" title="You don't have access to reports" description="Ask your chapter president if you need one." />;
+
+  return <ReportPreview key={`${orgId}:${type}`} type={type} orgId={orgId} orgName={orgName} />;
+}
+
+function ReportPreview({ type, orgId, orgName }: { type: string; orgId: string; orgName: string }) {
+  const meta = REPORT_META[type];
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!orgId || !meta || permissionsLoading || !allowed) return;
     const controller = new AbortController();
     setRows([]);
     setFailed(false);
     setLoading(true);
-    loadReport(type, orgId, controller.signal).then(setRows).catch(() => {
+    loadReport(type, orgId, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setRows(data);
+    }).catch(() => {
       if (!controller.signal.aborted) setFailed(true);
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [orgId, type, meta, retry, permissionsLoading, allowed]);
-
-  if (!meta) {
-    return (
-      <div className="p-8 text-center">
-        <p className="text-muted-foreground">Unknown report type.</p>
-        <Link href="/reports" className="text-greek-600 text-sm hover:underline">← Back to reports</Link>
-      </div>
-    );
-  }
-
-  if (!permissionsLoading && !allowed) return <ErrorState title="You do not have access to reports" />;
+  }, [orgId, type, retry]);
 
   const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
 
@@ -69,13 +71,14 @@ export default function ReportDetailPage() {
         }
       />
       <Card padding="none">
-        {failed ? (
-          <ErrorState title="Could not load the report" onRetry={() => setRetry((value) => value + 1)} />
-        ) : loading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">Loading preview…</div>
-        ) : rows.length === 0 ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">No data for this report.</div>
-        ) : (
+        <LoadView
+          loading={loading && !failed}
+          error={failed}
+          errorTitle="The report didn't load"
+          onRetry={() => setRetry((value) => value + 1)}
+          skeleton={<div className="px-4 py-1"><RowsSkeleton rows={6} faces={false} /></div>}
+          empty={rows.length === 0 && <EmptyState className="px-4" title="Nothing in this report yet" />}
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -101,7 +104,7 @@ export default function ReportDetailPage() {
               </p>
             )}
           </div>
-        )}
+        </LoadView>
       </Card>
     </div>
   );

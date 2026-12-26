@@ -19,6 +19,11 @@ import { CommsAnalyticsPanel } from "@/components/comms/comms-analytics-panel";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
 
+// Texting and email keys are set for all of TouseOS by its team, not by a
+// chapter, so these say plainly that there is nothing for officers to set up.
+const TEXTING_OFF = "Texts won't send yet. TouseOS turns texting on for every chapter, so there is nothing for you to set up.";
+const EMAIL_OFF = "Email won't send yet. TouseOS turns email on for every chapter, so there is nothing for you to set up.";
+
 export default function CommsPage() {
   const { orgId, orgName, userId, loading: orgLoading } = useOrg();
   const permissions = usePermissions();
@@ -322,7 +327,7 @@ export default function CommsPage() {
             <Alert
               type="warning"
               title="Texting is not set up yet"
-              description="Texts will not send until an officer connects a phone number in Settings, under Integrations."
+              description={TEXTING_OFF}
               className="mb-3"
             />
           )}
@@ -425,7 +430,7 @@ export default function CommsPage() {
               <span className="text-sm">Also send as a text to members with phone numbers</span>
             </label>
           ) : twilioLive === false ? (
-            <p className="text-xs text-muted-foreground">Texting is not set up yet. The chapter owner can finish setup in Settings, under Integrations.</p>
+            <p className="text-sm text-muted-foreground">{TEXTING_OFF}</p>
           ) : null}
         </div>
       </Modal>
@@ -438,7 +443,7 @@ export default function CommsPage() {
             <option value="sms" disabled={twilioLive === false}>Text message</option>
           </select>
           {scheduleDraft.channel === "sms" && twilioLive === false && (
-            <Alert type="warning" title="Texting is not set up yet" description="The chapter owner can finish setup in Settings, under Integrations." />
+            <Alert type="warning" title="Texting is not set up yet" description={TEXTING_OFF} />
           )}
           <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" placeholder="Title / subject" value={scheduleDraft.title} onChange={(e) => setScheduleDraft({ ...scheduleDraft, title: e.target.value })} />
           <Textarea placeholder="Message body..." value={scheduleDraft.body} onChange={(e) => setScheduleDraft({ ...scheduleDraft, body: e.target.value })} />
@@ -453,7 +458,7 @@ export default function CommsPage() {
         <Alert
           type="info"
           title="Email is not set up yet"
-          description="Email blasts are saved as announcements but not delivered until an officer connects email in Settings, under Integrations."
+          description={`${EMAIL_OFF} Email blasts are saved as announcements in the meantime.`}
         />
       )}
 
@@ -489,7 +494,7 @@ export default function CommsPage() {
             description={
               resendLive
                 ? "It goes to everyone in the audience you pick."
-                : "This saves an announcement only. Connect email in Settings, under Integrations, to deliver it."
+                : `${EMAIL_OFF} This saves an announcement only.`
             }
           />
         </div>

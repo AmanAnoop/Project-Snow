@@ -29,8 +29,8 @@ const broadcastBody = z.object({
 });
 
 const NOT_SET_UP = {
-  sms: "Texting is not set up yet. The chapter owner can finish setup in Settings, under Integrations.",
-  email: "Email is not set up yet. The chapter owner can finish setup in Settings, under Integrations.",
+  sms: "Texting isn't turned on yet. Ask the TouseOS team to turn it on.",
+  email: "Email isn't turned on yet. Ask the TouseOS team to turn it on.",
 };
 
 /**

@@ -57,7 +57,7 @@ export function DayOfPanel({ eventId, orgId, items, people, approved, canManage 
         <Alert type="warning" title="This event isn't risk-approved." description="It should not go ahead until its checklist is approved." />
       )}
       <div className="flex flex-wrap gap-2">
-        <Link href={`/events/${eventId}/checkin`} className="inline-flex h-9 items-center gap-2 rounded-control bg-ink px-3 text-sm font-medium text-ink-foreground no-underline">
+        <Link href={`/events/${eventId}/checkin`} className="inline-flex h-11 items-center gap-2 rounded-control bg-ink px-3 text-sm font-medium text-ink-foreground no-underline">
           <ClipboardCheck size={15} aria-hidden /> Open check-in
         </Link>
         <Button variant="secondary" icon={<AlertTriangle size={15} />} onClick={() => setReportOpen((v) => !v)}>

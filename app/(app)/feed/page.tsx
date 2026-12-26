@@ -19,7 +19,7 @@ export default async function FeedPage() {
   const { orgId, orgName, role } = membership;
   const isOfficer = isDashboardOfficer(role);
 
-  const { timeline, events } = await loadFeedTimeline(supabase, orgId);
+  const { timeline, events, failed } = await loadFeedTimeline(supabase, orgId);
   const nonEventTimeline = timeline.filter((item) => item.type !== "event");
 
   return (
@@ -28,6 +28,7 @@ export default async function FeedPage() {
       orgName={orgName}
       isOfficer={isOfficer}
       timeline={nonEventTimeline}
+      failed={failed}
       upcomingEvents={events as Array<{ id: string; title: string; type?: string; starts_at: string; location?: string | null; address?: string | null }>}
     />
   );
