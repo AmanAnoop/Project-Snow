@@ -1,10 +1,12 @@
 /**
  * In-memory stand-in for the Supabase clients, used by the 04 (money) tests.
  * Filters are applied for real, reads stop at 1,000 rows like the real
- * project, and the functions from migrations 101, 222, 223 and 225 are written out
+ * project, and the functions from migrations 101, 222, 223, 225 and 227 are written out
  * again here. Those copies let the app code be tested; the SQL itself is
- * proved in supabase/tests/database/04_payments.test.sql.
+ * proved in supabase/tests/database/04_payments.test.sql and, for dues,
+ * aman_1_dues_schedule.test.sql.
  */
+import { addDaysToKey, dateKeyInZone } from "@/lib/datetime";
 import { can, type Permission, type RoleName } from "@/lib/permissions";
 
 export type Row = Record<string, unknown>;
@@ -25,6 +27,20 @@ export const rows = (db: MoneyDb, table: string) => (db.tables[table] ??= []);
 const ACTIVE = ["creating", "open", "processing"];
 const refuse = (message: string, code = "P0001"): Result => ({ data: null, error: { message, code } });
 const cents = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+
+/** The instant a calendar day begins in a zone, like `day::timestamp AT TIME ZONE zone`. */
+function dayStart(day: string, zone: string): string {
+  let at = Date.parse(`${day}T00:00:00Z`) - 14 * 3_600_000;
+  while (dateKeyInZone(new Date(at), zone) < day) at += 15 * 60_000;
+  return new Date(at).toISOString();
+}
+
+/** The day of `month` (YYYY-MM) a monthly charge falls on, kept inside short months. */
+function monthlyDay(month: string, anchor: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${month}-${String(Math.min(anchor, last)).padStart(2, "0")}`;
+}
 
 function insertProblem(db: MoneyDb, table: string, row: Row): Err | null {
   const clash = { message: "duplicate key value", code: "23505" };
@@ -114,6 +130,48 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
     }
     return { data: { id: p.id, paid_amount: p.paid_amount, status: p.status }, error: null };
   },
+  // Migration 227. One call runs start to finish, as the row lock makes it do in SQL.
+  post_recurring_dues(db, a) {
+    const item = rows(db, "payment_items").find((r) => r.id === a.p_item && r.recurring);
+    if (!item) return { data: 0, error: null };
+    const zone = String(rows(db, "organizations").find((o) => o.id === item.org_id)?.timezone ?? "America/Chicago");
+    const dayOf = (instant: unknown) => dateKeyInZone(new Date(String(instant)), zone);
+    const today = dayOf(a.p_now);
+    const last = item.last_recurring_at ?? item.created_at;
+    if (!last) return { data: 0, error: null };
+    const monthly = item.recurring_interval === "monthly";
+    let cycle: string;
+    if (monthly) {
+      const anchor = Number(dayOf(item.created_at ?? last).slice(8));
+      cycle = monthlyDay(today.slice(0, 7), anchor);
+      if (cycle > today) cycle = monthlyDay(addDaysToKey(`${today.slice(0, 7)}-01`, -1).slice(0, 7), anchor);
+      if (cycle <= dayOf(last)) return { data: 0, error: null };
+    } else {
+      const days = item.recurring_interval === "weekly" ? 7 : item.recurring_interval === "annually" ? 365 : 120;
+      cycle = addDaysToKey(dayOf(last), days);
+      if (today < cycle) return { data: 0, error: null };
+    }
+    const members = rows(db, "member_profiles").filter((m) => m.org_id === item.org_id && ["active", "new_member"].includes(String(m.membership_status)));
+    for (const m of members) {
+      rows(db, "payments").push({ id: newId(), created_at: new Date().toISOString(), org_id: item.org_id, member_id: m.id, payment_item_id: item.id, amount: item.amount, paid_amount: 0, status: "pending", due_date: addDaysToKey(today, 30) });
+    }
+    if (members.length) item.last_recurring_at = monthly ? dayStart(cycle, zone) : a.p_now;
+    return { data: members.length, error: null };
+  },
+  mark_overdue_dues_batch(db, a) {
+    const batch = rows(db, "payments")
+      .filter((p) => ["pending", "partial"].includes(String(p.status)) && p.due_date && String(p.due_date) < String(a.p_today))
+      .sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1)).slice(0, 200);
+    batch.forEach((p) => { p.status = "overdue"; });
+    const recipients = batch.flatMap((p) => {
+      const userId = rows(db, "member_profiles").find((m) => m.id === p.member_id)?.user_id;
+      const here = userId && rows(db, "org_members").some((m) => m.org_id === p.org_id && m.user_id === userId && !["removed", "pending_invite"].includes(String(m.status)));
+      return here ? [{ userId }] : [];
+    });
+    return { data: [{ marked: batch.length, recipients }], error: null };
+  },
+  // The nightly job wrapper asks this after every run; alerts have their own tests (06).
+  record_scheduled_job_alert: () => ({ data: false, error: null }),
   // `accessEnded` stands for what the app can't see, such as expired support access.
   has_permission(db, a) {
     const m = rows(db, "org_members").find((r) => r.org_id === a.p_org_id && r.user_id === db.userId);
@@ -148,6 +206,7 @@ export function moneyClient(db: MoneyDb) {
     const tests: Array<(row: Row) => boolean> = [];
     let op = "select";
     let values: Row | Row[] = {};
+    let start = 0;
     let max = 1000;
     let sort: { column: string; ascending: boolean } | null = null;
     let counting = false;
@@ -177,7 +236,7 @@ export function moneyClient(db: MoneyDb) {
         const { column, ascending } = sort;
         matched = [...matched].sort((a, b) => (String(a[column]) < String(b[column]) ? -1 : 1) * (ascending ? 1 : -1));
       }
-      return { data: matched.slice(0, Math.min(max, 1000)).map((r) => ({ ...r })), error: null, count };
+      return { data: matched.slice(start, start + Math.min(max, 1000)).map((r) => ({ ...r })), error: null, count };
     }
     const one = async () => {
       const r = run();
@@ -201,15 +260,26 @@ export function moneyClient(db: MoneyDb) {
       not: (c: string, how: string, list: unknown) => where(c, (x) => how === "is" ? x !== list : !String(list).replace(/[()]/g, "").split(",").includes(String(x))),
       order: (column: string, o?: { ascending?: boolean }) => { sort ??= { column, ascending: o?.ascending !== false }; return query; },
       limit: (n: number) => { max = n; return query; },
+      range: (first: number, last: number) => { start = first; max = last - first + 1; return query; },
       single: one, maybeSingle: one,
       then: (resolve: (r: Result) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve().then(run).then(resolve, reject),
     };
     return query;
   }
-  const rpc = async (name: string, args: Row): Promise<Result> => {
+  const call = async (name: string, args: Row): Promise<Result> => {
     if (db.failOn.has(`rpc.${name}`)) return { data: null, error: { message: "db failure" } };
     const fn = functions[name];
     return fn ? fn(db, args) : { data: null, error: { message: `no function ${name}`, code: "PGRST202" } };
+  };
+  // `.single()` turns a one-row table result into that row.
+  const rpc = (name: string, args: Row) => {
+    const result = call(name, args);
+    return Object.assign(result, {
+      single: async () => {
+        const r = await result;
+        return Array.isArray(r.data) ? { ...r, data: r.data[0] ?? null } : r;
+      },
+    });
   };
   return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId, email: "p@test.local" } : null } }) } };
 }
