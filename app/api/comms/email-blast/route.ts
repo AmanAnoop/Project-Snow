@@ -53,7 +53,7 @@ export const POST = orgRoute(
         recipientCount: counts.willReceive,
         sent: 0,
         mode: "log",
-        message: "Saved as an announcement. Email is not set up yet, so no emails were sent. The chapter owner can finish setup in Settings, under Integrations.",
+        message: "Saved as an announcement. Email isn't turned on yet, so no emails were sent. Ask the TouseOS team to turn it on.",
       });
     }
 
