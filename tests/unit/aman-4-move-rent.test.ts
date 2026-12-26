@@ -267,6 +267,15 @@ describe("assigning a room to someone who just moved out of another", () => {
       expect(updates).toEqual([{ move_in: "2027-03-16" }]);
     });
 
+    it("asks when the rent changes together with the date of a stay that is already a move", async () => {
+      tables.housing_assignments[1].move_in = "2027-03-16";
+      const res = await patch({ moveIn: "2027-03-20", rentAmount: 900 });
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/^Rent goes from \$500 a month to \$900 a month\./);
+      expect(updates).toEqual([]);
+      expect((await patch({ moveIn: "2027-03-20", rentAmount: 900, confirmedRent: { from: monthly(500), to: { ...monthly(900), fromRoom: false } } })).status).toBe(200);
+    });
+
     it("a date that keeps it a move from the same room with the same rent needs nothing more", async () => {
       tables.housing_assignments[1].move_in = "2027-03-16";
       expect((await patch({ moveIn: "2027-03-20" })).status).toBe(200);

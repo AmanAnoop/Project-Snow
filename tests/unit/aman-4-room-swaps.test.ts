@@ -222,6 +222,42 @@ describe("room swaps in the rent plan", () => {
     expect(skipped).toEqual([{ assignmentId: "mon", reason: "already charged for May 2027 in another room" }]);
   });
 
+  it("leaves a set semester price to the officer when a later month of the term is already charged", () => {
+    const { charges, skipped } = planRentCharges([
+      stay({ id: "sem", rentPeriod: "semester", rentAmount: 2400, moveIn: "2027-01-01", moveOut: "2027-03-31" }),
+      stay({ id: "mon", roomNumber: "102", moveIn: "2027-04-01" }),
+    ], spring, { existing: new Set(["mon|2027-04"]), chargedMonths: new Map([["m1|2027-04", "mon"]]) });
+    expect(charges.map((c) => `${c.assignmentId}|${c.period}`)).toEqual(["mon|2027-05"]);
+    expect(skipped).toEqual([{ assignmentId: "sem", reason: "the set Spring 2027 price can't be split, so charge January 2027, February 2027, March 2027 for Room 101 by hand" }]);
+  });
+
+  const janToMar = { existing: new Set(["sem|term:2027-01-01"]), chargedMonths: new Map(["01", "02", "03"].map((m) => [`m1|2027-${m}`, "sem"])) };
+
+  it("charges the months a stay gained after its semester was posted, one by one", () => {
+    const { charges, skipped, alreadyCharged } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01" })], spring, janToMar);
+    expect(charges.map((c) => [c.period, c.months, c.amount])).toEqual([["2027-04", ["2027-04"], 500], ["2027-05", ["2027-05"], 500]]);
+    expect([skipped, alreadyCharged]).toEqual([[], 1]);
+  });
+
+  it("does the same when the stay's dates moved past every month it was charged for", () => {
+    const { charges } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-04-01" })], spring, janToMar);
+    expect(charges.map((c) => c.period)).toEqual(["2027-04", "2027-05"]);
+  });
+
+  it("leaves a gained month alone when another room already holds it", () => {
+    const { charges } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01" })], spring, {
+      ...janToMar, chargedMonths: new Map([...janToMar.chargedMonths, ["m1|2027-04", "other"]]),
+    });
+    expect(charges.map((c) => c.period)).toEqual(["2027-05"]);
+  });
+
+  it("lists nothing when the posted semester covers the whole stay", () => {
+    const { skipped } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01", moveOut: "2027-03-15" })], spring, {
+      existing: new Set(["sem|term:2027-01-01"]), chargedMonths: new Map(["01", "02", "03"].map((m) => [`m1|2027-${m}`, "sem"])),
+    });
+    expect(skipped).toEqual([]);
+  });
+
   it("two different people in the same room in the same month are each charged", () => {
     const { charges, skipped } = planRentCharges([
       stay({ id: "out", memberId: "m1", moveOut: "2027-03-10" }),
@@ -293,6 +329,33 @@ describe("posting rent after a swap", () => {
     expect(writesTo(db, "payments")).toEqual([]);
   });
 
+  it("says what is left when a semester charge loses one month to another run", async () => {
+    db.tables.housing_assignments = [{ ...db.tables.housing_assignments[0], move_out: null, rent_period: "semester" }];
+    db.tables.payments = [];
+    db.tables.housing_rent_months = [];
+    const items = db.tables.payment_items;
+    // Another run posts March for this member after this one has planned the semester.
+    Object.defineProperty(db.tables, "payment_items", { get() { if (!db.tables.housing_rent_months.length) db.tables.housing_rent_months.push(heldRow("2027-03", "other")); return items; } });
+    const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
+    const result = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
+    expect(result.created).toBe(0);
+    expect(result.message).toBe("Created 0 rent charge(s) for Spring 2027. 1 still to charge, because rent or a room changed at the same moment. Preview and post again.");
+    // Posting again charges the four months that are left, once.
+    const again = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
+    expect(again.planned.map((c) => [c.months, c.amount])).toEqual([[["2027-01", "2027-02", "2027-04", "2027-05"], 2000]]);
+    expect(again).toMatchObject({ created: 1, failed: 0 });
+  });
+
+  it("names what is left to charge by hand when a set price loses a month to another run", async () => {
+    db.tables.housing_assignments = [{ ...db.tables.housing_assignments[0], move_out: null, rent_period: "semester", rent_amount: 2400 }];
+    db.tables.payments = [];
+    db.tables.housing_rent_months = [];
+    const items = db.tables.payment_items;
+    Object.defineProperty(db.tables, "payment_items", { get() { if (!db.tables.housing_rent_months.length) db.tables.housing_rent_months.push(heldRow("2027-03", "other")); return items; } });
+    const result = await createHousingRentCharges(fakeClient(db, "user") as unknown as SupabaseClient, ORG, { term: spring, actorId: "u1" });
+    expect(result.message).toBe("Created 0 rent charge(s) for Spring 2027. Not charged: the set Spring 2027 price can't be split, so charge January 2027, February 2027, April 2027, May 2027 for Room 1 by hand.");
+  });
+
   it("a month charged while this run was being planned is left out, not charged again", async () => {
     const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
     // Another run posts April after this one has read what is charged.
@@ -302,6 +365,21 @@ describe("posting rent after a swap", () => {
     expect(result).toMatchObject({ created: 1, skipped: 4, failed: 0 });
     const posted = writesTo(db, "payments").flatMap((w) => [w.values].flat()) as Array<Record<string, unknown>>;
     expect(posted.map((p) => p.rent_months)).toEqual([["2027-05"]]);
+  });
+
+  it("doesn't post a charge whose room or price changed after it was planned", async () => {
+    const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
+    // While rent is being posted, the new room's price goes from $600 to $700.
+    const items = db.tables.payment_items;
+    Object.defineProperty(db.tables, "payment_items", { get() { db.tables.housing_assignments[1].housing_rooms = room("2", 700); return items; } });
+    const first = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
+    expect(first.created).toBe(0);
+    expect(first.message).toContain("2 still to charge, because rent or a room changed at the same moment. Preview and post again.");
+    expect(writesTo(db, "payments")).toEqual([]);
+    // Posting again uses the price as it is now.
+    expect((await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" })).created).toBe(2);
+    const posted = writesTo(db, "payments").flatMap((w) => [w.values].flat()) as Array<Record<string, unknown>>;
+    expect(posted.map((p) => [p.rent_period, p.amount])).toEqual([["2027-04", 700], ["2027-05", 700]]);
   });
 
   it("says nothing was charged when the database refuses the run", async () => {

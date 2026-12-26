@@ -123,8 +123,14 @@ export async function createHousingRentCharges(
 
   if (error) return { ...empty, failed: 1, message: "Couldn't load room assignments" };
 
+  /** What each stay was when its rent was planned. The database posts a charge only if it still is. */
+  const seen = new Map<string, Record<string, unknown>>();
   const assignments: AssignmentForRent[] = ((rows ?? []) as AssignmentRow[]).map((a) => {
     const room = Array.isArray(a.housing_rooms) ? a.housing_rooms[0] : a.housing_rooms;
+    seen.set(String(a.id), {
+      room_id: a.room_id, move_in: a.move_in, move_out: a.move_out, rent_amount: a.rent_amount, rent_period: a.rent_period,
+      room_rent: room?.monthly_rent ?? null,
+    });
     return {
       id: String(a.id),
       memberId: String(a.member_id),
@@ -219,12 +225,14 @@ export async function createHousingRentCharges(
       amount: c.amount,
       due_date: c.dueDate,
       notes: `Rent: ${c.note}`,
+      seen: seen.get(c.assignmentId) ?? null,
     })),
   });
   if (postError) console.error("[housing-rent] not posted", postError.code);
-  const written = result as { created: number; skipped: number } | null;
+  const written = result as { created: number; skipped: number; changed?: number } | null;
   const created = postError ? 0 : written?.created ?? 0;
-  const raced = postError ? 0 : written?.skipped ?? 0;
+  // Left out: a month someone else charged first, or a room that changed since the plan.
+  const raced = postError ? 0 : (written?.skipped ?? 0) + (written?.changed ?? 0);
   const failed = postError ? plan.charges.length : 0;
 
   if (options.actorId) {
@@ -239,15 +247,26 @@ export async function createHousingRentCharges(
 
   if (created > 0) void triggerBudgetSyncForOrg(orgId, options.actorId ?? undefined);
 
-  const skipped = plan.alreadyCharged + raced;
+  // Someone posted rent or changed a room for the same people at the same moment.
+  // Plan again, so a charge that was left out isn't lost.
+  const after = raced > 0 ? await createHousingRentCharges(supabase, orgId, { ...options, preview: true }) : null;
+  const left = after && !after.failed ? after.planned.length : 0;
+  // What the other run left for an officer to charge by hand.
+  const known = new Set(plan.skipped.map((x) => `${x.assignmentId}|${x.reason}`));
+  const byHand = (after?.failed ? [] : after?.notCharged ?? []).filter((x) => x.reason.endsWith("by hand") && !known.has(`${x.assignmentId}|${x.reason}`));
+  const alreadyPosted = Math.max(0, plan.alreadyCharged + raced - left - byHand.length);
+  const sentences = [`Created ${created} rent charge(s) for ${term.label}.`];
+  if (alreadyPosted > 0) sentences.push(`${alreadyPosted} already posted.`);
+  if (left > 0) sentences.push(`${left} still to charge, because rent or a room changed at the same moment. Preview and post again.`);
+  for (const { reason } of byHand.slice(0, 3)) sentences.push(`Not charged: ${reason}.`);
+  if (byHand.length > 3) sentences.push(`${byHand.length - 3} more to charge by hand. Preview to see them.`);
+  if (after?.failed) sentences.push("Rent or a room changed at the same moment. Preview again to see if anything is left.");
   return {
     created,
-    skipped,
+    skipped: plan.alreadyCharged + raced,
     failed,
     planned: plan.charges,
-    notCharged: plan.skipped,
-    message: failed > 0
-      ? "Couldn't create the rent charges. Try again."
-      : `Created ${created} rent charge(s) for ${term.label}.${skipped > 0 ? ` ${skipped} already posted.` : ""}`,
+    notCharged: after && !after.failed ? after.notCharged : plan.skipped,
+    message: failed > 0 ? "Couldn't create the rent charges. Try again." : sentences.join(" "),
   };
 }

@@ -105,8 +105,15 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     if (db.failOn.has("rpc.post_housing_rent")) return { data: null, error: { message: "db failure" } };
     const held = (db.tables.housing_rent_months ??= []);
     const written: Row[] = [];
+    let changed = 0;
     for (const c of args.p_charges ?? []) {
       const months = c.months as string[];
+      // Migration 296: the stay and the room's price must still be what the plan saw.
+      const seen = c.seen as Row | null | undefined;
+      const stay = (db.tables.housing_assignments ?? []).find((a) => a.id === c.assignment_id);
+      const price = (stay?.housing_rooms as Row | undefined)?.monthly_rent ?? null;
+      if (seen && (!stay || seen.room_rent !== price
+        || ["room_id", "move_in", "move_out", "rent_amount", "rent_period"].some((key) => seen[key] !== stay[key]))) { changed += 1; continue; }
       if (held.some((h) => h.member_id === c.member_id && months.includes(String(h.month)))) continue;
       const payment: Row = {
         id: `new-${(nextId += 1)}`, org_id: args.p_org_id, member_id: c.member_id, payment_item_id: args.p_item_id,
@@ -119,7 +126,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       written.push(payment);
     }
     if (written.length > 0) db.writes.push({ client, table: "payments", op: "insert", values: written });
-    return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length }, error: null };
+    return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length - changed, changed }, error: null };
   }
 
   async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[] }) {

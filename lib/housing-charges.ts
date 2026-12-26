@@ -207,6 +207,23 @@ export function planRentCharges(
   /** Set-price semester stays that couldn't be charged in full; their reason is written last. */
   const splitTerms: Array<{ stay: AssignmentForRent; months: string[] }> = [];
 
+  const chargeMonth = (a: AssignmentForRent, stay: { start: string }, period: string, amount: number, room: string) => {
+    holdMonths(a.memberId, [period], room);
+    const dueDay = clampDueDay(a.rentDueDay, orgDueDay);
+    const due = `${period}-${pad(Math.min(dueDay, lastDayOfMonth(Number(period.slice(0, 4)), Number(period.slice(5, 7)))))}`;
+    // Moving in after the due day (or a term that starts mid-month): due on the first day of the stay.
+    const monthStayStart = maxKey(stay.start, `${period}-01`);
+    charges.push({
+      assignmentId: a.id,
+      memberId: a.memberId,
+      period,
+      months: [period],
+      dueDate: maxKey(due, monthStayStart),
+      amount: money(amount),
+      note: `${room} · ${monthLabel(period)}`,
+    });
+  };
+
   // Earlier stays first, so a member's first room of the month (or term) holds the charge.
   const ordered = [...assignments].sort((x, y) => (x.moveIn ?? "").localeCompare(y.moveIn ?? ""));
 
@@ -226,15 +243,25 @@ export function planRentCharges(
         skipped.push({ assignmentId: a.id, reason: "No rent amount set" });
         continue;
       }
-      if (existing.has(`${a.id}|${termKey}`)) { alreadyCharged += 1; continue; }
+      if (existing.has(`${a.id}|${termKey}`)) {
+        alreadyCharged += 1;
+        // The stay changed after its semester was posted. Months it gained are
+        // charged one by one at room rent. A set price already covers the term.
+        if (!flat && options.chargedMonths) {
+          for (const month of stayMonths.filter((x) => !heldMonth(x))) chargeMonth(a, stay, month, Number(a.roomRent), room);
+        }
+        continue;
+      }
       const free = stayMonths.filter((month) => !heldMonth(month));
       const firstHeld = stayMonths.map(heldMonth).find(Boolean);
       if (free.length === 0) {
         skipped.push({ assignmentId: a.id, reason: `already charged for ${term.label} in ${firstHeld}` });
         continue;
       }
-      // A set semester price can't be split, so a part-charged term is left to the officer.
-      if (flat && free.length < stayMonths.length) {
+      // A set semester price covers the rest of the term from when the stay
+      // starts, also after they move out, and can't be split. When any of those
+      // months is already charged it is left to the officer.
+      if (flat && termMonths.some((month) => month >= stayMonths[0] && heldMonth(month))) {
         splitTerms.push({ stay: a, months: stayMonths });
         continue;
       }
@@ -258,7 +285,6 @@ export function planRentCharges(
       skipped.push({ assignmentId: a.id, reason: "No rent amount set" });
       continue;
     }
-    const dueDay = clampDueDay(a.rentDueDay, orgDueDay);
     for (const period of stayMonths) {
       if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
       const other = heldMonth(period);
@@ -266,21 +292,7 @@ export function planRentCharges(
         skipped.push({ assignmentId: a.id, reason: `already charged for ${monthLabel(period)} in ${other}` });
         continue;
       }
-      holdMonths(a.memberId, [period], room);
-      const y = Number(period.slice(0, 4));
-      const m = Number(period.slice(5, 7));
-      const due = `${period}-${pad(Math.min(dueDay, lastDayOfMonth(y, m)))}`;
-      // Moving in after the due day (or a term that starts mid-month): due on the first day of the stay.
-      const monthStayStart = maxKey(stay.start, `${period}-01`);
-      charges.push({
-        assignmentId: a.id,
-        memberId: a.memberId,
-        period,
-        months: [period],
-        dueDate: maxKey(due, monthStayStart),
-        amount: money(monthly),
-        note: `${room} · ${monthLabel(period)}`,
-      });
+      chargeMonth(a, stay, period, monthly, room);
     }
   }
 
