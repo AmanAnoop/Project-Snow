@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
+import { loadNeedsYouExtras, planNeedsYou, type NeedsYouCard } from "@/lib/dashboard-needs-you";
+import { NeedsYou } from "@/components/dashboard/needs-you";
+import type { Permission } from "@/lib/permissions";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { loadDashboardData } from "@/lib/dashboard-data";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
@@ -147,6 +151,42 @@ export default async function DashboardPage() {
   // One to-do list from every module, for members and officers alike.
   const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, role: myRole, timeZone });
 
+  // With `officer_home` on, officers get "what needs you" cards, picked from
+  // their own permissions, in place of the general list.
+  let needsYou: NeedsYouCard[] | null = null;
+  if (isOfficer) {
+    // A switch that can't be read counts as off, as in the app layout.
+    let officerHome = false;
+    try {
+      officerHome = resolveOrgFeatureFlags(await getStoredFeatureFlags(await createServiceClient()), [org.settings ?? {}]).officer_home === true;
+    } catch (err) {
+      console.error("[home] could not read feature switches", err);
+    }
+    const { data: perms, error: permsError } = officerHome
+      ? await supabase.rpc("effective_permissions", { p_org_id: orgId })
+      : { data: null, error: null };
+    if (permsError) console.error("[home] could not read permissions", permsError.message);
+    // Without permissions or with a failed read, keep the general list: it must never look empty by mistake.
+    if (officerHome && !permsError) {
+      const granted = new Set<string>((perms ?? []) as string[]);
+      const can = (permission: Permission) => granted.has(permission);
+      const now = new Date();
+      const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
+      needsYou = failed ? null : planNeedsYou(
+        {
+          now,
+          timeZone: activeMembership.orgTimeZone,
+          actor: { userId: user.id, role: myRole },
+          ...extras,
+          dues: financeComplete ? { overduePeople: overdueCount, overdueAmount: finance.members.reduce((sum, m) => sum + m.overdueAmount, 0) } : null,
+          tasks,
+          formsIncomplete,
+        },
+        can,
+      );
+    }
+  }
+
   return (
     <DashboardPageShell
       product="greek"
@@ -197,7 +237,20 @@ export default async function DashboardPage() {
         />
       )}
 
-      {isOfficer && <NeedsAttention items={attention} />}
+      {isOfficer && needsYou && (
+        <NeedsYou
+          orgId={orgId}
+          cards={needsYou}
+          people={members
+            // Only people with an account can see a task in their to-dos.
+            .filter((m) => m.user_id && (m.membership_status === "active" || m.membership_status === "new_member"))
+            .map((m) => ({ id: m.id, name: m.full_name, src: m.profile_photo_url }))}
+          nextEvent={events[0] ? { id: events[0].id, title: events[0].title, startsAt: events[0].starts_at } : null}
+          timeZone={timeZone}
+        />
+      )}
+
+      {isOfficer && !needsYou && <NeedsAttention items={attention} />}
 
       {isOfficer && <MyTodos todos={todos} limit={5} />}
 
