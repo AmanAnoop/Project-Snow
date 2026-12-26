@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
-import { dbError } from "@/lib/api/errors";
+import { dbError, logError } from "@/lib/api/errors";
 import { requirePermission } from "@/lib/api-org-role";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { Permission, RoleName } from "@/lib/permissions";
-import { getStoredFeatureFlags, isOrgSuspended, resolveOrgFeatureFlags, type ReleaseSwitch } from "@/lib/platform-feature-flags";
+import { flagsFromEnv, isOrgSuspended, mergeFeatureFlags, resolveOrgFeatureFlags, type ReleaseSwitch } from "@/lib/platform-feature-flags";
 import { limitPublicRequest } from "@/lib/rate-limit";
 
 /**
@@ -122,7 +122,10 @@ export interface OrgRouteOptions<
   permission?: Permission;
   /** Caller's role must be one of these (use when no permission fits). */
   roles?: readonly RoleName[];
-  /** A planned feature: refused unless its switch is on for the chapter the request is about. */
+  /**
+   * A planned feature: refused unless its switch is on for the platform and for
+   * the chapter the request is about (`native_app` has no chapter switch).
+   */
   feature?: ReleaseSwitch;
   /** Any other access rule. Only `true` allows; a string refuses with that sentence. */
   authorize?: (
@@ -204,6 +207,18 @@ async function readInput<TBody extends AnyZod, TQuery extends AnyZod, TParams ex
   return { ok: true, input, orgIdFromRequest };
 }
 
+/** The stored switches, or null when they can't be read, so a failed read never opens a feature. */
+async function readPlatformSwitches(): Promise<Record<string, boolean> | null> {
+  const service = (await createServiceClient()) as SupabaseClient;
+  const { data, error } = await service.from("platform_settings").select("value").eq("key", "feature_flags").maybeSingle();
+  if (error) {
+    logError("orgRoute.feature", error);
+    return null;
+  }
+  const value = data?.value;
+  return value && typeof value === "object" ? mergeFeatureFlags(value as Record<string, boolean>) : flagsFromEnv();
+}
+
 /** Wraps a route so a thrown error is logged and answered in plain words. */
 function guarded(run: (request: Request, args?: RouteArgs) => Promise<Response>) {
   // Next refuses a route whose second argument may be undefined, and callers
@@ -270,8 +285,9 @@ export function orgRoute<
     if (isOrgSuspended(settings)) return jsonError("This organization is suspended", 403);
 
     if (options.feature) {
-      const stored = await getStoredFeatureFlags(await createServiceClient());
-      if (resolveOrgFeatureFlags(stored, [settings])[options.feature] !== true) return jsonError(FEATURE_OFF, 403);
+      const platform = await readPlatformSwitches();
+      if (!platform) return jsonError("Couldn't check this feature. Try again.", 503);
+      if (resolveOrgFeatureFlags(platform, [settings])[options.feature] !== true) return jsonError(FEATURE_OFF, 403);
     }
 
     const ctx = { request, supabase, user, orgId, role, ...input };

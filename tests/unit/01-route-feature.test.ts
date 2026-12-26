@@ -54,6 +54,16 @@ describe("a route for a planned feature", () => {
   it("stays closed when the switches can't be read", async () => {
     setup({ platform: true, chapter: true });
     db.failOn.add("platform_settings.select");
+    // Even where this server's own setting has the feature on.
+    vi.stubEnv("PLATFORM_FEATURE_FLAGS", JSON.stringify({ party_door: true }));
+    expect((await call()).status).toBe(503);
+    expect(handler).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  it("is closed on a platform that never saved any switches", async () => {
+    setup({ platform: true, chapter: true });
+    db.tables.platform_settings = [];
     expect((await call()).status).toBe(403);
   });
 
