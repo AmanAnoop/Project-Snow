@@ -59,3 +59,11 @@ export function weeklyOccurrences(
   }
   return out;
 }
+
+/**
+ * One-night helpers can work until six hours after the event, or after the
+ * start when no end was set. Same rule as the database (migration 104).
+ */
+export function isHelperAccessOpen(event: EventTimes, now = new Date()): boolean {
+  return new Date(event.ends_at ?? event.starts_at).getTime() + 6 * 3600_000 > now.getTime();
+}

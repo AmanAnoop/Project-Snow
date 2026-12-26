@@ -31,7 +31,8 @@ export function EventHeroActions({ eventId, eventTitle }: { eventId: string; eve
       <Link
         href={`/events/${eventId}/checkin`}
         className="flex h-9 w-9 items-center justify-center rounded-control border-0 bg-transparent text-muted transition-colors duration-fast hover:bg-bg-subtle hover:text-foreground"
-        title="Check-in QR"
+        title="Open check-in"
+        aria-label="Open check-in"
       >
         <QrCode size={15} />
       </Link>
