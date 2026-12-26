@@ -1,21 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -27,10 +12,8 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "view_recruitment") && !can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["view_recruitment", "manage_recruitment"]);
+  if (denied) return denied;
 
   const { data: leads } = await supabase.from("pnm_leads").select("id").eq("org_id", orgId);
   const pnmIds = (leads ?? []).map((l) => l.id);
@@ -66,10 +49,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and pnmId required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_recruitment") && !can(role, "view_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_recruitment", "view_recruitment"]);
+  if (denied) return denied;
 
   const { data: lead } = await supabase
     .from("pnm_leads")

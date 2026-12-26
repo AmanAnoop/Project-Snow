@@ -1,21 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -57,10 +42,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A member cannot be matched with themselves" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "edit_roster") && !can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["edit_roster", "manage_recruitment"]);
+  if (denied) return denied;
 
   const { data, error } = await supabase.from("big_little_matches").insert({
     org_id: orgId,
@@ -85,10 +68,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "id, orgId, and status required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "edit_roster") && !can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["edit_roster", "manage_recruitment"]);
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("big_little_matches")

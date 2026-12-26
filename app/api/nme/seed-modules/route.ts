@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 const DEFAULT_MODULES = [
   { title: "Anti-hazing acknowledgement", description: "Read and sign the anti-hazing policy", is_required: true, order_index: 0 },
@@ -50,17 +50,8 @@ export async function POST(request: Request) {
   const { orgId } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_nme") && !can(role, "manage_org_settings")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "manage_org_settings"]);
+  if (denied) return denied;
 
   const { count } = await supabase
     .from("nme_modules")
