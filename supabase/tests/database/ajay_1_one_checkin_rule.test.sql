@@ -1,4 +1,4 @@
--- A check-in follows one rule, at the door and in the table (migration 235).
+-- A check-in follows one rule, at the door and in the table (migration 273).
 -- Run with: supabase test db
 -- People: 1 social chair, 2 treasurer, 3 advisor, 4 member, 5 suspended social chair,
 -- 6 another chapter's owner, 7 member with a door seat, 8 one-night helper.

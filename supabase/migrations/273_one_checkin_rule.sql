@@ -1,4 +1,4 @@
--- 235: a check-in follows one rule, however it is written.
+-- 273: a check-in follows one rule, however it is written.
 --
 -- The door functions (migration 220) need scan_tickets. The guard on
 -- event_rsvps now asks for the same permission across the chapter when a
