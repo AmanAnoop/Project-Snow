@@ -55,6 +55,8 @@ export function AddressAutocomplete({
         const data = res.ok ? ((await res.json()) as { suggestions?: Suggestion[]; notReady?: boolean }) : null;
         if (!data) {
           setSearchState("failed");
+          setSuggestions([]);
+          setOpen(false);
           return;
         }
         setSearchState(data.notReady ? "off" : "ok");
@@ -62,6 +64,8 @@ export function AddressAutocomplete({
         setOpen(true);
       } catch {
         setSearchState("failed");
+        setSuggestions([]);
+        setOpen(false);
       }
     }, 280);
   }
@@ -91,6 +95,7 @@ export function AddressAutocomplete({
           value={query}
           disabled={disabled}
           autoComplete="off"
+          aria-describedby="address-autocomplete-notice"
           onChange={(e) => {
             setQuery(e.target.value);
             search(e.target.value);
@@ -103,10 +108,13 @@ export function AddressAutocomplete({
           }}
         />
       </div>
-      {searchState === "off" && <NotReady service="address_search" meanwhile="You can type the address yourself." className="mt-1" />}
-      {searchState === "failed" && (
-        <p role="status" className="mt-1 text-[13px] text-muted">Couldn&apos;t search addresses just now. You can type the address yourself.</p>
-      )}
+      {/* Always present, so screen readers announce it when its words change. */}
+      <div id="address-autocomplete-notice" role="status" aria-live="polite" className="mt-1">
+        {searchState === "off" && <NotReady service="address_search" live={false} meanwhile="You can type the address yourself." />}
+        {searchState === "failed" && (
+          <p className="text-[13px] text-muted">Couldn&apos;t search addresses just now. You can type the address yourself.</p>
+        )}
+      </div>
       {open && suggestions.length > 0 && (
         <ul className="ds-autocomplete-list" role="listbox">
           {suggestions.map((s) => (
@@ -114,8 +122,9 @@ export function AddressAutocomplete({
               <button
                 type="button"
                 className="ds-autocomplete-item"
-                onMouseDown={(e) => {
-                  e.preventDefault();
+                // Mousedown would blur the field and save the typed text first.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
                   onSelect({ address: s.address, venueName: s.placeName || venueValue || "" });
                   setQuery(s.address);
                   setOpen(false);

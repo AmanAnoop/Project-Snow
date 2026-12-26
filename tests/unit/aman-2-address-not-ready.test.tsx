@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
+
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } }) }));
+vi.mock("@/lib/mapbox", () => ({ getMapboxToken: () => null }));
+import { GET as geocode } from "@/app/api/locations/geocode/route";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -55,8 +60,57 @@ describe("address field", () => {
     const onSelect = vi.fn();
     render(<AddressAutocomplete label="Location" value="" onSelect={onSelect} />);
     await type("12 Main");
-    fireEvent.mouseDown(screen.getByRole("button", { name: /City Hall/ }));
+    fireEvent.click(screen.getByRole("button", { name: /City Hall/ }));
     expect(onSelect).toHaveBeenCalledWith({ address: "12 Main St, Austin", venueName: "City Hall" });
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("saves a picked suggestion once, even when the field loses focus afterwards", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ suggestions: [{ address: "12 Main St, Austin", placeName: "City Hall" }] })));
+    const onSelect = vi.fn();
+    function Form() {
+      const [address, setAddress] = useState("");
+      return <AddressAutocomplete label="Location" value={address} onSelect={(p) => { onSelect(p); setAddress(p.address); }} />;
+    }
+    render(<Form />);
+    await type("12 Main");
+    fireEvent.click(screen.getByRole("button", { name: /City Hall/ }));
+    fireEvent.blur(screen.getByLabelText("Location"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a cleared address as empty", () => {
+    const onSelect = vi.fn();
+    render(<AddressAutocomplete label="Location" value="12 Main St" onSelect={onSelect} />);
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "" } });
+    fireEvent.blur(screen.getByLabelText("Location"));
+    expect(onSelect).toHaveBeenCalledWith({ address: "", venueName: "" });
+  });
+
+  it("says so when the network fails, and drops old suggestions", async () => {
+    let fail = false;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (fail) throw new TypeError("offline");
+      return json({ suggestions: [{ address: "12 Main St, Austin", placeName: "City Hall" }] });
+    }));
+    render(<AddressAutocomplete label="Location" value="" onSelect={() => {}} />);
+    await type("12 Main");
+    expect(screen.getByRole("button", { name: /City Hall/ })).toBeTruthy();
+    fail = true;
+    await type("99 Elm");
+    expect(screen.getByRole("status").textContent).toMatch(/Couldn't search addresses just now/);
+    expect(screen.queryByRole("button", { name: /City Hall/ })).toBeNull();
+  });
+
+  it("ties the notice to the field for screen readers", () => {
+    render(<AddressAutocomplete label="Location" value="" onSelect={() => {}} />);
+    expect(screen.getByLabelText("Location").getAttribute("aria-describedby")).toBe(screen.getByRole("status").id);
+  });
+});
+
+describe("address search route", () => {
+  it("says search isn't set up when there's no map key", async () => {
+    const res = await geocode(new Request("http://x/api/locations/geocode?q=12%20Main"));
+    expect(await res.json()).toEqual({ suggestions: [], hint: "Mapbox not configured", notReady: true });
   });
 });
