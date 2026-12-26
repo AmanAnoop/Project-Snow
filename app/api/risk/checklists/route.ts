@@ -1,23 +1,8 @@
 import { NextResponse } from "next/server";
+import { requireAnyPermission } from "@/app/api/events/permission-check";
 import { logActivity } from "@/lib/activity";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
 import { riskApprovalBlockers } from "@/lib/risk-config";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -48,10 +33,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and items required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_incidents")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_incidents"]);
+  if (denied) return denied;
 
   const insertRow: Record<string, unknown> = {
     org_id: orgId,
@@ -76,10 +59,8 @@ export async function PATCH(request: Request) {
   const { id, orgId, approved, eventId } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_incidents")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_incidents"]);
+  if (denied) return denied;
 
   // Attach a checklist that has no event to one (it's then approved from the event page).
   if (eventId !== undefined && approved === undefined) {
