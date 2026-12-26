@@ -1,4 +1,4 @@
--- 271: guests reply to an event by link, without an account (#227).
+-- 279: guests reply to an event by link, without an account (#227).
 --
 -- An officer turns on "Guests can reply by link" for one event (off by
 -- default; the chapter's fast_events switch must be on too, checked by the
@@ -18,7 +18,7 @@ ALTER TABLE public.events
   ADD COLUMN IF NOT EXISTS guest_link_replies boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.events.guest_link_replies IS
-  'Guests without an account may reply by link (migration 271). Off by default.';
+  'Guests without an account may reply by link (migration 279). Off by default.';
 
 CREATE TABLE IF NOT EXISTS public.event_guest_replies (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -122,7 +122,7 @@ BEGIN
       WHERE id = v_row.id RETURNING * INTO v_row;
   ELSE
     -- One reply at a time per event while counting, so the limit holds.
-    PERFORM pg_advisory_xact_lock(hashtextextended(p_event_id::text, 271));
+    PERFORM pg_advisory_xact_lock(hashtextextended(p_event_id::text, 279));
     IF (SELECT count(*) FROM public.event_guest_replies WHERE event_id = p_event_id) >= public.guest_reply_limit() THEN
       RETURN NULL;
     END IF;

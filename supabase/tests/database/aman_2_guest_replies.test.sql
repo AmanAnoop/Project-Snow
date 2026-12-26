@@ -1,4 +1,4 @@
--- Guests reply to an event by link (migration 271): who can reply, read and
+-- Guests reply to an event by link (migration 279): who can reply, read and
 -- let guests in, and that the address stays hidden until a guest is let in.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;

@@ -17,7 +17,7 @@ export interface GuestView {
   reply: { name: string; status: GuestReplyStatus; letIn: boolean } | null;
 }
 
-/** Reads the guest view through the server-only function (migration 271). Null when the event takes no link replies. */
+/** Reads the guest view through the server-only function (migration 279). Null when the event takes no link replies. */
 export async function loadGuestView(
   service: SupabaseClient,
   eventId: string,
@@ -25,7 +25,7 @@ export async function loadGuestView(
 ): Promise<{ orgId: string; public: GuestView } | null> {
   const { data, error } = await service.rpc("guest_reply_view", { p_event_id: eventId, p_reply_key: replyKey });
   if (error) {
-    // The function isn't there until migration 271 is applied: no link replies yet.
+    // The function isn't there until migration 279 is applied: no link replies yet.
     if (error.code === "PGRST202" || error.code === "42883") return null;
     throw error;
   }
