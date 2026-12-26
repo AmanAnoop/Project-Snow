@@ -34,6 +34,18 @@ export function usePushNotifications() {
       await navigator.serviceWorker.ready;
       const subscription = await reg.pushManager.getSubscription();
       setSubscribed(Boolean(subscription));
+      // Alerts already on in this browser: tell the server they're for whoever is
+      // signed in now, so a phone that changed hands stops getting the last person's.
+      if (subscription && Notification.permission === "granted") {
+        const json = subscription.toJSON();
+        if (json.endpoint && json.keys) {
+          void fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+          }).catch(() => null);
+        }
+      }
     } catch {
       setSubscribed(false);
     }

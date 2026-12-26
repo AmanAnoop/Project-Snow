@@ -2,7 +2,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearDeviceStore, clearThisDevice, KEPT_ON_SIGN_OUT, unsentChanges } from "@/hooks/use-sign-out";
+const signOut = vi.hoisted(() => ({ result: { error: null } as { error: unknown } }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: async () => signOut.result } }) }));
+
+import { clearDeviceStore, clearThisDevice, endSession, KEPT_ON_SIGN_OUT, unsentChanges } from "@/hooks/use-sign-out";
 
 /** A Storage with real key order, like the browser's. */
 function memoryStore(entries: Record<string, string> = {}) {
@@ -146,5 +149,24 @@ describe("the service worker", () => {
   it("keeps only the offline page and its icon", () => {
     expect(source).toMatch(/cache\.addAll\(\[OFFLINE_URL, "\/icons\/icon-192\.png"\]\)/);
     expect(source.match(/cache\.put|\.put\(/g)).toBeNull();
+  });
+});
+
+describe("ending the session", () => {
+  beforeEach(() => {
+    for (const name of ["sb-proj-auth-token", "sb-proj-auth-token.0", "sb-proj-auth-token.1", "other"]) document.cookie = `${name}=x; path=/`;
+  });
+
+  it("leaves cookies to the sign-out call when the server answers", async () => {
+    signOut.result = { error: null };
+    await endSession();
+    expect(document.cookie).toContain("sb-proj-auth-token=x");
+  });
+
+  it("removes the session cookies itself when offline, and nothing else", async () => {
+    signOut.result = { error: new Error("Failed to fetch") };
+    await endSession();
+    expect(document.cookie).not.toMatch(/sb-proj-auth-token/);
+    expect(document.cookie).toContain("other=x");
   });
 });

@@ -89,6 +89,22 @@ async function clearCaches(): Promise<void> {
   }
 }
 
+/** The browser keeps the session in cookies named like `sb-<project>-auth-token`, sometimes split into parts. */
+export const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
+
+/**
+ * Ends the session. When the server can't be reached the sign-out call doesn't
+ * throw; it reports an error and keeps the session, so the cookies are removed
+ * here, and the phone is signed out even with no connection.
+ */
+export async function endSession(): Promise<void> {
+  const result = await createClient().auth.signOut().catch((error: unknown) => ({ error }));
+  if (!result?.error || typeof document === "undefined") return;
+  for (const name of document.cookie.split(";").map((c) => c.split("=")[0].trim())) {
+    if (SESSION_COOKIE.test(name)) document.cookie = `${name}=; Max-Age=0; path=/`;
+  }
+}
+
 /** Everything but the session itself; call before signing out. */
 export async function clearThisDevice(): Promise<void> {
   await stopAlertsHere();
@@ -117,7 +133,7 @@ export function useSignOut() {
       if (!yes) return false;
     }
     await clearThisDevice();
-    await createClient().auth.signOut().catch(() => null);
+    await endSession();
     // A full page load, so nothing of this account stays in memory.
     window.location.assign(next);
     return true;
