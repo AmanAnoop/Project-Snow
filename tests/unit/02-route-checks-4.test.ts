@@ -160,11 +160,10 @@ describe("when the database turns a seat holder's change down", () => {
     ["returning several items", { action: "return_bulk", assignmentIds: ["as1"] }],
   ])("%s says it is still signed out and leaves the count alone", async (_name, body) => {
     const send = () => equipment.POST(request("POST", { orgId: ORG, ...body }));
-    // The person may see the item but not change it.
-    db.failOn.add("sports_equipment_assignments.update");
+    db.readOnly = ["sports_equipment_assignments"];
     expect((await send()).status).toBeGreaterThanOrEqual(400);
     expect(inStock()).toBe(0);
-    db.failOn.clear();
+    db.readOnly = [];
     expect((await send()).status).toBe(200);
     expect(inStock()).toBe(1);
   });
