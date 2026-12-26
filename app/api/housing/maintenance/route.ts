@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { createNotification } from "@/lib/notifications";
-import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL, REPAIR_PHOTO_PREFIX, repairPhotoPath } from "@/lib/housing-charges";
+import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL, repairPhotoPath } from "@/lib/housing-charges";
 import { canManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
@@ -21,14 +21,12 @@ export const POST = orgRoute(
     }),
   },
   async ({ supabase, user, orgId, role, body }) => {
-    const link = body.photoUrl?.trim() || null;
-    if (!isSafePhotoUrl(link)) return jsonError("The photo link must start with https://", 400);
-    let photoUrl = link;
+    const photoUrl = body.photoUrl?.trim() || null;
+    if (!isSafePhotoUrl(photoUrl)) return jsonError("The photo link must start with https://", 400);
+    const photoPath = body.photoPath ? repairPhotoPath(orgId, body.photoPath) : null;
     if (body.photoPath) {
-      if (link) return jsonError("Add a photo or a link, not both.", 400);
-      const path = repairPhotoPath(orgId, body.photoPath);
-      if (!path) return jsonError("That photo didn't upload. Add it again.", 400);
-      photoUrl = `${REPAIR_PHOTO_PREFIX}${path}`;
+      if (photoUrl) return jsonError("Add a photo or a link, not both.", 400);
+      if (!photoPath) return jsonError("That photo didn't upload. Add it again.", 400);
     }
 
     // Members file for a room they live in (or the common areas); officers for any room.
@@ -59,6 +57,16 @@ export const POST = orgRoute(
       .single();
     if (error) return jsonError(error.code === "23514" ? error.message : "Couldn't file the request", error.code === "23514" ? 400 : 500);
 
+    // The uploaded photo's path, kept apart from the request (migration 281).
+    let photoAttached: boolean | undefined;
+    if (photoPath) {
+      const { error: photoError } = await supabase
+        .from("maintenance_photos")
+        .insert({ request_id: data.id, org_id: orgId, path: photoPath });
+      photoAttached = !photoError;
+      if (photoError) console.error("[maintenance] photo not attached", photoError.code);
+    }
+
     // Tell the people who run the house.
     const { data: managers } = await supabase
       .from("org_members")
@@ -78,7 +86,7 @@ export const POST = orgRoute(
       });
     }
 
-    return NextResponse.json(data, { status: 201 });
+    return NextResponse.json({ ...data, ...(photoAttached === undefined ? {} : { photoAttached }) }, { status: 201 });
   },
 );
 

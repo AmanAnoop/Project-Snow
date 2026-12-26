@@ -50,6 +50,8 @@ interface Maintenance {
   priority: string;
   status: string;
   photo_url: string | null;
+  /** Present when a photo was uploaded with the request (migration 281). */
+  maintenance_photos?: { request_id: string } | Array<{ request_id: string }> | null;
   officer_note: string | null;
   created_at: string;
   resolved_at: string | null;
@@ -68,6 +70,33 @@ interface HousingContact {
 interface Member {
   id: string;
   full_name: string;
+}
+
+function hasUploadedPhoto(req: { maintenance_photos?: { request_id: string } | Array<{ request_id: string }> | null }): boolean {
+  const p = req.maintenance_photos;
+  return Array.isArray(p) ? p.length > 0 : Boolean(p);
+}
+
+/**
+ * Phone photos are often bigger than an upload can carry, so a large photo is
+ * redrawn as a JPEG at most 2000 px on its long side. If the browser can't, the
+ * original goes, and the server says if it's too big.
+ */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  if (file.size <= 2 * 1024 * 1024 || typeof createImageBitmap !== "function") return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    return blob && blob.size < file.size ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
 }
 
 const PRIORITY_COLOR: Record<string, "gray" | "yellow" | "orange" | "red"> = {
@@ -104,6 +133,8 @@ export function HousingClient() {
   const [maintPhoto, setMaintPhoto] = useState<File | null>(null);
   const [maintLinkInstead, setMaintLinkInstead] = useState(false);
   const [maintStep, setMaintStep] = useState<"" | "photo" | "request">("");
+  /** The picked photo's upload, kept so a retry doesn't upload it again. */
+  const [maintPhotoPath, setMaintPhotoPath] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [contactForm, setContactForm] = useState({
     name: "", roleLabel: "", category: "general", phone: "", email: "", notes: "",
@@ -263,12 +294,12 @@ export function HousingClient() {
   async function submitMaintenance() {
     if (!orgId || !maintForm.description.trim()) return;
     setBusy(true);
-    let photoPath: string | null = null;
-    if (maintPhoto && !maintLinkInstead) {
+    let photoPath: string | null = maintLinkInstead ? null : maintPhotoPath;
+    if (maintPhoto && !maintLinkInstead && !photoPath) {
       setMaintStep("photo");
       const form = new FormData();
       form.set("org_id", orgId);
-      form.set("file", maintPhoto);
+      form.set("file", await shrinkPhoto(maintPhoto));
       const up = await fetch("/api/housing/maintenance/photo", { method: "POST", body: form }).catch(() => null);
       const upBody = up ? await up.json().catch(() => null) : null;
       if (!up?.ok || !upBody?.photoPath) {
@@ -278,9 +309,10 @@ export function HousingClient() {
         return;
       }
       photoPath = String(upBody.photoPath);
+      setMaintPhotoPath(photoPath);
     }
     setMaintStep("request");
-    const r = await mutate("/api/housing/maintenance", {
+    const r = await mutate<{ photoAttached?: boolean }>("/api/housing/maintenance", {
       body: {
         orgId,
         description: maintForm.description,
@@ -289,15 +321,21 @@ export function HousingClient() {
         photoUrl: maintLinkInstead ? maintForm.photoUrl || null : null,
         photoPath,
       },
-    }, { success: "Maintenance request submitted" });
+    }, { success: sentMessage(photoPath) });
     setBusy(false);
     setMaintStep("");
     if (!r.ok) return;
+    if (r.data.photoAttached === false) toast.error("The request was sent, but the photo didn't attach. Tell the house manager about it, or send the photo another way.");
+    setMaintPhotoPath(null);
     setMaintOpen(false);
     setMaintForm({ description: "", priority: "medium", roomId: "", photoUrl: "" });
     setMaintPhoto(null);
     setMaintLinkInstead(false);
     load(orgId);
+  }
+
+  function sentMessage(photoPath: string | null) {
+    return photoPath ? "Maintenance request sent with the photo" : "Maintenance request submitted";
   }
 
   /** Opens a repair photo through a short link made after checking who's asking. */
@@ -570,7 +608,7 @@ export function HousingClient() {
                           {room ? `Room #${room.room_number}` : "Common area"} · {formatInZone(req.created_at, "date", orgTimeZone)}
                           {req.resolved_at ? ` · done ${formatInZone(req.resolved_at, "date", orgTimeZone)}` : ""}
                         </p>
-                        {req.photo_url && (
+                        {(req.photo_url || hasUploadedPhoto(req)) && (
                           <button type="button" onClick={() => void openRepairPhoto(req.id)} className="inline-flex min-h-11 items-center text-xs text-primary hover:underline">View photo</button>
                         )}
                         {req.officer_note && !canHandleMaintenance && (
@@ -611,6 +649,7 @@ export function HousingClient() {
               const mine = [...myRoomIds][0] ?? "";
               setMaintForm({ description: "", priority: "medium", roomId: mine, photoUrl: "" });
               setMaintPhoto(null);
+              setMaintPhotoPath(null);
               setMaintLinkInstead(false);
               setMaintOpen(true);
             }}
@@ -793,7 +832,7 @@ export function HousingClient() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-control file:border file:border-border file:bg-bg-raised file:px-3"
-                onChange={(e) => setMaintPhoto(e.target.files?.[0] ?? null)}
+                onChange={(e) => { setMaintPhoto(e.target.files?.[0] ?? null); setMaintPhotoPath(null); }}
               />
               <p className="text-xs text-muted">Only you and the officers who handle repairs can see it.</p>
             </div>
@@ -801,7 +840,7 @@ export function HousingClient() {
           <button
             type="button"
             className="inline-flex min-h-11 items-center text-xs text-muted underline"
-            onClick={() => { setMaintLinkInstead(!maintLinkInstead); setMaintPhoto(null); setMaintForm({ ...maintForm, photoUrl: "" }); }}
+            onClick={() => { setMaintLinkInstead(!maintLinkInstead); setMaintPhoto(null); setMaintPhotoPath(null); setMaintForm({ ...maintForm, photoUrl: "" }); }}
           >
             {maintLinkInstead ? "Add a photo from this device instead" : "Paste a link instead"}
           </button>

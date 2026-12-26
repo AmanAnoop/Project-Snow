@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { REPAIR_PHOTO_PREFIX, repairPhotoKind, repairPhotoPath } from "@/lib/housing-charges";
+import { repairPhotoPath } from "@/lib/housing-charges";
 
 type Row = Record<string, unknown>;
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -83,7 +83,8 @@ beforeEach(() => {
       member("u-sus", "vice_president", "suspended"),
       member("u-other", "owner", "active", OTHER),
     ],
-    maintenance_requests: [{ id: REQ, org_id: ORG, submitted_by: "u-alex", photo_url: `${REPAIR_PHOTO_PREFIX}${PATH}` }],
+    maintenance_requests: [{ id: REQ, org_id: ORG, submitted_by: "u-alex", photo_url: null }],
+    maintenance_photos: [{ request_id: REQ, org_id: ORG, path: PATH }],
   };
 });
 
@@ -96,12 +97,6 @@ describe("repair photo paths", () => {
     expect(repairPhotoPath(ORG, `${ORG}/maintenance/${FILE_ID}.gif`)).toBeNull();
   });
 
-  it("tells an upload from an older link", () => {
-    expect(repairPhotoKind(`${REPAIR_PHOTO_PREFIX}${PATH}`)).toBe("upload");
-    expect(repairPhotoKind("https://example.com/leak.jpg")).toBe("link");
-    expect(repairPhotoKind("javascript:alert(1)")).toBeNull();
-    expect(repairPhotoKind(null)).toBeNull();
-  });
 });
 
 describe("uploading a repair photo", () => {
@@ -138,10 +133,14 @@ describe("filing a request with the photo", () => {
       body: JSON.stringify({ orgId: ORG, description: "Leak under the sink", ...body }),
     }), ctx);
 
-  it("saves the uploaded photo's path, never a link", async () => {
+  it("keeps the uploaded photo's path beside the request, never a link", async () => {
     tables.maintenance_requests = [];
-    expect((await file({ photoPath: PATH })).status).toBe(201);
-    expect(tables.maintenance_requests[0]).toMatchObject({ photo_url: `${REPAIR_PHOTO_PREFIX}${PATH}`, submitted_by: "u-alex" });
+    tables.maintenance_photos = [];
+    const res = await file({ photoPath: PATH });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ photoAttached: true });
+    expect(tables.maintenance_requests[0]).toMatchObject({ photo_url: null, submitted_by: "u-alex" });
+    expect(tables.maintenance_photos).toEqual([{ id: "new", request_id: "new", org_id: ORG, path: PATH }]);
   });
 
   it("refuses a path from another chapter or folder, and a photo with a link", async () => {
@@ -185,6 +184,7 @@ describe("opening a repair photo", () => {
 
   it("an older pasted link is passed back as it was", async () => {
     tables.maintenance_requests[0].photo_url = "https://example.com/leak.jpg";
+    tables.maintenance_photos = [];
     expect((await (await open()).json()).url).toBe("https://example.com/leak.jpg");
     expect(signed).toEqual([]);
   });

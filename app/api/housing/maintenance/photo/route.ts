@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { canUpdateMaintenance } from "@/lib/housing-access";
-import { repairPhotoKind } from "@/lib/housing-charges";
+import { isSafePhotoUrl } from "@/lib/housing-charges";
 import { createPrivateFileLink, uploadPrivateFile } from "@/lib/supabase/private-files";
 
 /**
  * Repair photos (#263). A member uploads a photo with their request; it goes
  * to the private photos bucket under the chapter's maintenance folder, and
- * the request saves its path, never a link. Opening it makes a link that
+ * maintenance_photos keeps its path, never a link. Opening it makes a link that
  * lasts ten minutes, only for the person who filed the request and the
  * officers who handle repairs.
  */
@@ -53,12 +53,20 @@ export const GET = orgRoute(
     const mayView = row.submitted_by === user.id || canUpdateMaintenance(role);
     if (!mayView) return jsonError("You don't have permission to open this photo.", 403);
 
-    const kind = repairPhotoKind(row.photo_url);
-    if (kind === "link") return NextResponse.json({ url: row.photo_url });
-    if (kind !== "upload") return jsonError("This request has no photo.", 404);
+    // An uploaded photo (migration 281), shown only to those who can see the request.
+    const { data: photo } = await supabase
+      .from("maintenance_photos")
+      .select("path")
+      .eq("request_id", row.id)
+      .maybeSingle();
+    if (!photo?.path) {
+      // An older request with a pasted link.
+      if (row.photo_url && isSafePhotoUrl(row.photo_url)) return NextResponse.json({ url: row.photo_url });
+      return jsonError("This request has no photo.", 404);
+    }
     const link = await createPrivateFileLink(supabase, {
       bucket: "photos",
-      stored: row.photo_url,
+      stored: String(photo.path),
       owner: { orgId: String(row.org_id) },
       canView: mayView,
     });
