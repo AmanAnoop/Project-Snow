@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { createNotification } from "@/lib/notifications";
-import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL } from "@/lib/housing-charges";
+import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL, REPAIR_PHOTO_PREFIX, repairPhotoPath } from "@/lib/housing-charges";
 import { canManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
@@ -16,11 +16,20 @@ export const POST = orgRoute(
       roomId: uuid.nullish(),
       priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
       photoUrl: z.string().trim().max(2000).nullish(),
+      /** The path the photo upload route returned. */
+      photoPath: z.string().trim().max(200).nullish(),
     }),
   },
   async ({ supabase, user, orgId, role, body }) => {
-    const photoUrl = body.photoUrl?.trim() || null;
-    if (!isSafePhotoUrl(photoUrl)) return jsonError("The photo link must start with https://", 400);
+    const link = body.photoUrl?.trim() || null;
+    if (!isSafePhotoUrl(link)) return jsonError("The photo link must start with https://", 400);
+    let photoUrl = link;
+    if (body.photoPath) {
+      if (link) return jsonError("Add a photo or a link, not both.", 400);
+      const path = repairPhotoPath(orgId, body.photoPath);
+      if (!path) return jsonError("That photo didn't upload. Add it again.", 400);
+      photoUrl = `${REPAIR_PHOTO_PREFIX}${path}`;
+    }
 
     // Members file for a room they live in (or the common areas); officers for any room.
     if (body.roomId && !canUpdateMaintenance(role)) {

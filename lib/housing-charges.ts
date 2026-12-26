@@ -331,6 +331,23 @@ export function canMoveMaintenance(from: string, to: string): boolean {
   return (allowed[from] ?? []).includes(to);
 }
 
+/** A repair photo uploaded to the private photos bucket is saved with this in front of its path. */
+export const REPAIR_PHOTO_PREFIX = "storage:photos/";
+const REPAIR_PHOTO_RE = /^([0-9a-f-]{36})\/maintenance\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+
+/** The bucket path of a repair photo this chapter uploaded, or null. */
+export function repairPhotoPath(orgId: string, path: string | null | undefined): string | null {
+  const m = path ? REPAIR_PHOTO_RE.exec(path) : null;
+  return m && m[1] === orgId.toLowerCase() ? path! : null;
+}
+
+/** Where a repair photo lives: an uploaded file, an older pasted link, or nothing. */
+export function repairPhotoKind(stored: string | null | undefined): "upload" | "link" | null {
+  if (!stored) return null;
+  if (stored.startsWith(REPAIR_PHOTO_PREFIX)) return "upload";
+  return isSafePhotoUrl(stored) ? "link" : null;
+}
+
 export function isSafePhotoUrl(v: string | null | undefined): boolean {
   if (!v) return true;
   return /^https:\/\/[^\s]{1,2000}$/.test(v.trim());
