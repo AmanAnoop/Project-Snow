@@ -76,6 +76,8 @@ const SANCTION_OPTIONS = [
 export default function StandardsPage() {
   const [cases, setCases] = useState<StandardsCase[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  /** Everyone on the roster, whatever their status: a case can name an advisor or an alum too. Null when it didn't load. */
+  const [everyone, setEveryone] = useState<Member[] | null>(null);
   const [loading, setLoading] = useState(true);
   const { orgId, role, loading: orgLoading } = useOrg();
   const router = useRouter();
@@ -133,6 +135,7 @@ export default function StandardsPage() {
       restorative_actions: (c.restorative_actions ?? []) as RestorativeAction[],
     })));
     setMembers(memberData as Member[]);
+    setEveryone(memberRes.ok ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
     setLoading(false);
   }, []);
 
@@ -182,7 +185,17 @@ export default function StandardsPage() {
     setNamedFor(target);
   }
 
+  /** Who can be named. People already named are always listed, so saving never drops one by accident. */
+  function peopleToName(): Array<{ id: string; name: string }> {
+    const respondent = namedFor === "new" ? form.respondentId : selected?.respondent_id;
+    const already = namedFor === "new" ? form.namedMemberIds : selected?.named_member_ids ?? [];
+    const listed = (everyone ?? []).filter((m) => m.id !== respondent).map((m) => ({ id: m.id, name: m.full_name }));
+    const known = new Set(listed.map((m) => m.id));
+    return [...listed, ...already.filter((id) => !known.has(id)).map((id) => ({ id, name: "Former member" }))];
+  }
+
   async function saveNamed() {
+    if (!everyone) return;
     if (namedFor === "new") {
       setForm({ ...form, namedMemberIds: namedIds, panelMemberId: namedIds.includes(form.panelMemberId) ? "" : form.panelMemberId });
     } else {
@@ -196,7 +209,7 @@ export default function StandardsPage() {
 
   /** "Pat Doe, Sam Lee" */
   function namesOf(ids: string[]): string {
-    return ids.map((id) => members.find((m) => m.id === id)?.full_name ?? "Former member").join(", ");
+    return ids.map((id) => everyone?.find((m) => m.id === id)?.full_name ?? "Former member").join(", ");
   }
 
   async function patchCase(updates: Record<string, unknown>): Promise<boolean> {
@@ -446,12 +459,13 @@ export default function StandardsPage() {
             onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "", namedMemberIds: form.namedMemberIds.filter((id) => id !== e.target.value), panelMemberId: form.panelMemberId === e.target.value ? "" : form.panelMemberId })}
             options={[
               { value: "", label: "Anonymous / not listed" },
-              ...members.map((m) => ({ value: m.id, label: m.full_name })),
+              ...(everyone ?? []).map((m) => ({ value: m.id, label: m.full_name })),
             ]}
           />
           {!form.respondentId && (
             <Input
               label="Respondent name (if not on roster)"
+              hint="If they're on the roster, pick them above. Then another officer handles the case."
               value={form.respondentName}
               onChange={(e) => setForm({ ...form, respondentName: e.target.value })}
             />
@@ -643,18 +657,23 @@ export default function StandardsPage() {
         footer={
           <>
             <Button size="lg" variant="secondary" onClick={() => setNamedFor(null)}>Cancel</Button>
-            <Button size="lg" loading={savingNamed} onClick={saveNamed}>{namedFor === "new" ? "Done" : "Save people"}</Button>
+            <Button size="lg" loading={savingNamed} onClick={saveNamed} disabled={!everyone}>{namedFor === "new" ? "Done" : "Save people"}</Button>
           </>
         }
       >
-        <PeoplePicker
-          label="Who else does this case name?"
-          people={members
-            .filter((m) => m.id !== (namedFor === "new" ? form.respondentId : selected?.respondent_id))
-            .map((m) => ({ id: m.id, name: m.full_name }))}
-          value={namedIds}
-          onChange={setNamedIds}
-        />
+        {everyone ? (
+          <PeoplePicker
+            label="Who else does this case name?"
+            people={peopleToName()}
+            value={namedIds}
+            onChange={setNamedIds}
+          />
+        ) : (
+          <div role="alert" className="space-y-2">
+            <p className="text-sm">The roster didn&apos;t load, so people can&apos;t be changed right now.</p>
+            <Button size="lg" variant="secondary" onClick={() => orgId && load(orgId)}>Try again</Button>
+          </div>
+        )}
       </Modal>
 
       <Modal
