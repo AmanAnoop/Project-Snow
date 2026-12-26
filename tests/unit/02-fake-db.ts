@@ -25,6 +25,8 @@ export interface FakeDb {
   writes: Write[];
   /** `table.op` that should fail, e.g. "payment_items.update". */
   failOn: Set<string>;
+  /** Tables whose rows the signed-in person can't see or change. */
+  hidden?: string[];
   /** Permissions the signed-in person holds through a seat today. */
   seats?: Permission[];
 }
@@ -62,7 +64,8 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
         rows.push(...added);
         return { data: added, error: null };
       }
-      const matched = rows.filter((row) => tests.every((test) => test(row)));
+      const hidden = client === "user" && (db.hidden ?? []).includes(table);
+      const matched = hidden ? [] : rows.filter((row) => tests.every((test) => test(row)));
       if (op === "delete") db.tables[table] = rows.filter((row) => !matched.includes(row));
       if (op === "update") matched.forEach((row) => Object.assign(row, values));
       return { data: matched, error: null };

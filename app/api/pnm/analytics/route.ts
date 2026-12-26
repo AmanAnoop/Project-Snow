@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -13,6 +14,8 @@ export async function GET(request: Request) {
 
   const denied = await requireAnyPermission(supabase, orgId, ["view_recruitment", "manage_recruitment"]);
   if (denied) return denied;
+  const hidden = await refuseIfHidden(supabase, "pnm_leads", orgId);
+  if (hidden) return hidden;
 
   const { data: leads } = await supabase
     .from("pnm_leads")

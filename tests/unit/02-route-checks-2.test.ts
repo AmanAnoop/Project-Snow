@@ -1,7 +1,7 @@
-import { beforeEach, describe, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleName } from "@/lib/permissions";
 import { createFakeDb, fakeClient, type FakeDb } from "./02-fake-db";
-import { ALL_ROLES, checkRouteAccess, ORG, request, type RouteAccess } from "./02-route-access";
+import { ALL_ROLES, checkRouteAccess, ORG, request, signInAs, type RouteAccess } from "./02-route-access";
 
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({
@@ -120,4 +120,28 @@ describe("read the new member modules", () => {
     name: "", roles: ALL_ROLES, seats: [], anyMember: true,
     call: () => modules.GET(request("GET", undefined, `?org_id=${ORG}`)),
   }, reset);
+});
+
+describe("when the database hides the rows from a seat holder", () => {
+  beforeEach(() => {
+    signInAs(db, "general_member");
+    db.seats = ["manage_recruitment", "manage_nme"];
+    db.hidden = ["pnm_leads", "pnm_relationships", "nme_modules"];
+  });
+
+  it.each([
+    ["recruitment numbers", () => analytics.GET(request("GET", undefined, `?org_id=${ORG}`)), 403],
+    ["evaluations", () => evaluations.GET(request("GET", undefined, `?org_id=${ORG}`)), 403],
+    ["who knows a recruit", () => relationships.GET(request("GET", undefined, `?org_id=${ORG}&pnm_id=pnm1`)), 403],
+    ["working out every match", () => bulkMatches.POST(request("POST", { orgId: ORG })), 403],
+    ["removing a connection", () => relationships.DELETE(request("DELETE", undefined, "?id=rel1")), 404],
+    ["deleting a module", () => modules.DELETE(request("DELETE", undefined, `?org_id=${ORG}&id=mod1`)), 404],
+  ])("%s says no instead of showing nothing or success", async (_name, call, status) => {
+    expect((await call()).status).toBe(status);
+  });
+
+  it("still shows a chapter with no recruits yet as empty", async () => {
+    db.tables.pnm_leads = [];
+    expect((await analytics.GET(request("GET", undefined, `?org_id=${ORG}`))).status).toBe(200);
+  });
 });

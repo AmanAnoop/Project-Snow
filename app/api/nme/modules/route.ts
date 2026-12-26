@@ -121,7 +121,9 @@ export async function DELETE(request: Request) {
   const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
   if (denied) return denied;
 
-  const { error } = await supabase.from("nme_modules").delete().eq("id", id).eq("org_id", orgId);
+  const { data: removed, error } = await supabase
+    .from("nme_modules").delete().eq("id", id).eq("org_id", orgId).select("id");
   if (error) return dbError(error, { where: "nme.modules.DELETE" });
+  if (!removed?.length) return NextResponse.json({ error: "We couldn't delete that module." }, { status: 404 });
   return NextResponse.json({ success: true });
 }

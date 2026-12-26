@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { rankRushMatches, type MemberRushProfile, type RushProfile } from "@/lib/rush-matcher";
@@ -13,6 +14,8 @@ export async function POST(request: Request) {
 
   const denied = await requirePermission(supabase, orgId, "manage_recruitment");
   if (denied) return denied;
+  const hidden = await refuseIfHidden(supabase, "pnm_leads", orgId);
+  if (hidden) return hidden;
 
   const [{ data: pnms }, { data: members }] = await Promise.all([
     supabase.from("pnm_leads").select("id, full_name, interests, tags, major, hometown, class_year, referral_source, active_member_connection").eq("org_id", orgId),

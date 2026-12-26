@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
@@ -26,6 +27,8 @@ export async function GET(request: Request) {
 
   const denied = await requireAnyPermission(supabase, orgId, ["view_recruitment", "manage_recruitment"]);
   if (denied) return denied;
+  const hidden = await refuseIfHidden(supabase, "pnm_leads", orgId);
+  if (hidden) return hidden;
 
   const { data: relationships, error } = await supabase
     .from("pnm_relationships")
@@ -144,7 +147,8 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-  const { error } = await supabase.from("pnm_relationships").delete().eq("id", id);
+  const { data: removed, error } = await supabase.from("pnm_relationships").delete().eq("id", id).select("id");
   if (error) return dbError(error, { where: "pnm.relationships.DELETE" });
+  if (!removed?.length) return NextResponse.json({ error: "We couldn't remove that connection." }, { status: 404 });
   return NextResponse.json({ success: true });
 }
