@@ -13,6 +13,7 @@ import {
   type HouseTemplate,
   type RoomBox,
 } from "@/lib/board/house-layout";
+import type { RentChange, RentTerms } from "@/lib/housing-charges";
 
 /**
  * House builder (#261): draw the house as floors on a grid and put rooms on
@@ -44,6 +45,8 @@ type RentChoice = {
   memberId: string;
   roomId: string;
   message: string;
+  /** The exact old and new rent on the screen, sent back with "Use the new rent". */
+  terms: { from: RentTerms; to: RentTerms };
   /** The old rent, when it can be kept as is. */
   keep: { amount: number; period: "monthly" | "semester" } | null;
 };
@@ -313,7 +316,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
   }
 
   /** Gives a waiting member a bed in a room from today, asking first if their rent would change. */
-  async function placePerson(memberId: string, roomId: string, rent?: { confirm?: boolean; keep?: RentChoice["keep"] }) {
+  async function placePerson(memberId: string, roomId: string, rent?: { agreed?: RentChoice["terms"]; keep?: RentChoice["keep"] }) {
     if (!people || busyRef.current) return;
     const room = roomById.get(roomId);
     const name = people.waiting.find((w) => w.memberId === memberId)?.name ?? "This member";
@@ -333,7 +336,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
         roomId,
         memberId,
         moveIn: people.today,
-        confirmRentChange: rent?.confirm ?? false,
+        confirmedRent: rent?.agreed ?? null,
         ...(rent?.keep ? { rentAmount: rent.keep.amount, rentPeriod: rent.keep.period } : {}),
       }),
     }).catch(() => null);
@@ -348,12 +351,12 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
       return;
     }
     const error: string = body?.error ?? (res ? "Couldn't give them the room. Try again." : "Couldn't reach the server. Check your connection and try again.");
-    if (res?.status === 409 && error.startsWith("Rent goes from")) {
-      const from = body?.rentChange?.from as { amount: number | null; period: "monthly" | "semester"; fromRoom: boolean } | undefined;
-      const keep = from && from.amount != null && (from.period === "monthly" || !from.fromRoom) ? { amount: from.amount, period: from.period } : null;
-      const message = error.replace(/ Confirm the new rent or keep the old one\.$/, "");
-      setRentChoice({ memberId, roomId, message, keep });
-      say(`${message} Choose the rent to finish.`);
+    if (res?.status === 409 && body?.rentChange) {
+      // Also the answer when a price changed after the officer chose: the new amounts, asked again.
+      const { from, to, message } = body.rentChange as RentChange;
+      const keep = from.amount != null && (from.period === "monthly" || !from.fromRoom) ? { amount: from.amount, period: from.period } : null;
+      setRentChoice({ memberId, roomId, message, terms: { from, to }, keep });
+      say(`${rent ? "The rent changed since you looked. " : ""}${message} Choose the rent to finish.`);
       focusLater(() => rentChoiceRef.current?.querySelector<HTMLElement>("button")?.focus());
       return;
     }
@@ -526,7 +529,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {
                   Keep the old rent
                 </Button>
               )}
-              <Button size="lg" variant="secondary" disabled={busy} onClick={() => void placePerson(rentChoice.memberId, rentChoice.roomId, { confirm: true })}>
+              <Button size="lg" variant="secondary" disabled={busy} onClick={() => void placePerson(rentChoice.memberId, rentChoice.roomId, { agreed: rentChoice.terms })}>
                 Use the new rent
               </Button>
               <Button size="lg" variant="secondary" onClick={() => pickPerson(null)}>Cancel</Button>

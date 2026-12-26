@@ -144,6 +144,7 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.housing_room_spots_bump() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.housing_layouts_guard(), public.housing_room_spots_guard() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS housing_room_spots_bump ON public.housing_room_spots;
 CREATE TRIGGER housing_room_spots_bump AFTER INSERT OR UPDATE OR DELETE ON public.housing_room_spots
