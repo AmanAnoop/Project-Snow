@@ -7,23 +7,31 @@ import { Button } from "@/components/ui/button";
 import { QuickChoices, QuickSheet } from "@/components/ui/quick-sheet";
 import { usePermissions } from "@/hooks/use-permissions";
 import { createOptionsFor, type CreateKind, type CreateOption } from "@/lib/sidebar-create";
+import type { Permission } from "@/lib/permissions";
 
 interface CreateAccess {
   options: CreateOption[];
   /** True until this person's permissions have loaded. */
   loading: boolean;
+  can: (permission: Permission) => boolean;
 }
 
 const CreateAccessContext = createContext<CreateAccess | null>(null);
 
 /**
- * Looks up once what this person can make, for every Create button under it.
- * Put it inside ActiveOrgProvider so the lookup uses the chapter the page shows.
+ * Looks up once what this person can do, for the Create button and the short
+ * menu under it. Put it inside ActiveOrgProvider so the lookup uses the chapter
+ * the page shows. Only mounted with `short_menu` on.
  */
 export function CreateAccessProvider({ orgType, featureFlags, children }: { orgType: string; featureFlags: Record<string, boolean>; children: React.ReactNode }) {
   const { can, loading } = usePermissions();
   const options = createOptionsFor(orgType, can, featureFlags);
-  return <CreateAccessContext.Provider value={{ options, loading }}>{children}</CreateAccessContext.Provider>;
+  return <CreateAccessContext.Provider value={{ options, loading, can }}>{children}</CreateAccessContext.Provider>;
+}
+
+/** This person's access for the shell, or null when `short_menu` is off. */
+export function useShellAccess(): CreateAccess | null {
+  return useContext(CreateAccessContext);
 }
 
 interface CreateButtonProps {
