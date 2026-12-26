@@ -14,7 +14,7 @@
   --color-text-primary: #1B1B1A;
   --color-text-secondary: #63625D;
   /* 4.5:1 on white; the previous value failed contrast. */
-  --color-text-tertiary: #77746C;
+  --color-text-tertiary: #706D66;
   /* Light text on org primary, sidebar, and other saturated surfaces */
   --color-text-inverse: #F7F6F3;
   --color-text-on-brand: #F7F6F3;
@@ -30,7 +30,7 @@
   --space-6: 32px;
 
   --color-success: #2D6A4F;
-  --color-warning: #B45309;
+  --color-warning: #A14A07;
   --color-error: #9B1C1C;
   --color-info: #1E40AF;
 
