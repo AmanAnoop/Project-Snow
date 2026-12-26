@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ActionSearch } from "@/components/layout/action-search";
 import { CreateButton, useShellAccess } from "@/components/layout/create-button";
 import { buildShortMenu, pageGroupFor } from "@/lib/sidebar-short-menu";
 import { usePathname, useRouter } from "next/navigation";
@@ -371,6 +372,12 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       {featureFlags?.short_menu === true && !mobile && (
         <div style={{ padding: "12px 12px 0" }}>
           <CreateButton variant="sidebar" />
+        </div>
+      )}
+
+      {featureFlags?.action_search === true && (
+        <div style={{ padding: "12px 12px 0" }}>
+          <ActionSearch key={org?.id ?? "none"} shortcuts={!mobile} orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
         </div>
       )}
 
