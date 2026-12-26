@@ -11,7 +11,7 @@ export function GettingStarted({ steps }: { steps: SetupStep[] }) {
 
   return (
     <Section title="Finish setting up" action={<span className="text-xs text-muted">{doneCount} of {steps.length} done</span>}>
-      <ProgressBar value={doneCount} max={steps.length} className="mt-3" />
+      <ProgressBar value={doneCount} max={steps.length} ariaLabel="Setup steps done" className="mt-3" />
       <ul className="m-0 mt-1 list-none p-0">
         {incomplete.map((step) => (
           <li key={step.id}>
