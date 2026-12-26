@@ -1,20 +1,27 @@
 import { collectPages, cronJob, notifyOnce } from "@/lib/cron-auth";
+import { formRemindersOn, remindsToday } from "@/lib/cron-form-reminders";
 import { resolveTimeZone, todayInZone } from "@/lib/datetime";
 
 export const GET = cronJob("forms-due", async (supabase) => {
   const orgs = await collectPages((first, last) => supabase.from("organizations")
-    .select("id, timezone").order("id").range(first, last));
+    .select("id, timezone, settings").order("id").range(first, last));
   const now = new Date();
   let reminded = 0;
 
   for (const org of orgs) {
-    const forms = await collectPages((first, last) => supabase.from("forms")
-      .select("id, title").eq("org_id", org.id).eq("is_required", true).order("id").range(first, last));
+    if (!formRemindersOn(org.settings)) continue;
+    const zone = resolveTimeZone(org.timezone);
+    const today = todayInZone(zone, now);
+    const required = await collectPages((first, last) => supabase.from("forms")
+      .select("id, title, due_date, created_at").eq("org_id", org.id).eq("is_required", true).order("id").range(first, last));
+    const forms = required.filter((form) => remindsToday({
+      dueDate: form.due_date,
+      createdDay: form.created_at ? todayInZone(zone, new Date(form.created_at)) : null,
+    }, today));
     if (!forms.length) continue;
     const members = await collectPages((first, last) => supabase.from("member_profiles")
       .select("id, user_id").eq("org_id", org.id).in("membership_status", ["active", "new_member"])
       .not("user_id", "is", null).order("id").range(first, last));
-    const today = todayInZone(resolveTimeZone(org.timezone), now);
 
     for (let offset = 0; offset < members.length; offset += 100) {
       const batch = members.slice(offset, offset + 100);
