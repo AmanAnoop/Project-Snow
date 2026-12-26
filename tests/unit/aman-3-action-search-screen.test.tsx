@@ -21,6 +21,9 @@ vi.mock("@/lib/supabase/client", () => ({
   }),
 }));
 
+let peopleResult: () => Promise<{ data: unknown; error: unknown }> = async () => ({ data: [{ id: "m1", full_name: "Riley Chen" }], error: null });
+vi.mock("@/lib/supabase/paging", () => ({ fetchAllRows: () => peopleResult() }));
+
 import { ActionSearch } from "@/components/layout/action-search";
 
 function show(shortcuts = true) {
@@ -32,6 +35,7 @@ beforeEach(() => {
   access.loading = false;
   access.perms = new Set(["view_roster"]);
   failReads = false;
+  peopleResult = async () => ({ data: [{ id: "m1", full_name: "Riley Chen" }], error: null });
 });
 afterEach(() => cleanup());
 
@@ -87,19 +91,59 @@ describe("search dialog", () => {
     expect(screen.queryByText("Admin")).toBeNull();
   });
 
-  it("says so when people and events can't load, and still finds pages", async () => {
+  it("says so when people and events can't load, still finds pages, and can try again", async () => {
     failReads = true;
     show();
     fireEvent.click(screen.getByRole("button", { name: /search/i }));
-    expect(await screen.findByText("Couldn't load people and events. Pages and actions still work.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load people and events. Pages and actions still work.", { selector: "span" })).toBeTruthy();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "events" } });
     expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("Events"))).toBe(true);
+    failReads = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "riley" } });
+    await waitFor(() => expect(screen.getAllByRole("option")[0].textContent).toContain("Riley Chen"));
   });
 
-  it("says when nothing matches", () => {
+  it("doesn't say nothing was found while people are still loading", async () => {
+    let finish: (v: { data: unknown; error: unknown }) => void = () => {};
+    peopleResult = () => new Promise((resolve) => { finish = resolve; });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /search/i }));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "riley" } });
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading people and events…");
+    finish({ data: [{ id: "m1", full_name: "Riley Chen" }], error: null });
+    await waitFor(() => expect(screen.getAllByRole("option")[0].textContent).toContain("Riley Chen"));
+  });
+
+  it("starts with the first result highlighted each time it opens", async () => {
+    show();
+    const button = screen.getByRole("button", { name: /search/i });
+    fireEvent.click(button);
+    const box = screen.getByRole("combobox");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/tasks");
+    fireEvent.click(button);
+    expect(screen.getByRole("combobox").getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0].id);
+  });
+
+  it("never highlights past the end of a short list", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /search/i }));
+    const box = screen.getByRole("combobox");
+    fireEvent.change(box, { target: { value: "zzzz" } });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.change(box, { target: { value: "" } });
+    expect(box.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0].id);
+  });
+
+  it("says when nothing matches", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: /search/i }));
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "zzzz" } });
-    expect(screen.getByText("Nothing found for “zzzz”.")).toBeTruthy();
+    expect(await screen.findByText("Nothing found for “zzzz”.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Nothing found for zzzz.");
   });
 });

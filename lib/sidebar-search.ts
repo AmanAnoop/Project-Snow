@@ -1,5 +1,7 @@
 import type { Permission } from "@/lib/permissions";
 import type { SidebarSectionDef } from "@/lib/sidebar-navigation";
+import { DEFAULT_FEATURE_FLAGS } from "@/lib/platform-feature-flags";
+import { isPathAllowedByFeatureFlags } from "@/lib/platform-feature-routes";
 
 /**
  * Search that finds people, events and pages, and starts common actions.
@@ -17,37 +19,49 @@ export interface SearchResult {
   href: string;
 }
 
-/** Officer pages: search shows each only to people with one of these permissions. */
+/**
+ * Pages only officers can use: a plain member gets a locked or empty page.
+ * Search shows each only to people with one of these permissions. Pages that
+ * have a member part too (risk reports, new member modules, your standards,
+ * bid votes) stay findable for everyone.
+ */
 export const OFFICER_PAGES: Record<string, Permission[]> = {
+  // Greek
   "/admin": ["manage_org_settings"],
   "/reports": ["view_reports"],
-  "/transition": ["manage_org_settings", "manage_payments", "manage_events", "manage_recruitment", "manage_incidents"],
+  "/transition": ["manage_tasks"],
   "/health": ["manage_org_settings", "view_reports"],
   "/finance": ["manage_budget", "manage_payments", "view_payments"],
-  "/pnm": ["view_recruitment", "manage_recruitment"],
-  "/nme": ["manage_nme"],
-  "/risk": ["view_incidents", "manage_incidents"],
-  "/standards": ["view_standards", "manage_standards"],
   "/vendors": ["manage_vendors"],
   "/alumni": ["manage_alumni"],
   "/social-calendar": ["manage_social"],
   "/social-assets": ["manage_social"],
   "/social-collab": ["manage_social"],
   "/interchapter": ["manage_interchapter"],
+  // Sports
+  "/injuries": ["view_injuries"],
+  "/tryouts": ["manage_tryouts"],
+  "/coaches": ["edit_roster"],
+  // Club
+  "/club/membership": ["edit_roster"],
 };
 
 interface ActionDef {
   id: string;
   label: string;
+  detail?: string;
   /** Other words people use for it. */
   words: string[];
   href: string;
   permission?: Permission;
 }
 
-/** Each action opens the place it is done, with its form open where the page supports it. */
+/**
+ * Each action opens the page where it is done. `?new=1` opens the form at once
+ * once that page reads it (pull request #482); until then the page just opens.
+ */
 const ACTIONS: ActionDef[] = [
-  { id: "remind-unpaid", label: "Remind unpaid members", words: ["remind", "unpaid", "dues", "late", "owe", "nudge"], href: "/payments", permission: "manage_payments" },
+  { id: "remind-unpaid", label: "Remind unpaid members", detail: "Opens Dues, where Remind is", words: ["remind", "unpaid", "dues", "late", "owe", "nudge"], href: "/payments", permission: "manage_payments" },
   { id: "new-charge", label: "New charge", words: ["charge", "bill", "dues", "fee", "invoice"], href: "/payments?new=1", permission: "manage_payments" },
   { id: "new-event", label: "New event", words: ["event", "create", "schedule", "party", "meeting"], href: "/events/new", permission: "manage_events" },
   { id: "message", label: "Message someone", words: ["message", "text", "dm", "chat", "write"], href: "/chats?new=1" },
@@ -56,13 +70,23 @@ const ACTIONS: ActionDef[] = [
 ];
 
 /** With nothing typed: the actions this person can start. */
-export function actionsFor(can: (permission: Permission) => boolean): SearchResult[] {
-  return ACTIONS.filter((action) => !action.permission || can(action.permission)).map((action) => ({
-    id: `action-${action.id}`,
-    kind: "action" as const,
-    label: action.label,
-    href: action.href,
-  }));
+function allowedActions(can: (permission: Permission) => boolean, featureFlags: Record<string, boolean>): ActionDef[] {
+  const flags = { ...DEFAULT_FEATURE_FLAGS, ...featureFlags };
+  return ACTIONS.filter(
+    (action) => (!action.permission || can(action.permission)) && isPathAllowedByFeatureFlags(action.href.split("?")[0], flags),
+  );
+}
+
+const actionResult = (action: ActionDef): SearchResult => ({
+  id: `action-${action.id}`,
+  kind: "action",
+  label: action.label,
+  detail: action.detail,
+  href: action.href,
+});
+
+export function actionsFor(can: (permission: Permission) => boolean, featureFlags: Record<string, boolean> = {}): SearchResult[] {
+  return allowedActions(can, featureFlags).map(actionResult);
 }
 
 function normalize(text: string) {
@@ -100,15 +124,19 @@ export function canOpenPage(href: string, can: (permission: Permission) => boole
   return !needs || needs.some(can);
 }
 
-export function searchAll(query: string, sources: SearchSources, can: (permission: Permission) => boolean): SearchResult[] {
+export function searchAll(
+  query: string,
+  sources: SearchSources,
+  can: (permission: Permission) => boolean,
+  featureFlags: Record<string, boolean> = {},
+): SearchResult[] {
   const scored: Array<{ result: SearchResult; score: number }> = [];
   const push = (result: SearchResult, score: number) => {
     if (score > 0) scored.push({ result, score });
   };
 
-  for (const action of ACTIONS) {
-    if (action.permission && !can(action.permission)) continue;
-    push({ id: `action-${action.id}`, kind: "action", label: action.label, href: action.href }, matchScore(query, action.label, ...action.words));
+  for (const action of allowedActions(can, featureFlags)) {
+    push(actionResult(action), matchScore(query, action.label, ...action.words));
   }
 
   const seen = new Set<string>();

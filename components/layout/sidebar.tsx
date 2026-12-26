@@ -359,7 +359,7 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
 
       {featureFlags?.action_search === true && (
         <div style={{ padding: "12px 12px 0" }}>
-          <ActionSearch shortcuts={!mobile} orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
+          <ActionSearch key={org?.id ?? "none"} shortcuts={!mobile} orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
         </div>
       )}
 
