@@ -12,6 +12,7 @@ vi.mock("@/components/layout/sidebar-editor-modal", () => ({ SidebarEditorModal:
 vi.mock("@/components/theme/theme-toggle", () => ({ ThemeToggle: () => null }));
 
 import { Sidebar } from "@/components/layout/sidebar";
+import { AppProviders } from "@/components/providers/app-providers";
 import { CreateAccessProvider } from "@/components/layout/create-button";
 
 const org = { id: "o1", name: "Test chapter", type: "fraternity", settings: {} } as never;
@@ -29,7 +30,7 @@ afterEach(() => {
 
 function sidebar(on: boolean) {
   const node = <Sidebar org={org} orgs={[org]} profile={null} orgType="fraternity" featureFlags={{ short_menu: on }} />;
-  return render(on ? <CreateAccessProvider orgType="fraternity" featureFlags={{ short_menu: true }}>{node}</CreateAccessProvider> : node);
+  return render(on ? <CreateAccessProvider orgType="fraternity" featureFlags={{ short_menu: true }}>{node}</CreateAccessProvider> : node, { wrapper: AppProviders });
 }
 
 function mainLinks() {
