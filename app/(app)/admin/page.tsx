@@ -30,13 +30,19 @@ export default async function AdminPage() {
   if (!activeMembership) redirect("/onboarding");
 
   const role = String(activeMembership.role);
-  const isOrgAdmin = ["owner", "president", "vice_president", "advisor"].includes(role);
+  // The admin dashboard follows the shared manage_org_settings permission
+  // (owner, president, vice president, advisor, and any seat that holds it).
+  const { data: canManageSettings } = await supabase.rpc("has_permission", {
+    p_org_id: activeMembership.orgId,
+    p_permission: "manage_org_settings",
+  });
+  const isOrgAdmin = canManageSettings === true;
 
   if (!isOrgAdmin) {
     return (
       <div className="space-y-4">
         <PageHeader title="Admin Dashboard" />
-        <Alert type="warning" title="Access restricted" description="Admin dashboard access requires Owner, President, or Advisor role." />
+        <Alert type="warning" title="Access restricted" description="The admin dashboard is for chapter leaders who manage chapter settings." />
       </div>
     );
   }

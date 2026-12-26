@@ -154,7 +154,14 @@ export async function resolveNotifyRecipients(
     } else if (!orgId) {
       continue; // permission, seat and officer audiences need an organization
     } else if ("permission" in a) {
-      for (const m of await loadMembers()) if (can(m.role as RoleName, a.permission)) ids.add(m.user_id);
+      // Role plus current seats, from the shared permission system.
+      const { data, error } = await service.rpc("org_permission_holders", { p_org_id: orgId, p_permission: a.permission });
+      if (!error && Array.isArray(data)) {
+        for (const id of data as unknown[]) if (id) ids.add(String(id));
+      } else {
+        // The shared function is missing (older database): fall back to roles.
+        for (const m of await loadMembers()) if (can(m.role as RoleName, a.permission)) ids.add(m.user_id);
+      }
     } else if ("seat" in a) {
       for (const id of await currentSeatHolders(service, orgId, a.seat)) ids.add(id);
       // Role-backed seats follow the member's role (migration 085).

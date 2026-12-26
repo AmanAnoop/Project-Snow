@@ -1,22 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { MEMBER_PUBLIC_COLUMNS } from "@/lib/member-filters";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
 
 export async function PATCH(
   request: Request,
@@ -34,10 +19,9 @@ export async function PATCH(
 
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  // Seats that hold edit_roster count, the same check the database uses.
+  const denied = await requirePermission(supabase, orgId, "edit_roster");
+  if (denied) return denied;
 
   const { data: existing } = await supabase
     .from("member_profiles")

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui";
 import { OrgProfileForm, type OrgProfileFormData } from "@/components/settings/org-profile-form";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 import { InviteCodeCard } from "@/components/settings/invite-code-card";
 import { MemberRolesPanel, type OrgMemberWithProfile } from "@/components/settings/member-roles-panel";
 import { PositionsPanel } from "@/components/settings/positions-panel";
@@ -28,6 +29,7 @@ export default function SettingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { orgId, role: myRole, orgType } = useOrg();
+  const permissions = usePermissions();
   const { count: unreadCount } = useUnreadNotifications();
   const [tab, setTab] = useState(() => searchParams.get("tab") ?? "profile");
   const [org, setOrg] = useState<Record<string, unknown> | null>(null);
@@ -78,9 +80,10 @@ export default function SettingsPage() {
   }, [orgId]);
 
   const isAdmin = ["owner", "president", "advisor"].includes(String(myRole));
-  // Who may change chapter settings, the same list the server and database
-  // use (migration 095). Vice presidents can; secretaries cannot.
-  const canEditSettings = ["owner", "president", "vice_president", "advisor"].includes(String(myRole));
+  // Chapter settings use the shared manage_org_settings permission, the same
+  // check as the server and the database (migration 105), so seats count.
+  // The invite code and member roles keep the narrower isAdmin check above.
+  const canEditSettings = !permissions.loading && permissions.can("manage_org_settings");
   const activeMembers = members.filter((m) => m.status !== "removed");
   const product = orgType ? getProductId(orgType) : "greek";
 

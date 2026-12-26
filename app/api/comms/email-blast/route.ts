@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
+import { requirePermission } from "@/lib/api-org-role";
 import { MESSAGE_AUDIENCES } from "@/lib/email";
 import { isResendConfigured } from "@/lib/integrations";
 import { previewAudience, processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
@@ -21,8 +22,10 @@ const emailBlastBody = z.object({
  * queued for the scheduled-message job, which sends it in batches.
  */
 export const POST = orgRoute(
-  { body: emailBlastBody, permission: "send_mass_texts" },
+  { body: emailBlastBody },
   async ({ supabase, user, orgId, body: { subject, body, audience } }) => {
+    const denied = await requirePermission(supabase, orgId, "send_mass_texts");
+    if (denied) return denied;
     const audienceKey = audience ?? "all";
     const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
     const service = await createServiceClient();

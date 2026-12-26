@@ -6,7 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Maximize2, Printer, X } from "lucide-react";
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, PageHeader, Select } from "@/components/ui";
 import { useOrg } from "@/hooks/use-org";
-import { can } from "@/lib/permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 
 interface JoinLink {
   id: string; token: string; label: string | null; expires_at: string; disabled_at: string | null;
@@ -28,8 +28,9 @@ const HOURS = [
  * email waits here for an officer.
  */
 export default function JoinNightPage() {
-  const { orgId, orgName, role, loading: orgLoading } = useOrg();
-  const allowed = can(role, "edit_roster");
+  const { orgId, orgName, loading: orgLoading } = useOrg();
+  const permissions = usePermissions();
+  const allowed = !permissions.loading && permissions.can("edit_roster");
   const [links, setLinks] = useState<JoinLink[]>([]);
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [unclaimed, setUnclaimed] = useState<Unclaimed[]>([]);
@@ -108,7 +109,7 @@ export default function JoinNightPage() {
     void load(orgId);
   }
 
-  if (orgLoading) return null;
+  if (orgLoading || permissions.loading) return null;
   if (!allowed) {
     return (
       <div className="ds-page-stack">

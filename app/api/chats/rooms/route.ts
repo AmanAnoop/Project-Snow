@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManageChats } from "@/lib/chat-access";
-import { getOrgRole } from "@/lib/point-access";
+import { canModerateChats } from "@/lib/chat-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -95,8 +94,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and name required" }, { status: 400 });
   }
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManageChats(role)) {
+  if (!(await canModerateChats(supabase, orgId))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -148,8 +146,7 @@ export async function PATCH(request: Request) {
       .eq("user_id", user.id);
   }
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (canManageChats(role) && Object.keys(roomUpdates).length > 0) {
+  if (Object.keys(roomUpdates).length > 0 && (await canModerateChats(supabase, orgId))) {
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (roomUpdates.name !== undefined) updates.name = String(roomUpdates.name).trim();
     if (roomUpdates.description !== undefined) updates.description = roomUpdates.description?.trim() || null;

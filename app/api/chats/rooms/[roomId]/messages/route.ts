@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManageChats, canPostInRoom, ensureRoomMember } from "@/lib/chat-access";
-import { getOrgRole } from "@/lib/point-access";
+import { canModerateChats, canPostInRoom, ensureRoomMember } from "@/lib/chat-access";
 import { createNotification, notify } from "@/lib/notifications";
 
 const CHAT_PAGE_SIZE = 100;
@@ -106,13 +105,13 @@ export async function POST(
 
   if (!room) return NextResponse.json({ error: "Chat not found" }, { status: 404 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
   if (!(await ensureRoomMember(supabase, roomId, user.id))) {
     return NextResponse.json({ error: "You are no longer in this chat.", code: "not_member" }, { status: 403 });
   }
 
   const isReply = Boolean(parentId);
-  if (!canPostInRoom({ role, announcementsOnly: room.announcements_only, isReply })) {
+  const canModerate = room.announcements_only && !isReply ? await canModerateChats(supabase, orgId) : false;
+  if (!canPostInRoom({ canModerate, announcementsOnly: room.announcements_only, isReply })) {
     return NextResponse.json({
       error: "Only officers can post in this chat right now. You can still reply to threads.",
     }, { status: 403 });
@@ -188,8 +187,7 @@ export async function DELETE(
   const { orgId, clearAll } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManageChats(role)) {
+  if (!(await canModerateChats(supabase, orgId))) {
     return NextResponse.json({ error: "Only officers can clear a chat." }, { status: 403 });
   }
 
