@@ -219,6 +219,83 @@ export function planRentCharges(
   return { charges, skipped, alreadyCharged };
 }
 
+/* ── Moves ─────────────────────────────────────────────────── */
+
+/** What a stay charges: its own rent, or the room's monthly rent when it has none. */
+export interface RentTerms {
+  amount: number | null;
+  period: RentPeriod;
+  /** True when the amount is the room's monthly rent. */
+  fromRoom: boolean;
+}
+
+export interface StayForMove {
+  moveIn: string | null;
+  moveOut: string | null;
+  rentAmount: number | null;
+  rentPeriod: RentPeriod | null;
+  roomRent: number | null;
+}
+
+export function rentTerms(stay: Pick<StayForMove, "rentAmount" | "rentPeriod" | "roomRent">): RentTerms {
+  const period: RentPeriod = stay.rentPeriod === "semester" ? "semester" : "monthly";
+  if (stay.rentAmount != null) return { amount: Number(stay.rentAmount), period, fromRoom: false };
+  return { amount: stay.roomRent != null ? Number(stay.roomRent) : null, period, fromRoom: true };
+}
+
+/** "$500 a month", "$2,400 a semester", "$500 a month, charged each semester", "no rent". */
+export function describeRent(terms: RentTerms): string {
+  if (terms.amount == null || !(terms.amount > 0)) return "no rent";
+  const dollars = `$${terms.amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  if (terms.period === "monthly") return `${dollars} a month`;
+  return terms.fromRoom ? `${dollars} a month, charged each semester` : `${dollars} a semester`;
+}
+
+/** Days from one date key to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** A stay that ended this many days or fewer before a new one starts makes the new one a move. */
+export const MOVE_WINDOW_DAYS = 31;
+
+/**
+ * The member's stay that a new stay starting `moveIn` moves them out of: the
+ * latest one that ended before `moveIn`, at most a month before. Null when the
+ * new stay isn't a move.
+ */
+export function stayMovedFrom<T extends StayForMove>(stays: T[], moveIn: string): T | null {
+  let best: T | null = null;
+  for (const stay of stays) {
+    if (!stay.moveOut || stay.moveOut >= moveIn) continue;
+    if (daysBetween(stay.moveOut, moveIn) > MOVE_WINDOW_DAYS) continue;
+    if (!best || stay.moveOut > (best.moveOut as string)) best = stay;
+  }
+  return best;
+}
+
+export interface RentChange {
+  from: RentTerms;
+  to: RentTerms;
+  /** "Rent goes from $500 a month to $650 a month." */
+  message: string;
+}
+
+/** How a move changes what the member pays, or null when it stays the same. */
+export function rentChangeForMove(
+  previous: Pick<StayForMove, "rentAmount" | "rentPeriod" | "roomRent"> | null,
+  next: Pick<StayForMove, "rentAmount" | "rentPeriod" | "roomRent">,
+): RentChange | null {
+  if (!previous) return null;
+  const from = rentTerms(previous);
+  const to = rentTerms(next);
+  const owed = (t: RentTerms) => (t.amount != null && t.amount > 0 ? t.amount : 0);
+  const same = (owed(from) === 0 && owed(to) === 0)
+    || (from.period === to.period && owed(from) === owed(to) && (from.period === "monthly" || from.fromRoom === to.fromRoom));
+  if (same) return null;
+  return { from, to, message: `Rent goes from ${describeRent(from)} to ${describeRent(to)}.` };
+}
+
 /* ── Occupancy ─────────────────────────────────────────────── */
 
 export interface RoomForOccupancy {
