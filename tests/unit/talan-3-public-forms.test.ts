@@ -91,6 +91,18 @@ describe("required questions", () => {
     expect(saved()[0].signature).toBe(SIGNED);
   });
 
+  it("keeps a signature only when the form was asking for one", async () => {
+    form().fields = [
+      { id: "guest", label: "Bringing a guest", type: "checkbox" },
+      { id: "signature", label: "Signature", type: "signature", showWhen: { fieldId: "guest", equals: true } },
+    ];
+    await send({ responses: { guest: true, signature: SIGNED }, signature: SIGNED });
+    await send({ responses: { guest: false, signature: SIGNED }, signature: SIGNED });
+    form().fields = [{ id: "guest", label: "Bringing a guest", type: "checkbox" }];
+    await send({ responses: { guest: true }, signature: SIGNED });
+    expect(saved().map((row) => row.signature)).toEqual([SIGNED, null, null]);
+  });
+
   it("needs a name", async () => {
     await refused(await send({ submitterName: "  " }), 400, /name/);
     await refused(await send({ submitterName: undefined }), 400, /name/);

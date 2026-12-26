@@ -11,6 +11,7 @@ import {
   MAX_SIGNATURE,
   MAX_SUBMISSION_BYTES,
   readTextUpTo,
+  visibleFields,
   type PublicFormField,
 } from "@/lib/form-public";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -64,6 +65,8 @@ export const POST = publicRoute(
 
     const checked = checkPublicAnswers((form.fields ?? []) as PublicFormField[], responses);
     if (!checked.ok) return jsonError(checked.error, 400);
+    // Kept only when the person was asked to sign, not when that question was hidden.
+    const signed = visibleFields((form.fields ?? []) as PublicFormField[], responses).some((field) => field.type === "signature");
 
     const { data: row, error } = await supabase
       .from("form_responses")
@@ -75,7 +78,7 @@ export const POST = publicRoute(
           _submitter_name: submitterName,
           _submitter_email: submitterEmail || null,
         },
-        signature: signature || null,
+        signature: signed ? signature || null : null,
       })
       .select("id, submitted_at")
       .single();
