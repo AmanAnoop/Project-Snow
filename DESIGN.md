@@ -157,6 +157,9 @@ classes), so more shadcn components can be added with
   main action reachable with a thumb.
 - **Dark mode:** check it; tokens handle most of it.
 - **Keyboard:** everything reachable with Tab, with a visible focus ring.
+- **Not set up:** a feature that depends on something switched off (email,
+  texting, card payments, address search) says so with `NotReady`, which
+  names who can turn it on. It never fails without a word.
 
 ## 5. Writing
 

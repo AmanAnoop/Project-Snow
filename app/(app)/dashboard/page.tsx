@@ -375,19 +375,19 @@ export default async function DashboardPage() {
               <Card>
                 <CardHeader title="Chapter dashboard" icon={<Zap size={16} />} />
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-                  <StatCard title="PNM pipeline" value={pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length} icon={<Zap size={16} />} />
+                  <StatCard title="Recruits in progress" value={pnmLeads.filter((p) => !["accepted", "declined", "removed"].includes(p.status)).length} icon={<Zap size={16} />} />
                   <StatCard title="Bids extended" value={pnmLeads.filter((p) => p.status === "bid_extended").length} icon={<Heart size={16} />} />
                   <StatCard title="Engagement" value={`${avgAttendance}%`} icon={<TrendingUp size={16} />} />
                   <StatCard title="Members" value={activeCount} icon={<Users size={16} />} />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    { href: "/pnm", label: "PNM Recruitment" },
+                    { href: "/pnm", label: "Recruitment" },
                     { href: "/social", label: "Photos & posts" },
                     { href: "/risk", label: "Risk" },
                     { href: "/nme", label: "New Members" },
                     { href: "/standards", label: "Standards" },
-                    { href: "/alumni", label: "Alumni CRM" },
+                    { href: "/alumni", label: "Alumni" },
                     { href: "/philanthropy", label: "Philanthropy" },
                   ].map((link) => (
                     <Link key={link.href} href={link.href} className="text-sm font-medium text-greek-600 hover:underline p-2 rounded-lg hover:bg-surface-1">
