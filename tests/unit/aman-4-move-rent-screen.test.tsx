@@ -25,6 +25,7 @@ const housing = {
   maintenance: [], contacts: [], myMemberId: null,
 };
 let posts: Array<Record<string, unknown>>;
+let serverSaysRentChanges = false;
 
 beforeEach(() => {
   posts = [];
@@ -32,13 +33,17 @@ beforeEach(() => {
     if (url.startsWith("/api/housing?")) return new Response(JSON.stringify(housing));
     if (url.startsWith("/api/members")) return new Response(JSON.stringify([{ id: "m1", full_name: "Fake Alex", membership_status: "active" }]));
     if (url === "/api/housing/assignments" && init?.method === "POST") {
-      posts.push(JSON.parse(String(init.body)));
+      const body = JSON.parse(String(init.body));
+      posts.push(body);
+      if (serverSaysRentChanges && !body.confirmRentChange) {
+        return new Response(JSON.stringify({ error: "Rent goes from $2,400 a semester to $650 a month. Confirm the new rent or keep the old one." }), { status: 409 });
+      }
       return new Response(JSON.stringify({ id: "new" }), { status: 201 });
     }
     return new Response(JSON.stringify({}));
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); toast.success.mockReset(); toast.error.mockReset(); });
+afterEach(() => { serverSaysRentChanges = false; cleanup(); vi.unstubAllGlobals(); toast.success.mockReset(); toast.error.mockReset(); });
 
 async function openAssignForRoom102() {
   render(<HousingClient />);
@@ -53,7 +58,7 @@ async function openAssignForRoom102() {
 describe("assigning someone who just left another room", () => {
   it("shows how rent changes and waits for a choice before saving", async () => {
     const dialog = await openAssignForRoom102();
-    expect(within(dialog).getByText("Rent goes from $500 a month to $650 a month.")).toBeTruthy();
+    expect(within(dialog).getByText("Rent goes from $500 a month to $650 a month.", { selector: "p" })).toBeTruthy();
     const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole("button", { name: "Use the new rent" }));
@@ -79,6 +84,29 @@ describe("assigning someone who just left another room", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Use the new rent" }));
     fireEvent.change(within(dialog).getByLabelText("Move-in"), { target: { value: "2027-03-20" } });
     expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("asks when the server sees a move the page couldn't, then saves on the officer's word", async () => {
+    serverSaysRentChanges = true;
+    housing.assignments[0].move_out = "2026-12-15";
+    try {
+      const dialog = await openAssignForRoom102();
+      expect(within(dialog).queryByText(/Rent goes from/)).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await within(dialog).findByText("Rent goes from $2,400 a semester to $650 a month.", { selector: "p" });
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(dialog).queryByRole("button", { name: "Keep the old rent" })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Use the new rent" })));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use the new rent" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]).toMatchObject({ confirmRentChange: true });
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Member assigned"));
+    } finally {
+      housing.assignments[0].move_out = "2027-03-15";
+    }
   });
 
   it("buttons in the choice are at least 44 px tall", async () => {

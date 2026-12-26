@@ -152,13 +152,14 @@ export const PATCH = orgRoute(
       rentAmount: z.number().min(0).max(100000).nullish(),
       rentPeriod: z.enum(["monthly", "semester"]).optional(),
       depositPaid: z.boolean().optional(),
+      confirmRentChange: z.boolean().optional(),
     }),
   },
   async ({ supabase, orgId, role, body }) => {
     if (!canManageHousing(role)) return jsonError("Forbidden", 403);
     const { data: current } = await supabase
       .from("housing_assignments")
-      .select("id, room_id, member_id, move_in, move_out, housing_rooms!inner(org_id)")
+      .select("id, room_id, member_id, move_in, move_out, rent_amount, rent_period, housing_rooms!inner(org_id)")
       .eq("id", body.id)
       .eq("housing_rooms.org_id", orgId)
       .maybeSingle();
@@ -182,6 +183,28 @@ export const PATCH = orgRoute(
         id: current.id, roomId: current.room_id, memberId: current.member_id, moveIn, moveOut,
       });
       if (conflict) return jsonError(conflict, 409);
+    }
+
+    // A new move-in date can turn this stay into a move from a room the member
+    // just left. Ask, as for a new stay, unless it was already that move.
+    if (body.moveIn && body.moveIn !== current.move_in && !body.confirmRentChange) {
+      const stayRent = {
+        roomId: String(current.room_id),
+        memberId: String(current.member_id),
+        rentAmount: body.rentAmount !== undefined ? body.rentAmount ?? null : (current.rent_amount != null ? Number(current.rent_amount) : null),
+        rentPeriod: (body.rentPeriod ?? (current.rent_period === "semester" ? "semester" : "monthly")) as "monthly" | "semester",
+      };
+      const after = await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: body.moveIn });
+      if ("error" in after) return jsonError(after.error, 500);
+      const before = current.move_in
+        ? await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: String(current.move_in) })
+        : { change: null };
+      if ("error" in before) return jsonError(before.error, 500);
+      if (after.change && after.change.message !== before.change?.message) {
+        return jsonError(`${after.change.message} Confirm the new rent or keep the old one.`, 409, {
+          rentChange: { from: after.change.from, to: after.change.to },
+        });
+      }
     }
 
     const { data, error } = await supabase

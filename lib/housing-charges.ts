@@ -289,7 +289,9 @@ export function rentChangeForMove(
   if (!previous) return null;
   const from = rentTerms(previous);
   const to = rentTerms(next);
-  const same = from.period === to.period && from.amount === to.amount && (from.period === "monthly" || from.fromRoom === to.fromRoom);
+  const owed = (t: RentTerms) => (t.amount != null && t.amount > 0 ? t.amount : 0);
+  const same = (owed(from) === 0 && owed(to) === 0)
+    || (from.period === to.period && owed(from) === owed(to) && (from.period === "monthly" || from.fromRoom === to.fromRoom));
   if (same) return null;
   return { from, to, message: `Rent goes from ${describeRent(from)} to ${describeRent(to)}.` };
 }

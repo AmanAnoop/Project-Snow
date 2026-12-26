@@ -13,11 +13,13 @@ const OTHER_ORG = "99999999-9999-4999-8999-999999999999";
 const OLD_ROOM = "22222222-2222-4222-8222-222222222222";
 const NEW_ROOM = "33333333-3333-4333-8333-333333333333";
 const MEMBER = "44444444-4444-4444-8444-444444444444";
+const STAY = "55555555-5555-4555-8555-555555555555";
 
 /** A small stand-in for the Supabase client: the filters this route uses, on in-memory rows. */
 let tables: Record<string, Row[]>;
 let signedIn: string | null;
 let inserts: Row[];
+let updates: Row[];
 function fakeSupabase() {
   return {
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
@@ -30,6 +32,7 @@ function fakeSupabase() {
         return (r[rel] as Row | undefined)?.[col];
       };
       const run = () => {
+        if (updates.length && !insert) return { data: (tables[table] ?? []).filter((r) => tests.every((t) => t(r))), error: null };
         if (insert) {
           const row = { id: `new-${inserts.length + 1}`, ...insert };
           inserts.push(row);
@@ -40,6 +43,7 @@ function fakeSupabase() {
       const q = {
         select: () => q,
         insert: (v: Row) => { insert = v; return q; },
+        update: (v: Row) => { updates.push(v); return q; },
         eq: (c: string, v: unknown) => { tests.push((r) => field(r, c) === v); return q; },
         lt: (c: string, v: string) => { tests.push((r) => typeof field(r, c) === "string" && (field(r, c) as string) < v); return q; },
         or: () => q,
@@ -56,7 +60,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: async () => fakeSupabase(),
 }));
 
-import { POST } from "@/app/api/housing/assignments/route";
+import { PATCH, POST } from "@/app/api/housing/assignments/route";
 
 const stay = (extra: Partial<StayForMove>): StayForMove => ({
   moveIn: "2027-01-01", moveOut: null, rentAmount: null, rentPeriod: "monthly", roomRent: 500, ...extra,
@@ -91,6 +95,11 @@ describe("rent for a move", () => {
     expect(rentChangeForMove(null, stay({ roomRent: 650 }))).toBeNull();
   });
 
+  it("moving between rooms with no rent isn't a change", () => {
+    expect(rentChangeForMove(stay({ roomRent: null }), stay({ rentAmount: 0 }))).toBeNull();
+    expect(rentChangeForMove(stay({ rentAmount: 0 }), stay({ rentAmount: 0, rentPeriod: "semester" }))).toBeNull();
+  });
+
   it("counts a switch between monthly and semester rent as a change", () => {
     expect(rentChangeForMove(stay({ rentAmount: 2400, rentPeriod: "semester" }), stay({}))?.message)
       .toBe("Rent goes from $2,400 a semester to $500 a month.");
@@ -110,6 +119,7 @@ describe("assigning a room to someone who just moved out of another", () => {
   beforeEach(() => {
     signedIn = officer;
     inserts = [];
+    updates = [];
     tables = {
       org_members: [],
       housing_rooms: [
@@ -159,6 +169,38 @@ describe("assigning a room to someone who just moved out of another", () => {
   it("only looks at stays in this chapter", async () => {
     tables.housing_assignments[0].housing_rooms = { org_id: OTHER_ORG, monthly_rent: 500 };
     expect((await post({})).status).toBe(201);
+  });
+
+  describe("changing the move-in date of a room already assigned", () => {
+    const patch = (body: Row) =>
+      PATCH(new Request("https://t.test/api/housing/assignments", {
+        method: "PATCH",
+        body: JSON.stringify({ orgId: ORG, id: STAY, ...body }),
+      }), { params: Promise.resolve({}) } as never);
+
+    beforeEach(() => {
+      tables.housing_assignments.push({
+        id: STAY, room_id: NEW_ROOM, member_id: MEMBER, move_in: "2027-05-01", move_out: null,
+        rent_amount: null, rent_period: "monthly", housing_rooms: { org_id: ORG, monthly_rent: 650 },
+      });
+    });
+
+    it("asks before a new date turns the stay into a move that changes rent", async () => {
+      const res = await patch({ moveIn: "2027-03-16" });
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/^Rent goes from \$500 a month to \$650 a month\./);
+      expect(updates).toEqual([]);
+    });
+
+    it("saves the new date once the rent is confirmed", async () => {
+      expect((await patch({ moveIn: "2027-03-16", confirmRentChange: true })).status).toBe(200);
+      expect(updates).toEqual([{ move_in: "2027-03-16" }]);
+    });
+
+    it("a date that keeps it a move from the same room with the same rent needs nothing more", async () => {
+      tables.housing_assignments[1].move_in = "2027-03-16";
+      expect((await patch({ moveIn: "2027-03-20" })).status).toBe(200);
+    });
   });
 
   it.each([
