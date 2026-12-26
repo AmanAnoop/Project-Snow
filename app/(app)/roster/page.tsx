@@ -17,7 +17,8 @@ import { MemberTable } from "@/components/roster/member-table";
 import { SportsEligibilitySummary } from "@/components/roster/sports-eligibility-summary";
 import { RosterImportDialog } from "@/components/roster/roster-import-dialog";
 import { summarizePlan, type ImportPlan } from "@/components/roster/roster-import-plan";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { clearLastImport, readLastImport, saveLastImport } from "@/components/roster/last-import";
 import { isSportsOrg } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
 
@@ -64,6 +65,8 @@ export default function RosterPage() {
   const [undoing, setUndoing] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  // Home's "Import members" link asks for the import buttons in plain sight.
+  const showImport = useSearchParams().get("import") === "1";
 
   const loadMembers = useCallback(async (oid: string) => {
     setLoading(true);
@@ -115,6 +118,11 @@ export default function RosterPage() {
   const showPayment = can(myRole, "view_payments") || can(myRole, "manage_payments");
   const permissions = usePermissions();
   const canEditRoster = !permissions.loading && permissions.can("edit_roster");
+
+  // Offer undo for the last import made on this device, even after leaving the page.
+  useEffect(() => {
+    if (orgId) setLastImportId(readLastImport(orgId));
+  }, [orgId]);
 
   const filtered = members.filter((m) => {
     const q = query.toLowerCase();
@@ -181,6 +189,7 @@ export default function RosterPage() {
   function handleImported(plan: ImportPlan) {
     closeImport();
     setLastImportId(plan.batch_id);
+    if (orgId && plan.batch_id) saveLastImport(orgId, plan.batch_id);
     toast.success(summarizePlan(plan));
     if (orgId) loadMembers(orgId);
   }
@@ -200,6 +209,7 @@ export default function RosterPage() {
       return;
     }
     setLastImportId(null);
+    clearLastImport(orgId);
     toast.success(
       data.kept
         ? `Took ${data.undone ?? 0} people back off the roster. ${data.kept} stayed because they already joined or were edited.`
@@ -264,6 +274,18 @@ export default function RosterPage() {
         action={canEditRoster ? (
           <div className="flex gap-2 flex-wrap">
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
+            {showImport && (
+              <>
+                <Button size="sm" variant="secondary" loading={importing} onClick={() => importRef.current?.click()}>
+                  Import from CSV
+                </Button>
+                {lastImportId && (
+                  <Button size="sm" variant="secondary" loading={undoing} onClick={undoLastImport}>
+                    Undo last import
+                  </Button>
+                )}
+              </>
+            )}
             <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
               Invite members
             </Button>
