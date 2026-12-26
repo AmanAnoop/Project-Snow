@@ -326,6 +326,14 @@ export function HousingClient() {
     load(orgId);
   }
 
+  function openRepairForm(roomId: string) {
+    setMaintForm({ description: "", priority: "medium", roomId, photoUrl: "" });
+    setMaintPhoto(null);
+    setMaintPhotoPath(null);
+    setMaintLinkInstead(false);
+    setMaintOpen(true);
+  }
+
   async function submitMaintenance() {
     if (!orgId || !maintForm.description.trim()) return;
     setBusy(true);
@@ -455,6 +463,11 @@ export function HousingClient() {
   }
 
   const openMaintenance = maintenance.filter((m) => m.status === "open" || m.status === "in_progress").length;
+  // Pins on the drawing: open repairs per room, from the requests this viewer may see.
+  const repairPins: Record<string, number> = {};
+  for (const m of maintenance) {
+    if (m.room_id && (m.status === "open" || m.status === "in_progress")) repairPins[m.room_id] = (repairPins[m.room_id] ?? 0) + 1;
+  }
   const planTotal = rentPlan?.planned.reduce((s, c) => s + c.amount, 0) ?? 0;
   const assignmentById = new Map(assignments.map((a) => [a.id, a]));
 
@@ -529,6 +542,9 @@ export function HousingClient() {
             waiting: occupancy.membersWithoutRoom.map((id) => ({ memberId: id, name: memberName.get(id) ?? "" })),
             today,
           } : undefined}
+          repairs={repairPins}
+          myRoomIds={[...myRoomIds]}
+          onReport={(roomId) => openRepairForm(roomId)}
         />
       )}
 
@@ -720,14 +736,7 @@ export function HousingClient() {
             variant="secondary"
             size="sm"
             className="w-full mt-3"
-            onClick={() => {
-              const mine = [...myRoomIds][0] ?? "";
-              setMaintForm({ description: "", priority: "medium", roomId: mine, photoUrl: "" });
-              setMaintPhoto(null);
-              setMaintPhotoPath(null);
-              setMaintLinkInstead(false);
-              setMaintOpen(true);
-            }}
+            onClick={() => openRepairForm([...myRoomIds][0] ?? "")}
           >
             Submit maintenance request
           </Button>

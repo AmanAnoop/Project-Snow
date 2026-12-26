@@ -77,13 +77,18 @@ export function nextRoomNumber(floor: number, taken: string[]): string {
 
 const bedsLabel = (n: number) => `${n} ${n === 1 ? "bed" : "beds"}`;
 
-export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
+export function HouseBuilder({ orgId, rooms, onRoomsChanged, people, repairs = {}, myRoomIds = [], onReport }: {
   orgId: string;
   rooms: BuilderRoom[];
   /** Reload the room list after the builder adds a room or places someone. */
   onRoomsChanged: () => void;
   /** Given to housing officers only. */
   people?: BuilderPeople;
+  /** Open repairs per room, as far as the viewer may see them: pins on the drawing. */
+  repairs?: Record<string, number>;
+  /** Rooms the viewer lives in: they can tap theirs to report a repair. */
+  myRoomIds?: string[];
+  onReport?: (roomId: string) => void;
 }) {
   const [state, setState] = useState<"loading" | "off" | "error" | Loaded>("loading");
   const [floor, setFloor] = useState<number | null>(null);
@@ -572,7 +577,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
               const label = `Room ${room?.room_number ?? ""}`.trim();
               const style = { gridColumn: `${s.x + 1} / span ${s.w}`, gridRow: `${s.y + 1} / span ${s.h}` };
               const cls = cn(
-                "z-10 m-0.5 flex flex-col items-start justify-start rounded-control border bg-bg-raised p-1.5 text-left text-xs",
+                "z-10 m-0.5 flex flex-col items-start justify-start overflow-hidden rounded-control border bg-bg-raised p-1.5 text-left text-xs",
                 saving ? "border-dashed border-border text-muted" : "border-border-strong",
                 isPicked && "ring-2 ring-[var(--color-org-text)]",
                 // While a room is picked, every room lets taps through to the squares beneath.
@@ -585,6 +590,14 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
               const open = capacity - occupants.length - coming.length;
               const fill = !room ? "" : open > 0 ? `${open} open ${open === 1 ? "bed" : "beds"}` : open === 0 ? "Full" : `Over by ${-open}`;
               const comingText = coming.map((c) => `${c.name || "Someone"} moves in ${c.moveIn}`).join(", ");
+              const pins = repairs[s.roomId] ?? 0;
+              const pinText = pins > 0 ? `${pins} ${pins === 1 ? "repair" : "repairs"} open` : "";
+              const pin = pins > 0 && !placingPeople ? (
+                <span className="mt-auto inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-1.5 text-[11px] font-medium">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--color-warning)]" />
+                  {s.w * s.h > 4 ? pinText : `${pins} open`}
+                </span>
+              ) : null;
               const content = placingPeople ? (
                 <>
                   <span className="font-medium">{label}</span>
@@ -598,6 +611,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                 <>
                   <span className="font-medium">{label}</span>
                   <span className="text-muted">{saving ? "Saving…" : room ? bedsLabel(room.capacity) : ""}</span>
+                  {pin}
                 </>
               );
               if (placingPeople) {
@@ -625,7 +639,7 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                   data-room={s.roomId}
                   className={cls}
                   aria-pressed={isPicked}
-                  aria-label={`${label}, ${saving ? "saving" : "placed"}. ${isPicked ? "Picked up" : "Pick up to move"}`}
+                  aria-label={`${label}, ${saving ? "saving" : "placed"}.${pinText ? ` ${pinText}.` : ""} ${isPicked ? "Picked up" : "Pick up to move"}`}
                   tabIndex={picked ? -1 : 0}
                   disabled={saving || busy}
                   onClick={() => pick(isPicked ? null : s.roomId)}
@@ -633,7 +647,21 @@ export function HouseBuilder({ orgId, rooms, onRoomsChanged, people }: {
                   {content}
                 </button>
               ) : (
-                <div key={s.roomId} style={style} className={cls}>{content}</div>
+                onReport && myRoomIds.includes(s.roomId) ? (
+                  <button
+                    key={s.roomId}
+                    type="button"
+                    style={style}
+                    className={cn(cls, "hover:bg-bg-subtle")}
+                    aria-label={`${label}, your room.${pinText ? ` ${pinText}.` : ""} Report a repair`}
+                    onClick={() => onReport(s.roomId)}
+                  >
+                    {content}
+                    {s.w * s.h > 4 && <span className="text-[11px] text-muted">Tap to report a repair</span>}
+                  </button>
+                ) : (
+                  <div key={s.roomId} style={style} className={cls}>{content}</div>
+                )
               );
             })}
           </div>
