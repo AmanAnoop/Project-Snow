@@ -33,9 +33,13 @@ export interface LivePreviewProps {
 const PAUSE_MS = 300;
 
 /** Shows who a change affects before it is saved. */
-export function LivePreview({ title, previewKey, load, onReady, nobody = "No one right now", children, className }: LivePreviewProps) {
-  const [shown, setShown] = React.useState<{ key: string; result: PreviewResult } | null>(null);
-  const [failedKey, setFailedKey] = React.useState<string | null>(null);
+export function LivePreview({ previewKey, ...props }: LivePreviewProps) {
+  return <AudiencePreview key={previewKey} {...props} />;
+}
+
+function AudiencePreview({ title, load, onReady, nobody = "No one right now", children, className }: Omit<LivePreviewProps, "previewKey">) {
+  const [result, setResult] = React.useState<PreviewResult | null>(null);
+  const [failed, setFailed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   const [all, setAll] = React.useState(false);
   const loadRef = React.useRef(load);
@@ -45,28 +49,25 @@ export function LivePreview({ title, previewKey, load, onReady, nobody = "No one
   React.useEffect(() => {
     const controller = new AbortController();
     readyRef.current?.(null);
-    setFailedKey(null);
     const timer = setTimeout(async () => {
       try {
         const result = await loadRef.current(controller.signal);
         if (controller.signal.aborted) return;
-        setShown({ key: previewKey, result });
+        setResult(result);
         readyRef.current?.(result.total ?? result.people.length);
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error("[preview]", err);
-        setFailedKey(previewKey);
+        setFailed(true);
       }
     }, PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [previewKey, attempt]);
+  }, [attempt]);
 
-  const failed = failedKey === previewKey;
-  const checking = !failed && shown?.key !== previewKey;
-  const result = shown?.result;
+  const checking = !failed && !result;
   const count = result ? result.total ?? result.people.length : 0;
   const listed = all ? result?.people ?? [] : [];
 
@@ -74,15 +75,18 @@ export function LivePreview({ title, previewKey, load, onReady, nobody = "No one
     <section aria-label={`Preview: ${title}`} aria-busy={checking || undefined} className={cn("rounded-card border border-border bg-bg-raised p-4", className)}>
       <p className="text-xs font-medium text-muted">Before you save</p>
       {failed ? (
-        <ErrorState className="mt-2" title="Couldn't check who this affects" onRetry={() => setAttempt((n) => n + 1)} />
+        <ErrorState className="mt-2" title="Couldn't check who this affects" onRetry={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }} />
       ) : !result ? (
         <div className="mt-2" role="status"><span className="sr-only">Checking who this affects</span><Skeleton style={{ height: 28, width: 160 }} /></div>
       ) : (
-        <div className={cn("mt-1 transition-opacity duration-fast", checking && "opacity-50")}>
+        <div className="mt-1">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <p role="status" className="text-[26px] font-semibold leading-8 tracking-tight">{checking ? "Checking…" : count === 0 ? nobody : count === 1 ? "1 person" : `${count} people`}</p>
-              <p className="text-[13px] text-muted">{title}{result.note && !checking ? ` · ${result.note}` : ""}</p>
+              <p role="status" className="text-[26px] font-semibold leading-8 tracking-tight">{count === 0 ? nobody : count === 1 ? "1 person" : `${count} people`}</p>
+              <p className="text-[13px] text-muted">{title}{result.note ? ` · ${result.note}` : ""}</p>
             </div>
             {result.people.length > 0 && <span aria-hidden><AvatarStack people={result.people} max={4} size="sm" /></span>}
           </div>

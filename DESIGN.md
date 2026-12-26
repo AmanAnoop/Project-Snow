@@ -2,9 +2,9 @@
 
 The direction is **night out, one typeface** (picked 2026-12-04): a dark
 background, soft rounded cards, pill buttons, Geist for every word and
-number, and one accent color that belongs to the chapter. The reference
-screens live at `/design-lab/v2` ("B. One typeface: all Geist"). Dark is the
-default; light stays available in Settings.
+number, and one accent color that belongs to the chapter. This file and
+the shared pieces in `components/ui/` are the reference. Dark is the default;
+light stays available in Settings.
 
 Every screen follows this file. If a screen needs something this file does
 not cover, add the rule here in the same pull request.
@@ -128,7 +128,7 @@ classes), so more shadcn components can be added with
 | `Tabs` | Switching views of one thing | |
 | `Table` | Records on desktop | Pass `mobileRow` so phones get a compact row, not a card per record. |
 | `Modal` | A focused task | Becomes a bottom sheet on phones. |
-| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Send its `clientKey` to the server as `client_key`. For money, access and messages the last step is a review. |
+| `QuickSheet`, `QuickChoices` | Create anything | One question at a time, from the bottom of a phone. Closing keeps the answers. Before using the sheet to create a record, use an endpoint that enforces `client_key` for retries. Send the sheet's `clientKey` as that key. For money, access and messages the last step is a review. |
 | `PeoplePicker` | Choosing people or an audience | Faces, then groups, then search. Always shows the final count. Pass only people the viewer may choose. |
 | `undoToast` | Taking back something that just saved | Five seconds. Only where undoing is truly possible. |
 | `SavedMark`, `useSavedValue` | Editing the thing itself | The screen changes on the tap. "Saved" appears only after the server said so. A failed save goes back and says why. |
