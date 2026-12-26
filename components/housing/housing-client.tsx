@@ -10,7 +10,7 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { filterActiveMembers } from "@/lib/member-filters";
 import toast from "react-hot-toast";
-import { mutate, toastResponseError } from "@/lib/client/mutate";
+import { errorFromBody, mutate, toastResponseError } from "@/lib/client/mutate";
 import { formatInZone, todayInZone } from "@/lib/datetime";
 import {
   defaultTerm,
@@ -19,6 +19,8 @@ import {
   occupancySummary,
   rentChangeForMove,
   stayMovedFrom,
+  type RentChange,
+  type RentTerms,
   type PlannedCharge,
   type SkippedAssignment,
 } from "@/lib/housing-charges";
@@ -103,8 +105,8 @@ export function HousingClient() {
   const [assignForm, setAssignForm] = useState(EMPTY_ASSIGN);
   /** A move's new rent, checked by the officer ("" until they choose). */
   const [rentConfirmed, setRentConfirmed] = useState(false);
-  /** The server's word that this move changes rent, when the page couldn't see the old stay. */
-  const [serverRentChange, setServerRentChange] = useState<string | null>(null);
+  /** The rents the server just worked out, when the page's were missing or out of date. */
+  const [serverRent, setServerRent] = useState<Pick<RentChange, "from" | "to"> | null>(null);
   const assignSaveRef = useRef<HTMLButtonElement>(null);
   const useNewRentRef = useRef<HTMLButtonElement>(null);
   const [maintForm, setMaintForm] = useState({ description: "", priority: "medium", roomId: "", photoUrl: "" });
@@ -213,7 +215,7 @@ export function HousingClient() {
   function openAssign(roomId: string) {
     setAssignForm({ ...EMPTY_ASSIGN, moveIn: today });
     setRentConfirmed(false);
-    setServerRentChange(null);
+    setServerRent(null);
     setAssignRoomId(roomId);
   }
 
@@ -221,12 +223,13 @@ export function HousingClient() {
   function changeAssign(patch: Partial<typeof EMPTY_ASSIGN>) {
     setAssignForm((f) => ({ ...f, ...patch }));
     setRentConfirmed(false);
-    setServerRentChange(null);
+    // Who or when decides which room they left; the rent box doesn't.
+    if (patch.memberId !== undefined || patch.moveIn !== undefined) setServerRent(null);
   }
 
   function openEdit(a: Assignment) {
     setRentConfirmed(false);
-    setServerRentChange(null);
+    setServerRent(null);
     setAssignForm({
       memberId: a.member_id,
       moveIn: a.move_in ?? "",
@@ -248,28 +251,25 @@ export function HousingClient() {
       rentPeriod: assignForm.rentPeriod as "monthly" | "semester",
     };
     setBusy(true);
-    const r = editAssignment
-      ? await mutate("/api/housing/assignments", {
-          method: "PATCH",
-          body: {
-            ...shared,
-            id: editAssignment.id,
-            rentDueDay: assignForm.rentDueDay === "" ? null : Number(assignForm.rentDueDay),
-            confirmRentChange: rentConfirmed,
-          },
-        }, { silent: true })
-      : await mutate("/api/housing/assignments", {
-          body: { ...shared, roomId: assignRoomId, memberId: assignForm.memberId, confirmRentChange: rentConfirmed },
-        }, { silent: true });
+    // Exactly the rents on the screen. The server asks again if they aren't right any more.
+    const confirmedRent = rentConfirmed && rentChange ? { from: rentChange.from, to: rentChange.to } : null;
+    const res = await fetch("/api/housing/assignments", {
+      method: editAssignment ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editAssignment
+        ? { ...shared, id: editAssignment.id, rentDueDay: assignForm.rentDueDay === "" ? null : Number(assignForm.rentDueDay), confirmedRent }
+        : { ...shared, roomId: assignRoomId, memberId: assignForm.memberId, confirmedRent }),
+    }).catch(() => null);
+    const body = res ? await res.json().catch(() => null) : null;
     setBusy(false);
-    if (!r.ok) {
-      // The server saw a move the page couldn't (an older stay): ask, don't save.
-      if (r.status === 409 && r.error.startsWith("Rent goes from")) {
-        setServerRentChange(r.error.replace(/ Confirm the new rent or keep the old one\.$/, ""));
+    if (!res?.ok) {
+      if (res?.status === 409 && body?.rentChange) {
+        setServerRent(body.rentChange as Pick<RentChange, "from" | "to">);
+        setRentConfirmed(false);
         setTimeout(() => useNewRentRef.current?.focus(), 0);
         return;
       }
-      toast.error(r.error);
+      toast.error(res ? errorFromBody(body, "Couldn't save. Try again.") : "Couldn't reach the server. Check your connection and try again.");
       return;
     }
     toast.success(editAssignment ? "Assignment updated" : "Member assigned");
@@ -386,16 +386,17 @@ export function HousingClient() {
       assignForm.moveIn,
     )
     : null;
-  const pageRentChange = rentChangeForMove(movedFrom, {
+  const asStay = (t: RentTerms) => ({ rentAmount: t.fromRoom ? null : t.amount, rentPeriod: t.period, roomRent: t.fromRoom ? t.amount : null });
+  const rentChange = rentChangeForMove(serverRent ? asStay(serverRent.from) : movedFrom, {
     rentAmount: assignForm.rentAmount === "" ? null : Number(assignForm.rentAmount),
     rentPeriod: assignForm.rentPeriod as "monthly" | "semester",
-    roomRent: roomRent(assignRoomId),
+    roomRent: serverRent?.to.fromRoom ? serverRent.to.amount : roomRent(editAssignment?.room_id ?? assignRoomId),
   });
-  const rentChangeMessage = pageRentChange?.message ?? serverRentChange;
+  const rentChangeMessage = rentChange?.message ?? null;
   // The old rent can be kept as is unless it was room rent charged per semester.
-  const keepable = pageRentChange && pageRentChange.from.amount != null
-    && (pageRentChange.from.period === "monthly" || !pageRentChange.from.fromRoom)
-    ? pageRentChange.from
+  const keepable = rentChange && rentChange.from.amount != null
+    && (rentChange.from.period === "monthly" || !rentChange.from.fromRoom)
+    ? rentChange.from
     : null;
 
   return (

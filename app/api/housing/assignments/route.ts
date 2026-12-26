@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { dbError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
-import { rentChangeForMove, stayMovedFrom, staysOverlap, validateMoveDates, type RentChange } from "@/lib/housing-charges";
+import { confirmsChange, rentChangeForMove, sameTerms, stayMovedFrom, staysOverlap, validateMoveDates, type RentChange } from "@/lib/housing-charges";
 import { canManageHousing } from "@/lib/housing-access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const SELECT = "*, member_profiles(full_name, user_id)";
+const terms = z.object({ amount: z.number().nullable(), period: z.enum(["monthly", "semester"]), fromRoom: z.boolean() });
+/** The old and new rent an officer saw and agreed to, exactly as `rentChange` gave them. */
+const confirmedRent = z.object({ from: terms, to: terms }).nullish();
 
 type Stay = { id: string; room_id: string; member_id: string; move_in: string | null; move_out: string | null };
 
@@ -42,6 +46,14 @@ async function stayConflict(
   return null;
 }
 
+/** What a rent change was worked out from. The save checks it is still so (migration 289). */
+interface RentSeen {
+  rent_amount: number | null;
+  rent_period: "monthly" | "semester";
+  room_rent: number | null;
+  moved_from: { move_out: string | null; rent_amount: number | null; rent_period: "monthly" | "semester"; room_rent: number | null } | null;
+}
+
 /**
  * When a new stay moves the member out of a room they just left, how their rent
  * changes. A move never changes rent unless the request confirms it.
@@ -50,14 +62,15 @@ async function rentChangeOnMove(
   supabase: SupabaseClient,
   orgId: string,
   stay: { roomId: string; memberId: string; moveIn: string; rentAmount: number | null; rentPeriod: "monthly" | "semester" },
-): Promise<{ change: RentChange | null } | { error: string }> {
+): Promise<{ change: RentChange | null; seen: RentSeen } | { error: string }> {
   const [{ data: rows, error }, { data: room, error: roomError }] = await Promise.all([
     supabase
       .from("housing_assignments")
       .select("id, move_in, move_out, rent_amount, rent_period, housing_rooms!inner(org_id, monthly_rent)")
       .eq("housing_rooms.org_id", orgId)
       .eq("member_id", stay.memberId)
-      .lt("move_out", stay.moveIn),
+      .lt("move_out", stay.moveIn)
+      .order("id"),
     supabase.from("housing_rooms").select("monthly_rent").eq("id", stay.roomId).maybeSingle(),
   ]);
   if (error || roomError) return { error: "Couldn't check the member's rent. Try again." };
@@ -73,13 +86,52 @@ async function rentChangeOnMove(
     };
   });
   const previous = stayMovedFrom(stays, stay.moveIn);
+  const roomRent = room?.monthly_rent != null ? Number(room.monthly_rent) : null;
   return {
-    change: rentChangeForMove(previous, {
-      rentAmount: stay.rentAmount,
-      rentPeriod: stay.rentPeriod,
-      roomRent: room?.monthly_rent != null ? Number(room.monthly_rent) : null,
-    }),
+    change: rentChangeForMove(previous, { rentAmount: stay.rentAmount, rentPeriod: stay.rentPeriod, roomRent }),
+    seen: {
+      rent_amount: stay.rentAmount,
+      rent_period: stay.rentPeriod,
+      room_rent: roomRent,
+      moved_from: previous && {
+        move_out: previous.moveOut, rent_amount: previous.rentAmount, rent_period: previous.rentPeriod, room_rent: previous.roomRent,
+      },
+    },
   };
+}
+
+/** Asks about the rent, with the exact amounts to send back as `confirmedRent`. */
+function askAboutRent(change: RentChange) {
+  return jsonError(`${change.message} Confirm the new rent or keep the old one.`, 409, {
+    rentChange: { from: change.from, to: change.to, message: change.message },
+  });
+}
+
+/**
+ * Saves a stay in one locked step. `check` works out the rent and either asks
+ * about it or says what it saw. If a price changed between that and the save,
+ * it is worked out again, so nobody is moved onto a rent the officer didn't see.
+ */
+async function saveStay(
+  supabase: SupabaseClient,
+  orgId: string,
+  stay: Record<string, unknown>,
+  check: () => Promise<{ ask: NextResponse } | { seen: RentSeen | null }>,
+  success: number,
+) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const checked = await check();
+    if ("ask" in checked) return checked.ask;
+    const { data: id, error } = await supabase.rpc("save_housing_stay", { p_org_id: orgId, p_stay: stay, p_seen: checked.seen });
+    if (!error) {
+      const { data } = await supabase.from("housing_assignments").select(SELECT).eq("id", id).maybeSingle();
+      return NextResponse.json(data ?? { id }, { status: success });
+    }
+    if (error.code === "PT409" && error.details === "rent_changed") continue;
+    if (error.code === "PT409") return jsonError(error.message, 409);
+    return dbError(error, { where: "housing.assignments.save", fallback: "Couldn't save the room. Try again." });
+  }
+  return jsonError("This room's rent is being changed right now. Try again in a moment.", 409);
 }
 
 export const POST = orgRoute(
@@ -93,8 +145,7 @@ export const POST = orgRoute(
       rentAmount: z.number().min(0).max(100000).nullish(),
       rentPeriod: z.enum(["monthly", "semester"]).optional(),
       depositPaid: z.boolean().optional(),
-      /** The rent shown for a move was checked by someone who may edit rent. */
-      confirmRentChange: z.boolean().optional(),
+      confirmedRent,
     }),
   },
   async ({ supabase, orgId, role, body }) => {
@@ -107,37 +158,22 @@ export const POST = orgRoute(
     const conflict = await stayConflict(supabase, orgId, { roomId: body.roomId, memberId: body.memberId, moveIn, moveOut });
     if (conflict) return jsonError(conflict, conflict === "Room not found" ? 404 : 409);
 
-    if (!body.confirmRentChange) {
-      const checked = await rentChangeOnMove(supabase, orgId, {
-        roomId: body.roomId,
-        memberId: body.memberId,
-        moveIn,
-        rentAmount: body.rentAmount ?? null,
-        rentPeriod: body.rentPeriod ?? "monthly",
-      });
-      if ("error" in checked) return jsonError(checked.error, 500);
-      if (checked.change) {
-        return jsonError(`${checked.change.message} Confirm the new rent or keep the old one.`, 409, {
-          rentChange: { from: checked.change.from, to: checked.change.to },
-        });
-      }
-    }
-
-    const { data, error } = await supabase
-      .from("housing_assignments")
-      .insert({
-        room_id: body.roomId,
-        member_id: body.memberId,
-        move_in: moveIn,
-        move_out: moveOut,
-        rent_amount: body.rentAmount ?? null,
-        rent_period: body.rentPeriod ?? "monthly",
-        deposit_paid: body.depositPaid ?? false,
-      })
-      .select(SELECT)
-      .single();
-    if (error) return jsonError(error.code === "23514" ? error.message : "Couldn't assign the room", error.code === "23514" ? 400 : 500);
-    return NextResponse.json(data, { status: 201 });
+    const rentAmount = body.rentAmount ?? null;
+    const rentPeriod = body.rentPeriod ?? "monthly";
+    return saveStay(supabase, orgId, {
+      room_id: body.roomId,
+      member_id: body.memberId,
+      move_in: moveIn,
+      move_out: moveOut,
+      rent_amount: rentAmount,
+      rent_period: rentPeriod,
+      deposit_paid: body.depositPaid ?? false,
+    }, async () => {
+      const checked = await rentChangeOnMove(supabase, orgId, { roomId: body.roomId, memberId: body.memberId, moveIn, rentAmount, rentPeriod });
+      if ("error" in checked) return { ask: jsonError(checked.error, 500) };
+      if (checked.change && !confirmsChange(body.confirmedRent, checked.change)) return { ask: askAboutRent(checked.change) };
+      return { seen: checked.seen };
+    }, 201);
   },
 );
 
@@ -152,7 +188,7 @@ export const PATCH = orgRoute(
       rentAmount: z.number().min(0).max(100000).nullish(),
       rentPeriod: z.enum(["monthly", "semester"]).optional(),
       depositPaid: z.boolean().optional(),
-      confirmRentChange: z.boolean().optional(),
+      confirmedRent,
     }),
   },
   async ({ supabase, orgId, role, body }) => {
@@ -185,26 +221,31 @@ export const PATCH = orgRoute(
       if (conflict) return jsonError(conflict, 409);
     }
 
-    // A new move-in date can turn this stay into a move from a room the member
-    // just left. Ask, as for a new stay, unless it was already that move.
-    if (body.moveIn && body.moveIn !== current.move_in && !body.confirmRentChange) {
-      const stayRent = {
-        roomId: String(current.room_id),
-        memberId: String(current.member_id),
-        rentAmount: body.rentAmount !== undefined ? body.rentAmount ?? null : (current.rent_amount != null ? Number(current.rent_amount) : null),
-        rentPeriod: (body.rentPeriod ?? (current.rent_period === "semester" ? "semester" : "monthly")) as "monthly" | "semester",
-      };
-      const after = await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: body.moveIn });
-      if ("error" in after) return jsonError(after.error, 500);
-      const before = current.move_in
-        ? await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: String(current.move_in) })
-        : { change: null };
-      if ("error" in before) return jsonError(before.error, 500);
-      if (after.change && after.change.message !== before.change?.message) {
-        return jsonError(`${after.change.message} Confirm the new rent or keep the old one.`, 409, {
-          rentChange: { from: after.change.from, to: after.change.to },
-        });
-      }
+    if (body.moveIn !== undefined || body.moveOut !== undefined) {
+      const newMoveIn = body.moveIn && body.moveIn !== current.move_in ? body.moveIn : null;
+      return saveStay(supabase, orgId, { id: body.id, ...updates }, async () => {
+        // A new move-in date can turn this stay into a move from a room the member
+        // just left. Ask, as for a new stay, unless it was already that move.
+        if (!newMoveIn) return { seen: null };
+        const { data: now, error: nowError } = await supabase
+          .from("housing_assignments").select("rent_amount, rent_period").eq("id", body.id).maybeSingle();
+        if (nowError || !now) return { ask: jsonError("Couldn't check the member's rent. Try again.", 500) };
+        const stayRent = {
+          roomId: String(current.room_id),
+          memberId: String(current.member_id),
+          rentAmount: body.rentAmount !== undefined ? body.rentAmount ?? null : (now.rent_amount != null ? Number(now.rent_amount) : null),
+          rentPeriod: (body.rentPeriod ?? (now.rent_period === "semester" ? "semester" : "monthly")) as "monthly" | "semester",
+        };
+        const after = await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: newMoveIn });
+        if ("error" in after) return { ask: jsonError(after.error, 500) };
+        if (!after.change || confirmsChange(body.confirmedRent, after.change)) return { seen: after.seen };
+        const before = current.move_in
+          ? await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: String(current.move_in) })
+          : { change: null };
+        if ("error" in before) return { ask: jsonError(before.error, 500) };
+        const alreadyThatMove = before.change && sameTerms(before.change.from, after.change.from) && sameTerms(before.change.to, after.change.to);
+        return alreadyThatMove ? { seen: after.seen } : { ask: askAboutRent(after.change) };
+      }, 200);
     }
 
     const { data, error } = await supabase

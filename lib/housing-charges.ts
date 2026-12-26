@@ -281,6 +281,16 @@ export interface RentChange {
   message: string;
 }
 
+/** Whether two rents are the same amount, charged the same way. */
+export function sameTerms(a: RentTerms, b: RentTerms): boolean {
+  return a.amount === b.amount && a.period === b.period && a.fromRoom === b.fromRoom;
+}
+
+/** Whether an officer's confirmation is for exactly this change, old rent and new. */
+export function confirmsChange(confirmed: { from: RentTerms; to: RentTerms } | null | undefined, change: RentChange): boolean {
+  return Boolean(confirmed) && sameTerms(confirmed!.from, change.from) && sameTerms(confirmed!.to, change.to);
+}
+
 /** How a move changes what the member pays, or null when it stays the same. */
 export function rentChangeForMove(
   previous: Pick<StayForMove, "rentAmount" | "rentPeriod" | "roomRent"> | null,

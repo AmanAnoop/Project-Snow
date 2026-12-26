@@ -20,8 +20,31 @@ let tables: Record<string, Row[]>;
 let signedIn: string | null;
 let inserts: Row[];
 let updates: Row[];
+/** Runs just before a save, to stand in for someone else changing a price meanwhile. */
+let meanwhile: (() => void) | null;
+
+/** save_housing_stay (migration 289), its rent check included. The real one is tested in the database. */
+async function saveHousingStay(args: { p_stay: Row; p_seen: Row | null }) {
+  meanwhile?.();
+  const { id, ...fields } = args.p_stay;
+  const current = id ? tables.housing_assignments.find((r) => r.id === id) : null;
+  const roomRentOf = (roomId: unknown) => tables.housing_rooms.find((r) => r.id === roomId)?.monthly_rent ?? null;
+  if (args.p_seen) {
+    const seen = args.p_seen as { room_rent: unknown; moved_from: { move_out: string; room_rent: unknown } | null };
+    const old = seen.moved_from && tables.housing_assignments.find((r) => r.move_out === seen.moved_from!.move_out);
+    const same = seen.room_rent === roomRentOf(current?.room_id ?? fields.room_id)
+      && (!seen.moved_from || (old && (old.housing_rooms as Row).monthly_rent === seen.moved_from.room_rent));
+    if (!same) return { data: null, error: { code: "PT409", details: "rent_changed", message: "The rent changed while this was being saved. Check it again." } };
+  }
+  if (id) { updates.push(fields); Object.assign(current!, fields); return { data: id, error: null }; }
+  const row = { id: `new-${inserts.length + 1}`, ...fields };
+  inserts.push(row);
+  return { data: row.id, error: null };
+}
+
 function fakeSupabase() {
   return {
+    rpc: async (_name: string, args: never) => saveHousingStay(args),
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
     from(table: string) {
       const tests: Array<(r: Row) => boolean> = [];
@@ -32,7 +55,6 @@ function fakeSupabase() {
         return (r[rel] as Row | undefined)?.[col];
       };
       const run = () => {
-        if (updates.length && !insert) return { data: (tables[table] ?? []).filter((r) => tests.every((t) => t(r))), error: null };
         if (insert) {
           const row = { id: `new-${inserts.length + 1}`, ...insert };
           inserts.push(row);
@@ -47,6 +69,7 @@ function fakeSupabase() {
         eq: (c: string, v: unknown) => { tests.push((r) => field(r, c) === v); return q; },
         lt: (c: string, v: string) => { tests.push((r) => typeof field(r, c) === "string" && (field(r, c) as string) < v); return q; },
         or: () => q,
+        order: () => q,
         maybeSingle: async () => ({ data: run().data[0] ?? null, error: null }),
         single: async () => ({ data: run().data[0] ?? null, error: null }),
         then: (resolve: (x: unknown) => unknown) => Promise.resolve(run()).then(resolve),
@@ -61,6 +84,10 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { PATCH, POST } from "@/app/api/housing/assignments/route";
+
+const monthly = (amount: number) => ({ amount, period: "monthly", fromRoom: true });
+/** An officer's word on exactly these rents. */
+const agreed = (from: number, to: number) => ({ confirmedRent: { from: monthly(from), to: monthly(to) } });
 
 const stay = (extra: Partial<StayForMove>): StayForMove => ({
   moveIn: "2027-01-01", moveOut: null, rentAmount: null, rentPeriod: "monthly", roomRent: 500, ...extra,
@@ -120,6 +147,7 @@ describe("assigning a room to someone who just moved out of another", () => {
     signedIn = officer;
     inserts = [];
     updates = [];
+    meanwhile = null;
     tables = {
       org_members: [],
       housing_rooms: [
@@ -144,10 +172,52 @@ describe("assigning a room to someone who just moved out of another", () => {
   });
 
   it("assigns the room once the new rent is confirmed", async () => {
-    const res = await post({ confirmRentChange: true });
+    const res = await post(agreed(500, 650));
     expect(res.status).toBe(201);
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({ room_id: NEW_ROOM, member_id: MEMBER, rent_amount: null });
+  });
+
+  it("a yes without amounts, or to other amounts, isn't a confirmation", async () => {
+    for (const body of [{ confirmRentChange: true }, agreed(500, 600), agreed(450, 650),
+      { confirmedRent: { from: monthly(500), to: { amount: 650, period: "semester", fromRoom: true } } }]) {
+      expect((await post(body)).status).toBe(409);
+    }
+    expect(inserts).toEqual([]);
+  });
+
+  it("asks again when the room's price changed while the officer was deciding", async () => {
+    expect((await post({})).status).toBe(409);
+    tables.housing_rooms[1].monthly_rent = 800;
+    const res = await post(agreed(500, 650));
+    expect(res.status).toBe(409);
+    expect((await res.json()).rentChange).toMatchObject({ from: { amount: 500 }, to: { amount: 800 }, message: "Rent goes from $500 a month to $800 a month." });
+    expect(inserts).toEqual([]);
+    expect((await post(agreed(500, 800))).status).toBe(201);
+  });
+
+  it("asks again when the price changes in the moment between the check and the save", async () => {
+    meanwhile = () => { tables.housing_rooms[1].monthly_rent = 800; };
+    const res = await post(agreed(500, 650));
+    expect(res.status).toBe(409);
+    expect((await res.json()).rentChange.to.amount).toBe(800);
+    expect(inserts).toEqual([]);
+  });
+
+  it("asks when keeping the old rent, if the old rent itself has changed", async () => {
+    (tables.housing_assignments[0].housing_rooms as Row).monthly_rent = 550;
+    const res = await post({ rentAmount: 500 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).rentChange.message).toBe("Rent goes from $550 a month to $500 a month.");
+  });
+
+  it("gives up plainly when the price never settles", async () => {
+    let price = 650;
+    tables.housing_assignments[0].move_out = "2026-06-01";
+    meanwhile = () => { tables.housing_rooms[1].monthly_rent = (price += 1); };
+    const res = await post({});
+    expect([res.status, (await res.json()).error]).toEqual([409, "This room's rent is being changed right now. Try again in a moment."]);
+    expect(inserts).toEqual([]);
   });
 
   it("keeping the old rent needs no confirmation", async () => {
@@ -193,7 +263,7 @@ describe("assigning a room to someone who just moved out of another", () => {
     });
 
     it("saves the new date once the rent is confirmed", async () => {
-      expect((await patch({ moveIn: "2027-03-16", confirmRentChange: true })).status).toBe(200);
+      expect((await patch({ moveIn: "2027-03-16", ...agreed(500, 650) })).status).toBe(200);
       expect(updates).toEqual([{ move_in: "2027-03-16" }]);
     });
 
@@ -209,20 +279,20 @@ describe("assigning a room to someone who just moved out of another", () => {
   ] as const)("%s can't assign rooms or confirm rent", async (_who, role, status, code) => {
     tables.org_members = [];
     asRole(officer, role, status);
-    expect((await post({ confirmRentChange: true })).status).toBe(code);
+    expect((await post(agreed(500, 650))).status).toBe(code);
     expect(inserts).toEqual([]);
   });
 
   it("an officer from another chapter can't assign rooms here", async () => {
     tables.org_members = [];
     asRole(officer, "treasurer", "active", OTHER_ORG);
-    expect((await post({ confirmRentChange: true })).status).toBe(403);
+    expect((await post(agreed(500, 650))).status).toBe(403);
     expect(inserts).toEqual([]);
   });
 
   it("a signed-out person can't assign rooms", async () => {
     signedIn = null;
-    expect((await post({ confirmRentChange: true })).status).toBe(401);
+    expect((await post(agreed(500, 650))).status).toBe(401);
     expect(inserts).toEqual([]);
   });
 });
