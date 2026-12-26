@@ -31,6 +31,9 @@ import {
 } from "@/lib/reimbursement-routing";
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { formatRate, fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -59,8 +62,15 @@ export default function ReimbursementsPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
+  // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quick = quickSheets !== null;
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep what moved to the full form.
+  const [quickRound, setQuickRound] = useState(0);
+  const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
   // The Create button links here with ?new=1 to request one. Every member can.
-  useOpenFromLink(accessLoading ? null : true, () => setSubmitOpen(true));
+  useOpenFromLink(accessLoading ? null : true, openSubmit);
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -68,6 +78,10 @@ export default function ReimbursementsPage() {
   const [openingReceipt, setOpeningReceipt] = useState(false);
   const [threshold, setThreshold] = useState<number>(DEFAULT_EXEC_THRESHOLD);
   const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_EXEC_THRESHOLD));
+  // Gas by miles (#300): the chapter's rate, kept in its settings.
+  const [mileageRate, setMileageRate] = useState<number | null>(null);
+  const [rateDraft, setRateDraft] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [selectedLines, setSelectedLines] = useState<LineOption[]>([]);
 
@@ -142,6 +156,10 @@ export default function ReimbursementsPage() {
         const t = thresholdFromSettings(data?.settings);
         setThreshold(t);
         setThresholdDraft(String(t));
+        const raw = (data?.settings as Record<string, unknown> | null)?.reimbursement_mileage_rate;
+        const r = typeof raw === "number" && raw > 0 && raw <= 5 ? raw : null;
+        setMileageRate(r);
+        setRateDraft(r ? String(r) : "");
       });
     fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -183,6 +201,15 @@ export default function ReimbursementsPage() {
     });
     if (!saved.ok) { toast.error(saved.error); return null; }
     return saved.path;
+  }
+
+  async function uploadForSheet(file: File): Promise<UploadResult> {
+    if (!orgId) return { ok: false, error: "Pick your chapter first." };
+    const ending = file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0].toLowerCase() ?? "";
+    const saved = await uploadPrivateFile(supabase, {
+      bucket: "receipts", path: `${orgId}/receipts/${crypto.randomUUID()}${ending}`, file, owner: { orgId },
+    });
+    return saved.ok ? { ok: true, path: saved.path } : { ok: false, error: saved.error };
   }
 
   async function submitReimbursement() {
@@ -270,6 +297,23 @@ export default function ReimbursementsPage() {
     act(selected.id, { action: "attach_receipt", receiptUrl: url }, true);
   }
 
+  async function saveMileageRate() {
+    if (!orgId) return;
+    const text = rateDraft.trim();
+    const n = text === "" ? null : Number(text);
+    if (n !== null && (!/^\d+(\.\d{1,3})?$/.test(text) || n <= 0 || n > 5)) {
+      toast.error("Enter a rate like 0.67, or leave it empty to turn gas by miles off");
+      return;
+    }
+    setSavingRate(true);
+    const r = await mutate("/api/org/settings", {
+      method: "PATCH",
+      body: { orgId, settingsPatch: { reimbursement_mileage_rate: n } },
+    }, { success: n === null ? "Members can't ask for gas by the mile now" : "Gas rate saved", failure: "Couldn't save the gas rate" });
+    setSavingRate(false);
+    if (r.ok) setMileageRate(n);
+  }
+
   async function saveThreshold() {
     if (!orgId) return;
     const n = Number(thresholdDraft);
@@ -318,7 +362,7 @@ export default function ReimbursementsPage() {
             {canReview && (
               <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, "Treasurer approval": r.treasurer_approved_by_name ?? (r.treasurer_approved_at ? "yes" : ""), "President approval": r.president_approved_by_name ?? (r.president_approved_at ? "yes" : ""), "Budget line": r.budget_line?.category ?? "", Date: formatDate(r.created_at) })))}>Export</Button>
             )}
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Request reimbursement</Button>
+            <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Request reimbursement</Button>
           </div>
         }
       />
@@ -355,10 +399,26 @@ export default function ReimbursementsPage() {
                   value={thresholdDraft}
                   onChange={(e) => setThresholdDraft(e.target.value)}
                 />
-                <Button size="sm" variant="secondary" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
+                <Button variant="secondary" className="h-11" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
               </>
             )}
           </div>
+          {quick && canSetThreshold && (
+            <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-end">
+              <p className="flex-1 text-sm text-muted-foreground">
+                {mileageRate ? `Gas is paid at ${formatRate(mileageRate)} a mile.` : "Set a rate per mile and members can ask to be paid for miles driven."}
+              </p>
+              <Input
+                label="Gas rate per mile ($)"
+                inputMode="decimal"
+                className="w-full sm:w-40"
+                placeholder="0.67"
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+              />
+              <Button variant="secondary" className="h-11" loading={savingRate} onClick={saveMileageRate}>Save rate</Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -384,13 +444,14 @@ export default function ReimbursementsPage() {
           icon={<Receipt size={24} />}
           title={tab === "pending" ? "No pending requests" : "No reimbursements found"}
           description="Submit a reimbursement request after spending chapter funds."
-          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Submit request</Button> : undefined}
+          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Submit request</Button> : undefined}
         />
       ) : (
         <ReimbursementList
           items={filtered}
           onSelect={setSelected}
           showApprovalHints={tab === "pending" || tab === "approved" || tab === "all"}
+          showTracker={quick}
         />
       )}
 
@@ -508,6 +569,7 @@ export default function ReimbursementsPage() {
               </div>
               <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
+            {quick && <ReimbursementTracker r={selected} />}
 
             <div className="p-3 rounded-lg border border-border space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Approvals</p>
@@ -595,6 +657,36 @@ export default function ReimbursementsPage() {
           </div>
         )}
       </Modal>
+      {orgId && quick && (
+        <ReimbursementSheet
+          key={`${orgId}-${quickRound}`}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          upload={uploadForSheet}
+          onMore={(values) => {
+            const next = fullFormFromSheet(values, mileageRate);
+            setForm(next.form);
+            setReceiptFile(next.receiptFile);
+            setQuickOpen(false);
+            setQuickRound((n) => n + 1);
+            setSubmitOpen(true);
+          }}
+          events={events}
+          mileageRate={mileageRate}
+          onUnclear={() => load(orgId)}
+          onShowRequests={() => {
+            setQuickOpen(false);
+            setTab("pending");
+            load(orgId);
+          }}
+          onSent={() => {
+            toast.success("Request sent to the treasurer");
+            setTab("pending");
+            load(orgId);
+          }}
+        />
+      )}
     </div>
   );
 }
