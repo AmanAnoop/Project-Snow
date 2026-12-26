@@ -1,5 +1,5 @@
 -- Monthly dues bill once a month, whatever date the earlier job left
--- (migration 245). Run with: supabase test db
+-- (migration 274). Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();

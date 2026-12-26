@@ -1,4 +1,4 @@
--- 245: monthly dues never bill twice for the same month.
+-- 274: monthly dues never bill twice for the same month.
 --
 -- The function from migration 227 with one line changed: a monthly charge needs
 -- at least 15 days since the last bill. Bills made by this function are always
