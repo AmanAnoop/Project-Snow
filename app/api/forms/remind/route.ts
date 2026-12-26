@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
-import { can, type RoleName } from "@/lib/permissions";
-import { getMemberRole } from "@/lib/api-org-role";
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -12,10 +11,8 @@ export async function POST(request: Request) {
   const { orgId, formId } = await request.json();
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, orgId) as RoleName;
-  if (!can(role, "manage_org_settings") && !can(role, "manage_documents")) {
-    return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_org_settings", "manage_documents"]);
+  if (denied) return denied;
 
   let formsQuery = supabase
     .from("forms")

@@ -2,22 +2,7 @@ import { NextResponse } from "next/server";
 import JSZip from "jszip";
 import { createClient } from "@/lib/supabase/server";
 import { photoDisplayUrl } from "@/lib/photo-access";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -31,10 +16,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and photoIds required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "approve_photos") && !can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["approve_photos", "manage_events"]);
+  if (denied) return denied;
 
   const { data: photos, error } = await supabase
     .from("photos")

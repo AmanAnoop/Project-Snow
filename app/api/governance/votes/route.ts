@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { can } from "@/lib/permissions";
-import { getMemberRole } from "@/lib/api-org-role";
+import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 
 type VoteRow = {
   id: string;
@@ -27,18 +26,6 @@ function redactBallots(vote: VoteRow, userId: string) {
   return { ...vote, votes: redacted };
 }
 
-async function activeRole(userId: string, orgId: string) {
-  const service = await createServiceClient();
-  const { data } = await service
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", userId)
-    .not("status", "in", "(removed,pending_invite)")
-    .maybeSingle();
-  return { service, role: (data?.role ?? null) as Awaited<ReturnType<typeof getMemberRole>> };
-}
-
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -47,9 +34,11 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const { service, role } = await activeRole(user.id, orgId);
-  if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!(await getMemberRole(supabase, user.id, orgId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
+  const service = await createServiceClient();
   const { data, error } = await service
     .from("governance_votes")
     .select("*")
@@ -83,10 +72,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request", issues: parsed.error.issues }, { status: 400 });
     }
     const { orgId, title, options: optionsInput, voterGroup, deadline } = parsed.data;
-    const { service, role } = await activeRole(user.id, orgId);
-    if (!role || !can(role, "manage_org_settings")) {
-      return NextResponse.json({ error: "Only officers can create a vote" }, { status: 403 });
-    }
+    const denied = await requirePermission(supabase, orgId, "manage_org_settings");
+    if (denied) return denied;
+    const service = await createServiceClient();
     const raw = Array.isArray(optionsInput) ? optionsInput : String(optionsInput ?? "Yes, No, Abstain").split(",");
     const opts = [...new Set(raw.map((s) => String(s).trim()).filter(Boolean))].slice(0, 20);
     const { data, error } = await service
@@ -107,18 +95,18 @@ export async function POST(request: Request) {
     return NextResponse.json(redactBallots(data as VoteRow, user.id), { status: 201 });
   }
 
-  const lookup = await createServiceClient();
-  const { data: vote } = await lookup.from("governance_votes").select("id, org_id").eq("id", voteId).maybeSingle();
+  const service = await createServiceClient();
+  const { data: vote } = await service.from("governance_votes").select("id, org_id").eq("id", voteId).maybeSingle();
   if (!vote) return NextResponse.json({ error: "Vote not found" }, { status: 404 });
 
-  const { service, role } = await activeRole(user.id, String(vote.org_id));
-  if (!role) return NextResponse.json({ error: "Vote not found" }, { status: 404 });
+  if (!(await getMemberRole(supabase, user.id, String(vote.org_id)))) {
+    return NextResponse.json({ error: "Vote not found" }, { status: 404 });
+  }
 
   // ── Close (officers) ──
   if (action === "close") {
-    if (!can(role, "manage_org_settings")) {
-      return NextResponse.json({ error: "Only officers can close a vote" }, { status: 403 });
-    }
+    const denied = await requirePermission(supabase, String(vote.org_id), "manage_org_settings");
+    if (denied) return denied;
     const { data, error } = await service
       .from("governance_votes")
       .update({ status: "closed" })

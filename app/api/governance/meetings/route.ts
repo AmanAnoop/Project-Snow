@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { GOVERNANCE_MEETING_OPTIONAL_COLUMNS, insertRowWithOptionalColumns } from "@/lib/db-optional-columns";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -42,17 +42,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_org_settings")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_org_settings");
+  if (denied) return denied;
 
   const insert: Record<string, unknown> = {
     org_id: orgId,

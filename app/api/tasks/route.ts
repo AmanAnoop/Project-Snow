@@ -5,13 +5,11 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
 import { resolveAssignees, syncTaskAssignees } from "@/lib/task-assignee";
 import { notifyTaskAssigneesViaSms } from "@/lib/task-sms";
-import { can } from "@/lib/permissions";
-import { getMemberRole } from "@/lib/api-org-role";
+import { requirePermission } from "@/lib/api-org-role";
 
 /** Texting assignees costs money and reaches phones, so it needs the mass-text permission. */
-async function maySendTaskSms(supabase: Parameters<typeof getMemberRole>[0], userId: string, orgId: string) {
-  const role = await getMemberRole(supabase, userId, orgId);
-  return Boolean(role && can(role, "send_mass_texts"));
+async function maySendTaskSms(supabase: Parameters<typeof requirePermission>[0], orgId: string) {
+  return (await requirePermission(supabase, orgId, "send_mass_texts")) === null;
 }
 import { insertTaskRow, updateTaskRow } from "@/lib/tasks-db";
 import { loadPositionTitles, resolvePositionAssignee } from "@/lib/positions-db";
@@ -227,7 +225,7 @@ export async function POST(request: Request) {
   }
 
   let sms: Awaited<ReturnType<typeof notifyTaskAssigneesViaSms>> | undefined;
-  if (notifyViaSms && (resolved.length > 0 || memberIds.length > 0) && (await maySendTaskSms(supabase, user.id, orgId))) {
+  if (notifyViaSms && (resolved.length > 0 || memberIds.length > 0) && (await maySendTaskSms(supabase, orgId))) {
     sms = await notifyTaskAssigneesViaSms(supabase, {
       orgId,
       taskId: data.id,
@@ -261,7 +259,6 @@ export async function PATCH(request: Request) {
     assignee_name: assigneeName,
     assigneeNames,
     assigneeMemberIds,
-    org_id: orgIdFromBody,
     notifyViaSms,
     is_recurring: isRecurringSnake,
     isRecurring: isRecurringCamel,
@@ -277,8 +274,10 @@ export async function PATCH(request: Request) {
     .single();
   if (!existing) return NextResponse.json({ error: "Task not found" }, { status: 404 });
 
-  const orgId = orgIdFromBody ?? existing.org_id;
+  // The task decides the chapter, not the request.
+  const orgId = String(existing.org_id);
   const updates: Record<string, unknown> = { ...rest };
+  delete updates.org_id;
   if (rest.pointReward !== undefined) {
     updates.point_reward = Math.max(0, Number(rest.pointReward) || 0);
     delete updates.pointReward;
@@ -403,7 +402,7 @@ export async function PATCH(request: Request) {
   }
 
   let sms: Awaited<ReturnType<typeof notifyTaskAssigneesViaSms>> | undefined;
-  if (notifyViaSms && orgId && (await maySendTaskSms(supabase, user.id, orgId))) {
+  if (notifyViaSms && orgId && (await maySendTaskSms(supabase, orgId))) {
     sms = await notifyTaskAssigneesViaSms(supabase, {
       orgId,
       taskId: id,
