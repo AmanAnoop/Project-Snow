@@ -3,9 +3,13 @@
  * It applies filters for real, so a route that forgets one reads the wrong
  * rows here too, and it records which client made each write.
  *
- * It does not know about database access rules. Those are proved in
+ * It answers has_permission() from the app's role map, which matches
+ * role_permissions (checked in tests/unit/03-permissions.test.ts). It does not know about
+ * database access rules. Those are proved in
  * supabase/tests/database/02_access_gaps.test.sql.
  */
+import { can, type Permission, type RoleName } from "@/lib/permissions";
+
 type Row = Record<string, unknown>;
 
 export interface Write {
@@ -92,5 +96,18 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     return query;
   }
 
-  return { from, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId } : null } }) } };
+  // has_permission(), as migration 101 defines it: the caller's role in
+  // the org, skipping removed, invited and suspended members. Seats are
+  // left out; no 02 test gives anyone a seat.
+  async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string }) {
+    if (fn !== "has_permission") return { data: null, error: { message: `unknown function ${fn}` } };
+    if (db.failOn.has("rpc.has_permission")) return { data: null, error: { message: "db failure" } };
+    const member = (db.tables.org_members ?? []).find((m) =>
+      m.org_id === args.p_org_id && m.user_id === db.userId
+      && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
+    const role = member ? (String(member.role) as RoleName) : null;
+    return { data: role ? can(role, args.p_permission as Permission) : false, error: null };
+  }
+
+  return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId } : null } }) } };
 }

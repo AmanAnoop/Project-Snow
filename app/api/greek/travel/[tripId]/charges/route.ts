@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { getServiceDb } from "@/lib/finance-api";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 
@@ -17,17 +17,14 @@ export async function POST(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: m } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .not("status", "in", "(removed,pending_invite,suspended)")
-    .single();
-
-  const role = String(m?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_travel") && !can(role, "manage_payments")) {
-    return NextResponse.json({ error: "Travel or finance officer access required" }, { status: 403 });
+  // Asked of the database, so seats count and the answer matches its rules.
+  // has_permission() also skips removed, invited and suspended members.
+  const noTravel = await requirePermission(supabase, orgId, "manage_travel");
+  const denied = noTravel && await requirePermission(supabase, orgId, "manage_payments");
+  if (denied) {
+    return denied.status === 403
+      ? NextResponse.json({ error: "Travel or finance officer access required" }, { status: 403 })
+      : denied;
   }
 
   const { data: trip } = await supabase
