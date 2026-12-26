@@ -15,6 +15,8 @@ export const GET = cronJob("recurring-housing-rent", async (supabase) => {
   let orgsProcessed = 0;
   let chargesCreated = 0;
   let failures = 0;
+  /** Rent this run left to an officer, with why. It is also listed in the rent preview on the Housing page. */
+  const notCharged: Array<{ orgId: string; assignmentId: string; reason: string }> = [];
 
   for (const org of orgs ?? []) {
     const settings = (org.settings ?? {}) as Record<string, unknown>;
@@ -32,6 +34,7 @@ export const GET = cronJob("recurring-housing-rent", async (supabase) => {
     });
 
     failures += result.failed;
+    notCharged.push(...result.notCharged.map((x) => ({ orgId: String(org.id), ...x })));
     if (result.created > 0 || result.skipped > 0) {
       orgsProcessed += 1;
       chargesCreated += result.created;
@@ -39,5 +42,5 @@ export const GET = cronJob("recurring-housing-rent", async (supabase) => {
   }
 
   if (failures) throw new Error("Some rent charges could not be created");
-  return { orgsProcessed, chargesCreated, at: new Date().toISOString() };
+  return { orgsProcessed, chargesCreated, notCharged: notCharged.length, notChargedList: notCharged.slice(0, 200), at: new Date().toISOString() };
 });

@@ -239,15 +239,21 @@ export async function createHousingRentCharges(
 
   if (created > 0) void triggerBudgetSyncForOrg(orgId, options.actorId ?? undefined);
 
-  const skipped = plan.alreadyCharged + raced;
+  // Someone posted rent for the same people at the same moment. Plan again, so
+  // a charge left out because one of its months was taken isn't lost.
+  const after = raced > 0 ? await createHousingRentCharges(supabase, orgId, { ...options, preview: true }) : null;
+  const left = after && !after.failed ? after.planned.length : 0;
+  const alreadyPosted = plan.alreadyCharged + raced - left;
+  const sentences = [`Created ${created} rent charge(s) for ${term.label}.`];
+  if (alreadyPosted > 0) sentences.push(`${alreadyPosted} already posted.`);
+  if (left > 0) sentences.push(`${left} still to charge, because someone else posted rent at the same moment. Preview and post again.`);
+  if (after?.failed) sentences.push("Someone else posted rent at the same moment. Preview again to see if anything is left.");
   return {
     created,
-    skipped,
+    skipped: plan.alreadyCharged + raced,
     failed,
     planned: plan.charges,
-    notCharged: plan.skipped,
-    message: failed > 0
-      ? "Couldn't create the rent charges. Try again."
-      : `Created ${created} rent charge(s) for ${term.label}.${skipped > 0 ? ` ${skipped} already posted.` : ""}`,
+    notCharged: after && !after.failed ? after.notCharged : plan.skipped,
+    message: failed > 0 ? "Couldn't create the rent charges. Try again." : sentences.join(" "),
   };
 }
