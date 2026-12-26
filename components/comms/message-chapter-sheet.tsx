@@ -1,6 +1,7 @@
 "use client";
 
-import { AvatarStack, Input, QuickSheet, Textarea, type QuickStep } from "@/components/ui";
+import { useState } from "react";
+import { AvatarStack, Button, Input, QuickSheet, Textarea, type QuickStep } from "@/components/ui";
 
 /**
  * "Message the chapter" in one sheet (#280): what to say, then the people who
@@ -34,10 +35,33 @@ export interface MessageChapterSheetProps {
   orgId: string;
   /** Null while it loads. */
   audience: ChapterAudience | null;
+  /** "loading" while the count is being checked again, "failed" when that check didn't answer. */
+  audienceState?: "ready" | "loading" | "failed";
+  /** Count again after a failed check. */
+  onRetry?: () => void;
+  /** Count once more just before posting. Null when the count couldn't be checked. */
+  onRecount: () => Promise<ChapterAudience | null>;
+  /** Close this sheet and open the full announcement form, with its audience and text options, carrying what was typed. */
+  onMore: (values: MessageValues) => void;
   onPosted: () => void;
 }
 
-export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }: MessageChapterSheetProps) {
+export function MessageChapterSheet({ open, onClose, orgId, audience, audienceState = "ready", onRetry, onRecount, onMore, onPosted }: MessageChapterSheetProps) {
+  const ready = audience !== null && audienceState === "ready";
+  // Moving to the full form while a post is on its way could post it twice.
+  const [posting, setPosting] = useState(false);
+  const more = (values: MessageValues) => (
+    <Button
+      type="button"
+      variant="ghost"
+      className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal py-2 text-left"
+      disabled={posting}
+      onClick={() => onMore(values)}
+    >
+      <span className="text-[13px]">More options</span>
+      <span className="text-[12px] font-normal text-muted">Choose who sees it, or text and email it too</span>
+    </Button>
+  );
   const steps: QuickStep<MessageValues>[] = [
     {
       id: "what",
@@ -62,6 +86,7 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }
             <input type="checkbox" className="size-5 rounded" checked={values.pinned} onChange={(e) => set({ pinned: e.target.checked })} />
             Pin it to the top
           </label>
+          {more(values)}
         </div>
       ),
       check: (v) => {
@@ -73,9 +98,21 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }
     {
       id: "who",
       question: "Everyone in the chapter will see it",
-      content: () => (
+      content: ({ values }) => (
         <div className="space-y-3">
-          {audience ? (
+          <div role="status" className="sr-only">
+            {audienceState === "failed" ? "Couldn't check who will see it." : ready ? "" : "Counting who will see it."}
+          </div>
+          {audienceState === "failed" ? (
+            <div className="space-y-2">
+              <p className="text-[13px] text-foreground">Couldn&apos;t check who will see it.</p>
+              {onRetry && (
+                <Button type="button" variant="secondary" onClick={onRetry}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          ) : ready ? (
             <>
               <div className="flex items-center gap-3 rounded-control border border-border p-3">
                 {audience.faces.length > 0 && (
@@ -98,11 +135,12 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }
           ) : (
             <p className="text-[13px] text-muted">Counting who will see it…</p>
           )}
-          <p className="text-[13px] text-muted">To send it as a text or email too, use the other buttons on Communications.</p>
+          {more(values)}
         </div>
       ),
       check: () => {
-        if (!audience) return "Still counting who will see it. Try again in a moment.";
+        if (audienceState === "failed") return "Couldn't check who will see it. Tap Try again.";
+        if (!ready) return "Still counting who will see it. Try again in a moment.";
         if (audience.count === 0) return "Nobody else in the chapter has signed up yet, so nobody would see it.";
         return undefined;
       },
@@ -110,6 +148,23 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }
   ];
 
   async function submit(values: MessageValues): Promise<string | undefined> {
+    // People may have joined or left since the faces were drawn. Post only to the number they saw.
+    const shown = audience?.count ?? 0;
+    setPosting(true);
+    try {
+      return await post(values, shown);
+    } finally {
+      setPosting(false);
+    }
+  }
+
+  async function post(values: MessageValues, shown: number): Promise<string | undefined> {
+    const now = await onRecount();
+    if (!now) return "Couldn't check who will see it. Try again.";
+    if (now.count !== shown) {
+      if (now.count === 0) return "Nobody else in the chapter has signed up now, so nobody would see it.";
+      return `It would now go to ${peopleWord(now.count)}, not ${shown}. Check who will see it, then post again.`;
+    }
     let res: Response;
     try {
       res = await fetch("/api/comms/announcements", {
@@ -134,7 +189,7 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, onPosted }
       title="Message the chapter"
       initial={EMPTY}
       steps={steps}
-      submitLabel={audience ? `Post to ${peopleWord(audience.count)}` : "Post"}
+      submitLabel={ready ? `Post to ${peopleWord(audience.count)}` : "Post"}
       onSubmit={submit}
     />
   );

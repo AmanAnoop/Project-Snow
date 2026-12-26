@@ -44,10 +44,29 @@ const audience: ChapterAudience = {
   notJoined: 2,
 };
 
-function MessageHarness({ onPosted = vi.fn(), who = audience as ChapterAudience | null }) {
+function MessageHarness({
+  onPosted = vi.fn(),
+  who = audience as ChapterAudience | null,
+  state = "ready" as "ready" | "loading" | "failed",
+  onRetry = vi.fn(),
+  onRecount = undefined as undefined | (() => Promise<ChapterAudience | null>),
+  onMore = vi.fn(),
+}) {
   const [open, setOpen] = useState(true);
   return open
-    ? <MessageChapterSheet open onClose={() => setOpen(false)} orgId={ORG} audience={who} onPosted={onPosted} />
+    ? (
+      <MessageChapterSheet
+        open
+        onClose={() => setOpen(false)}
+        orgId={ORG}
+        audience={who}
+        audienceState={state}
+        onRetry={onRetry}
+        onRecount={onRecount ?? (async () => who)}
+        onMore={onMore}
+        onPosted={onPosted}
+      />
+    )
     : <p>closed</p>;
 }
 
@@ -218,6 +237,99 @@ describe("Message the chapter in one sheet (#280)", () => {
     expect(onPosted).not.toHaveBeenCalled();
   });
 
+  it("won't post until the fresh count is in, and offers Try again when it fails", () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(<MessageHarness state="loading" onRetry={onRetry} />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    expect(screen.getByText("Counting who will see it…")).toBeTruthy();
+    expect(screen.queryByText("4 people")).toBeNull();
+    tap("Post");
+    expect(screen.getByRole("alert").textContent).toMatch(/Still counting/);
+    rerender(<MessageHarness state="failed" onRetry={onRetry} />);
+    tap("Post");
+    expect(screen.getByRole("alert").textContent).toMatch(/Couldn't check who will see it/);
+    tap("Try again");
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(posts).toHaveLength(0);
+  });
+
+  it("checks the count again when Post is tapped and stops if it changed", async () => {
+    const onRecount = vi.fn(async () => ({ ...audience, count: 5 }));
+    render(<MessageHarness onRecount={onRecount} />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    tap("Post to 4 people");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("It would now go to 5 people, not 4. Check who will see it, then post again."));
+    expect(onRecount).toHaveBeenCalledTimes(1);
+    expect(posts).toHaveLength(0);
+  });
+
+  it("doesn't post when the last check fails", async () => {
+    render(<MessageHarness onRecount={async () => null} />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    tap("Post to 4 people");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn't check who will see it. Try again."));
+    expect(posts).toHaveLength(0);
+  });
+
+  it("keeps a direct way to the full announcement form on both steps, carrying what was typed", () => {
+    const onMore = vi.fn();
+    render(<MessageHarness onMore={onMore} />);
+    fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+    expect(onMore).toHaveBeenLastCalledWith({ title: "", body: "", pinned: false });
+    wait();
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    fireEvent.click(screen.getByRole("button", { name: /More options/ }));
+    expect(onMore).toHaveBeenLastCalledWith({ title: "Hi", body: "Hello", pinned: false });
+  });
+
+  it("won't move to the full form while a post is on its way", async () => {
+    let finish: (a: ChapterAudience | null) => void = () => {};
+    const onMore = vi.fn();
+    render(<MessageHarness onMore={onMore} onRecount={() => new Promise((r) => { finish = r; })} />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    tap("Post to 4 people");
+    await waitFor(() => expect((screen.getByRole("button", { name: /More options/ }) as HTMLButtonElement).disabled).toBe(true));
+    finish(null);
+    await waitFor(() => expect((screen.getByRole("button", { name: /More options/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect(onMore).not.toHaveBeenCalled();
+  });
+
+  it("posts on the second tap once the new count is on screen", async () => {
+    reply = () => new Response(JSON.stringify({ id: "a1" }), { status: 201 });
+    const five = { ...audience, count: 5 };
+    const onRecount = vi.fn(async () => five);
+    const { rerender } = render(<MessageHarness onRecount={onRecount} />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    tap("Post to 4 people");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/5 people, not 4/));
+    expect(posts).toHaveLength(0);
+    rerender(<MessageHarness who={five} onRecount={onRecount} />);
+    tap("Post to 5 people");
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(onRecount).toHaveBeenCalledTimes(2);
+  });
+
+  it("has no accessibility problems when the count couldn't be checked", async () => {
+    render(<MessageHarness state="failed" />);
+    type("Title", "Hi");
+    type("Message", "Hello");
+    tap("Next");
+    expect(screen.getByRole("status").textContent).toBe("Couldn't check who will see it.");
+    expect((await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+  });
+
   it("says one person, not one people", () => {
     render(<MessageHarness who={{ count: 1, faces: [{ id: "a", name: "Alex Kim", avatarUrl: null }], notJoined: 0 }} />);
     type("Title", "Hi");
@@ -251,14 +363,58 @@ describe("whether a page offers the sheets (#280)", () => {
     expect(failed.result.current.access).toBeNull();
   });
 
-  it("offers them when the chapter has the switch, and keeps the last count if a recount fails", async () => {
+  it("offers them when the chapter has the switch, and keeps the last count if a recount fails, saying so", async () => {
     const { act, renderHook } = await import("@testing-library/react");
     const { useQuickSheets } = await import("@/hooks/use-quick-sheets");
     reply = () => new Response(JSON.stringify({ canInvite: true, canPost: true, audience }), { status: 200 });
     const on = renderHook(() => useQuickSheets(ORG));
     await waitFor(() => expect(on.result.current.access?.audience?.count).toBe(4));
     reply = () => new Response("{}", { status: 503 });
-    await act(() => on.result.current.refresh());
+    expect(on.result.current.recount).toBe("idle");
+    await act(async () => { expect(await on.result.current.refresh()).toBeNull(); });
     expect(on.result.current.access?.audience?.count).toBe(4);
+    expect(on.result.current.recount).toBe("failed");
+    reply = () => new Response(JSON.stringify({ canInvite: true, canPost: true, audience: { ...audience, count: 6 } }), { status: 200 });
+    await act(async () => { expect((await on.result.current.refresh())?.audience?.count).toBe(6); });
+    expect(on.result.current.recount).toBe("idle");
+    expect(on.result.current.access?.audience?.count).toBe(6);
+  });
+
+  it("shows counting during a recount, and lets only the newest recount change the screen", async () => {
+    const { act, renderHook } = await import("@testing-library/react");
+    const { useQuickSheets } = await import("@/hooks/use-quick-sheets");
+    reply = () => new Response(JSON.stringify({ canInvite: true, canPost: true, audience }), { status: 200 });
+    const on = renderHook(() => useQuickSheets(ORG));
+    await waitFor(() => expect(on.result.current.access?.audience?.count).toBe(4));
+    const answers: Array<(r: Response) => void> = [];
+    reply = () => new Promise<Response>((r) => { answers.push(r); });
+    let first: Promise<unknown> = Promise.resolve();
+    let second: Promise<unknown> = Promise.resolve();
+    act(() => { first = on.result.current.refresh(); second = on.result.current.refresh(); });
+    expect(on.result.current.recount).toBe("loading");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => {
+      answers[1](new Response(JSON.stringify({ canInvite: true, canPost: true, audience: { ...audience, count: 7 } }), { status: 200 }));
+      await second;
+      answers[0](new Response("{}", { status: 503 }));
+      await first;
+    });
+    expect(on.result.current.recount).toBe("idle");
+    expect(on.result.current.access?.audience?.count).toBe(7);
+  });
+
+  it("keeps the faces on screen during the quiet check before posting", async () => {
+    const { act, renderHook } = await import("@testing-library/react");
+    const { useQuickSheets } = await import("@/hooks/use-quick-sheets");
+    reply = () => new Response(JSON.stringify({ canInvite: true, canPost: true, audience }), { status: 200 });
+    const on = renderHook(() => useQuickSheets(ORG));
+    await waitFor(() => expect(on.result.current.access?.audience?.count).toBe(4));
+    let answer: (r: Response) => void = () => {};
+    reply = () => new Promise<Response>((r) => { answer = r; });
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => { done = on.result.current.refresh({ quiet: true }); });
+    expect(on.result.current.recount).toBe("idle");
+    await act(async () => { answer(new Response(JSON.stringify({ canInvite: true, canPost: true, audience }), { status: 200 })); await done; });
+    expect(on.result.current.recount).toBe("idle");
   });
 });

@@ -17,6 +17,7 @@ import type { Reimbursement } from "@/types";
 import { ApprovalChips, ReimbursementList } from "@/components/reimbursements/reimbursement-list";
 import { HardshipReviewPanel } from "@/components/payments/hardship-review-panel";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOpenFromLink } from "@/hooks/use-open-from-link";
 import {
   DEFAULT_EXEC_THRESHOLD,
   hasReceipt,
@@ -54,7 +55,7 @@ function lineLabel(l: LineOption): string {
 
 export default function ReimbursementsPage() {
   const supabase = createClient();
-  const { orgId, userId, role: myRole, can } = usePermissions();
+  const { orgId, userId, role: myRole, can, loading: accessLoading } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
@@ -66,6 +67,8 @@ export default function ReimbursementsPage() {
   const quick = quickSheets !== null;
   const [quickOpen, setQuickOpen] = useState(false);
   const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
+  // The Create button links here with ?new=1 to request one. Every member can.
+  useOpenFromLink(accessLoading ? null : true, openSubmit);
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
