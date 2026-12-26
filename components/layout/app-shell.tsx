@@ -15,6 +15,7 @@ import { OrgThemeProvider } from "@/components/theme/org-theme-provider";
 import { ActiveOrgProvider, type ActiveOrgSnapshot } from "@/components/providers/active-org-provider";
 import { userHasGreekOrg } from "@/lib/org-product";
 import { CreateAccessProvider } from "@/components/layout/create-button";
+import { PageGroupTabs } from "@/components/layout/page-group-tabs";
 import type { Organization, Profile } from "@/types";
 
 interface AppShellProps {
@@ -109,6 +110,9 @@ export function AppShell({
                 orgType={org?.type ?? "general_org"}
                 hasGreekMembership={hasGreekMembership}
               >
+                {featureFlags.short_menu === true && (
+                  <PageGroupTabs orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
+                )}
                 {children}
               </ProductRouteGuard>
             </PlatformRouteGuard>
