@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
+
+/** The chapter is the one that owns the vendor, as far as this person can see it. */
+async function vendorModuleOff(supabase: Awaited<ReturnType<typeof createClient>>, id: string) {
+  const { data } = await supabase.from("vendors").select("org_id").eq("id", id).maybeSingle();
+  return data ? moduleOff([data.org_id], "vendors") : NextResponse.json({ error: "Vendor not found" }, { status: 404 });
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -9,6 +16,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const orgId = searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+  const off = await moduleOff([orgId], "vendors");
+  if (off) return off;
 
   const { data, error } = await supabase
     .from("vendors")
@@ -32,6 +41,9 @@ export async function POST(request: Request) {
     website, notes, cancellationPolicy, insuranceRequired, reliabilityRating,
     wouldUseAgain,
   } = body;
+  if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
+  const off = await moduleOff([orgId], "vendors");
+  if (off) return off;
 
   const { data, error } = await supabase.from("vendors").insert({
     org_id: orgId,
@@ -59,6 +71,8 @@ export async function PATCH(request: Request) {
 
   const { id, logUsage, ...updates } = await request.json();
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const off = await vendorModuleOff(supabase, id);
+  if (off) return off;
 
   if (logUsage) {
     const { data: vendor } = await supabase.from("vendors").select("usage_history, total_spent").eq("id", id).single();
@@ -104,6 +118,8 @@ export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const off = await vendorModuleOff(supabase, id);
+  if (off) return off;
 
   const { error } = await supabase.from("vendors").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

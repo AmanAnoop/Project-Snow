@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -9,6 +10,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const orgId = searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const { data, error } = await supabase
     .from("interchapter_availability")
@@ -29,6 +32,8 @@ export async function POST(request: Request) {
   const { orgId, availableDates, notes, memberName } = body;
 
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const { data, error } = await supabase
     .from("interchapter_availability")

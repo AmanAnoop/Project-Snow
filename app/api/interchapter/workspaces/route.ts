@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
+
+/** A workspace belongs to several chapters: one of the person's must still have the module. */
+async function workspaceOff(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgIds: string[]) {
+  const { data } = await supabase.from("org_members").select("org_id")
+    .eq("user_id", userId).in("org_id", orgIds).not("status", "in", "(removed,pending_invite,suspended)");
+  const mine = (data ?? []).map((m) => m.org_id as string);
+  return mine.length ? moduleOff(mine, "interchapter") : null;
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -14,11 +23,15 @@ export async function GET(request: Request) {
   if (id) {
     const { data, error } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
     if (error) return NextResponse.json({ error: error.message }, { status: 404 });
+    const off = await workspaceOff(supabase, user.id, (data.org_ids as string[]) ?? []);
+    if (off) return off;
     return NextResponse.json({ workspace: data });
   }
 
   if (proposalId) {
     const { data } = await supabase.from("interchapter_workspaces").select("*").eq("proposal_id", proposalId).maybeSingle();
+    const off = data ? await workspaceOff(supabase, user.id, (data.org_ids as string[]) ?? []) : null;
+    if (off) return off;
     return NextResponse.json({ workspace: data });
   }
 
@@ -34,6 +47,8 @@ export async function POST(request: Request) {
   if (!proposalId || !orgIds?.length) {
     return NextResponse.json({ error: "proposalId and orgIds required" }, { status: 400 });
   }
+  const off = await workspaceOff(supabase, user.id, orgIds);
+  if (off) return off;
 
   const { data: existing } = await supabase
     .from("interchapter_workspaces")
@@ -64,6 +79,8 @@ export async function PATCH(request: Request) {
 
   const { data: ws } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
   if (!ws) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const off = await workspaceOff(supabase, user.id, (ws.org_ids as string[]) ?? []);
+  if (off) return off;
 
   const updates: Record<string, unknown> = {};
 

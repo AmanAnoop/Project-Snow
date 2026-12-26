@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { can, type RoleName } from "@/lib/permissions";
 
@@ -26,6 +27,8 @@ export async function GET(request: Request) {
 
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const { data, error } = await supabase
     .from("interchapter_proposals")
@@ -50,6 +53,8 @@ export async function POST(request: Request) {
   if (!orgId || !targetOrgId || !eventName) {
     return NextResponse.json({ error: "orgId, targetOrgId, and eventName required" }, { status: 400 });
   }
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const role = await roleForOrg(supabase, user.id, orgId);
   if (!can(role, "manage_events")) {
@@ -92,6 +97,8 @@ export async function PATCH(request: Request) {
   if (!id || !orgId || !status) {
     return NextResponse.json({ error: "id, orgId, and status required" }, { status: 400 });
   }
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const role = await roleForOrg(supabase, user.id, orgId);
   if (!can(role, "manage_events")) {
