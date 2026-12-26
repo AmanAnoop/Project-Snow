@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
 import { CaseObligations } from "@/components/standards/case-obligations";
@@ -10,7 +11,7 @@ import { AddressAutocomplete } from "@/components/location/address-autocomplete"
 import toast from "react-hot-toast";
 import {
   Badge, Button, Card, EmptyState, Input,
-  Modal, PageHeader, Select, StatCard, Tabs, Textarea,
+  Modal, PageHeader, PeoplePicker, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
@@ -26,6 +27,7 @@ interface StandardsCase {
   id: string;
   respondent_id: string | null;
   respondent_name: string | null;
+  named_member_ids?: string[] | null;
   case_type: string;
   description: string;
   status: string;
@@ -50,6 +52,8 @@ const PANEL_LEVELS = [
   { value: "advisor", label: "Advisors" },
   { value: "committee", label: "Committee chairs" },
 ];
+
+const NAMED_HINT = "They won't be able to open this case, even if they're officers.";
 
 const STATUS_COLOR: Record<string, string> = {
   open: "yellow",
@@ -86,6 +90,10 @@ export default function StandardsPage() {
   const [restorativeForm, setRestorativeForm] = useState({ action: "", dueDate: "" });
   const [editNotes, setEditNotes] = useState("");
   const [appealNotes, setAppealNotes] = useState("");
+  // Who else the case names: "new" while creating, or null when the list is closed.
+  const [namedFor, setNamedFor] = useState<"new" | "selected" | null>(null);
+  const [namedIds, setNamedIds] = useState<string[]>([]);
+  const [savingNamed, setSavingNamed] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [meetingForm, setMeetingForm] = useState({
     caseId: "",
@@ -105,6 +113,7 @@ export default function StandardsPage() {
     notes: "",
     panelLevel: "",
     panelMemberId: "",
+    namedMemberIds: [] as string[],
   });
 
   const load = useCallback(async (oid: string) => {
@@ -154,6 +163,7 @@ export default function StandardsPage() {
         notes: form.notes || null,
         panelLevel: form.panelLevel || null,
         panelMemberIds: form.panelMemberId ? [form.panelMemberId] : [],
+        namedMemberIds: form.namedMemberIds,
       }),
     });
     const data = await res.json();
@@ -163,12 +173,34 @@ export default function StandardsPage() {
     }
     toast.success("Case created");
     setCreateOpen(false);
-    setForm({ respondentId: "", respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "", panelLevel: "", panelMemberId: "" });
+    setForm({ respondentId: "", respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "", panelLevel: "", panelMemberId: "", namedMemberIds: [] });
     load(orgId);
   }
 
-  async function patchCase(updates: Record<string, unknown>) {
-    if (!orgId || !selected) return;
+  function openNamed(target: "new" | "selected") {
+    setNamedIds(target === "new" ? form.namedMemberIds : selected?.named_member_ids ?? []);
+    setNamedFor(target);
+  }
+
+  async function saveNamed() {
+    if (namedFor === "new") {
+      setForm({ ...form, namedMemberIds: namedIds, panelMemberId: namedIds.includes(form.panelMemberId) ? "" : form.panelMemberId });
+    } else {
+      setSavingNamed(true);
+      const saved = await patchCase({ namedMemberIds: namedIds });
+      setSavingNamed(false);
+      if (!saved) return;
+    }
+    setNamedFor(null);
+  }
+
+  /** "Pat Doe, Sam Lee" */
+  function namesOf(ids: string[]): string {
+    return ids.map((id) => members.find((m) => m.id === id)?.full_name ?? "Former member").join(", ");
+  }
+
+  async function patchCase(updates: Record<string, unknown>): Promise<boolean> {
+    if (!orgId || !selected) return false;
     const res = await fetch("/api/standards/cases", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -177,11 +209,12 @@ export default function StandardsPage() {
     const data = await res.json();
     if (!res.ok) {
       toast.error(data.error ?? "Update failed");
-      return;
+      return false;
     }
     setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
     setSelected({ ...selected, ...data });
     toast.success("Case updated");
+    return true;
   }
 
   async function updateStatus(id: string, status: string) {
@@ -329,6 +362,11 @@ export default function StandardsPage() {
         }
       />
 
+      <p className="text-sm text-muted-foreground">
+        Cases that name you go to another officer and aren&apos;t listed here.{" "}
+        <Link href="/standards/mine" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4">My obligations</Link>
+      </p>
+
       <div className="grid grid-cols-3 gap-3">
         <StatCard title="Open cases" value={open} deltaType={open > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
         <StatCard title="Total cases" value={cases.length} icon={<Scale size={18} />} />
@@ -405,7 +443,7 @@ export default function StandardsPage() {
           <Select
             label="Respondent (member)"
             value={form.respondentId}
-            onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "" })}
+            onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "", namedMemberIds: form.namedMemberIds.filter((id) => id !== e.target.value), panelMemberId: form.panelMemberId === e.target.value ? "" : form.panelMemberId })}
             options={[
               { value: "", label: "Anonymous / not listed" },
               ...members.map((m) => ({ value: m.id, label: m.full_name })),
@@ -418,6 +456,14 @@ export default function StandardsPage() {
               onChange={(e) => setForm({ ...form, respondentName: e.target.value })}
             />
           )}
+          <div>
+            <p className="text-sm font-medium">Other people named (optional)</p>
+            <p className="text-xs text-muted-foreground">{NAMED_HINT}</p>
+            {form.namedMemberIds.length > 0 && <p className="mt-1 text-sm">{namesOf(form.namedMemberIds)}</p>}
+            <Button size="lg" variant="secondary" className="mt-2" onClick={() => openNamed("new")}>
+              {form.namedMemberIds.length > 0 ? "Change people" : "Add people"}
+            </Button>
+          </div>
           <Select label="Case type" value={form.caseType} onChange={(e) => setForm({ ...form, caseType: e.target.value })} options={[
             { value: "conduct", label: "Conduct" },
             { value: "attendance", label: "Attendance violation" },
@@ -438,6 +484,7 @@ export default function StandardsPage() {
               options={[
                 { value: "", label: "Select member…" },
                 ...members
+                  .filter((m) => m.id !== form.respondentId && !form.namedMemberIds.includes(m.id))
                   .filter((m) => {
                     if (form.panelLevel === "exec") {
                       return ["owner", "president", "vice_president", "treasurer", "secretary"].includes(m.role ?? "");
@@ -501,6 +548,13 @@ export default function StandardsPage() {
             <div>
               <p className="text-xs text-muted-foreground font-medium mb-1">Description</p>
               <p className="text-sm text-foreground whitespace-pre-wrap">{selected.description}</p>
+            </div>
+
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Other people named</p>
+              <p className="text-sm text-foreground">{selected.named_member_ids?.length ? namesOf(selected.named_member_ids) : "No one else"}</p>
+              <p className="text-xs text-muted-foreground">{NAMED_HINT}</p>
+              <Button size="lg" variant="secondary" className="mt-2" onClick={() => openNamed("selected")}>Change people</Button>
             </div>
 
             <div>
@@ -578,6 +632,29 @@ export default function StandardsPage() {
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={namedFor !== null}
+        onClose={() => setNamedFor(null)}
+        title="Who else does this case name?"
+        description={NAMED_HINT}
+        size="lg"
+        footer={
+          <>
+            <Button size="lg" variant="secondary" onClick={() => setNamedFor(null)}>Cancel</Button>
+            <Button size="lg" loading={savingNamed} onClick={saveNamed}>{namedFor === "new" ? "Done" : "Save people"}</Button>
+          </>
+        }
+      >
+        <PeoplePicker
+          label="Who else does this case name?"
+          people={members
+            .filter((m) => m.id !== (namedFor === "new" ? form.respondentId : selected?.respondent_id))
+            .map((m) => ({ id: m.id, name: m.full_name }))}
+          value={namedIds}
+          onChange={setNamedIds}
+        />
       </Modal>
 
       <Modal
