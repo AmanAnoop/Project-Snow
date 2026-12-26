@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import toast from "react-hot-toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { createClient } from "@/lib/supabase/client";
 
@@ -60,23 +61,33 @@ function storage(kind: "localStorage" | "sessionStorage"): Storage | null {
   }
 }
 
-/** Stops alerts to this device: tells the server first, then the browser. */
-async function stopAlertsHere(): Promise<void> {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.getRegistration("/sw.js");
-    const subscription = reg ? await reg.pushManager.getSubscription() : null;
-    if (!subscription) return;
-    await fetch("/api/push/subscribe", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ endpoint: subscription.endpoint }),
-    }).catch(() => null);
-    // Unsubscribing ends the address even if the server didn't hear: alerts to it then fail.
-    await subscription.unsubscribe().catch(() => false);
-  } catch {
-    /* alerts weren't set up here */
+/**
+ * Stops alerts to this device: tells the server first, then the browser. With
+ * `everywhere`, the server stops them on every device the person has. Says what
+ * worked: `server` when the server removed them, `device` when nothing will
+ * reach this one any more (either is enough for that).
+ */
+async function stopAlerts(everywhere = false): Promise<{ server: boolean; device: boolean }> {
+  let subscription: PushSubscription | null = null;
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+      subscription = reg ? await reg.pushManager.getSubscription() : null;
+    } catch {
+      /* alerts weren't set up here */
+    }
   }
+  if (!subscription && !everywhere) return { server: true, device: true };
+  const res = await fetch("/api/push/subscribe", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(everywhere ? {} : { endpoint: subscription!.endpoint }),
+  }).catch(() => null);
+  const server = Boolean(res?.ok);
+  if (everywhere && !server) return { server, device: !subscription };
+  // Unsubscribing ends the address even if the server didn't hear: alerts to it then fail.
+  const ended = subscription ? await subscription.unsubscribe().catch(() => false) : true;
+  return { server, device: server || ended };
 }
 
 async function clearCaches(): Promise<void> {
@@ -93,9 +104,9 @@ async function clearCaches(): Promise<void> {
 export const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
 
 /**
- * Ends the session. When the server can't be reached the sign-out call doesn't
- * throw; it reports an error and keeps the session, so the cookies are removed
- * here, and the phone is signed out even with no connection.
+ * Ends the session on this device. When the server can't be reached the
+ * sign-out call doesn't throw; it reports an error and keeps the session, so
+ * the cookies are removed here, and the phone is signed out even with no connection.
  */
 export async function endSession(): Promise<void> {
   const result = await createClient().auth.signOut().catch((error: unknown) => ({ error }));
@@ -105,22 +116,32 @@ export async function endSession(): Promise<void> {
   }
 }
 
-/** Everything but the session itself; call before signing out. */
-export async function clearThisDevice(): Promise<void> {
-  await stopAlertsHere();
+/** Everything this app kept on the device, except the look of the app. */
+async function clearStoredData(): Promise<void> {
   clearDeviceStore(storage("localStorage"));
   clearDeviceStore(storage("sessionStorage"), []);
   await clearCaches();
 }
 
+/** Everything but the session itself; call before signing out. False when alerts may still come here. */
+export async function clearThisDevice(): Promise<boolean> {
+  const alerts = await stopAlerts();
+  await clearStoredData();
+  return alerts.device;
+}
+
 /**
  * The sign-out every button uses. Asks first when changes on this device haven't
  * reached the server, because signing out throws them away. Returns false when
- * the person chose to stay.
+ * the person is still signed in.
+ *
+ * With `everywhere`, it also ends the session and the alerts on their other
+ * devices. Only the server can do that, so if it can't be reached nothing is
+ * cleared here either, and it says so.
  */
 export function useSignOut() {
   const confirm = useConfirm();
-  return useCallback(async (next = "/login"): Promise<boolean> => {
+  return useCallback(async (next = "/login", options: { everywhere?: boolean } = {}): Promise<boolean> => {
     const waiting = unsentChanges(storage("localStorage"));
     if (waiting > 0) {
       const yes = await confirm({
@@ -132,8 +153,33 @@ export function useSignOut() {
       });
       if (!yes) return false;
     }
-    await clearThisDevice();
-    await endSession();
+
+    if (options.everywhere) {
+      const alerts = await stopAlerts(true);
+      if (!alerts.server) {
+        toast.error("Your other devices weren't signed out, and neither was this one. Check your connection and try again.");
+        return false;
+      }
+      const result = await createClient().auth.signOut({ scope: "global" }).catch((error: unknown) => ({ error }));
+      if (result?.error) {
+        toast.error("Alerts are off, but your devices weren't signed out. Try again.");
+        return false;
+      }
+    } else {
+      const alerts = await stopAlerts();
+      if (!alerts.device) {
+        const yes = await confirm({
+          title: "Alerts may still come to this device",
+          description: "We couldn't turn them off. Stay signed in and try again, or sign out and block TouseOS notifications in this device's settings.",
+          confirmLabel: "Sign out anyway",
+          cancelLabel: "Stay signed in",
+          danger: true,
+        });
+        if (!yes) return false;
+      }
+    }
+    await clearStoredData();
+    if (!options.everywhere) await endSession();
     // A full page load, so nothing of this account stays in memory.
     window.location.assign(next);
     return true;

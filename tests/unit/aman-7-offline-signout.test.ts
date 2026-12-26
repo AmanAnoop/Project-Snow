@@ -86,8 +86,14 @@ describe("clearing this device", () => {
 
   it("still ends alerts in the browser when the server can't be reached", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-    await clearThisDevice();
+    expect(await clearThisDevice()).toBe(true);
     expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it("says so when neither the server nor the browser could end alerts", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    unsubscribe.mockResolvedValue(false);
+    expect(await clearThisDevice()).toBe(false);
   });
 
   it("works where alerts were never turned on or refused", async () => {
@@ -95,7 +101,7 @@ describe("clearing this device", () => {
       configurable: true,
       value: { getRegistration: async () => undefined },
     });
-    await expect(clearThisDevice()).resolves.toBeUndefined();
+    await expect(clearThisDevice()).resolves.toBe(true);
     expect(fetchCalls).toEqual([]);
   });
 });
