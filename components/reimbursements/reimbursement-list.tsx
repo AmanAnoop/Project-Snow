@@ -4,6 +4,7 @@ import { Avatar, Badge, Card } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
 import { approvalState, nextStepLabel, STEP_LABEL } from "@/lib/reimbursement-routing";
+import { ReimbursementTracker } from "./reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow",
@@ -18,6 +19,8 @@ interface ReimbursementListProps {
   loading?: boolean;
   onSelect: (item: Reimbursement) => void;
   showApprovalHints?: boolean;
+  /** Show Sent, Approved, Paid on each row. */
+  showTracker?: boolean;
 }
 
 /** "Treasurer: Jane Doe" chips for approvals on record. */
@@ -44,7 +47,7 @@ export function ApprovalChips({ r }: { r: Reimbursement }) {
 }
 
 export function ReimbursementList({
-  items, loading, onSelect, showApprovalHints,
+  items, loading, onSelect, showApprovalHints, showTracker,
 }: ReimbursementListProps) {
   if (loading) {
     return <Card className="h-48 animate-pulse bg-surface-2 border-0">&nbsp;</Card>;
@@ -83,6 +86,7 @@ export function ReimbursementList({
                     <ApprovalChips r={r} />
                   </div>
                 )}
+                {showTracker && <ReimbursementTracker r={r} compact />}
               </div>
               <p className="text-sm font-bold text-foreground flex-shrink-0">{formatCurrency(Number(r.amount))}</p>
             </div>

@@ -30,6 +30,9 @@ import {
 } from "@/lib/reimbursement-routing";
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -58,6 +61,11 @@ export default function ReimbursementsPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
+  // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quick = quickSheets !== null;
+  const [quickOpen, setQuickOpen] = useState(false);
+  const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -180,6 +188,15 @@ export default function ReimbursementsPage() {
     });
     if (!saved.ok) { toast.error(saved.error); return null; }
     return saved.path;
+  }
+
+  async function uploadForSheet(file: File): Promise<UploadResult> {
+    if (!orgId) return { ok: false, error: "Pick your chapter first." };
+    const ending = file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0].toLowerCase() ?? "";
+    const saved = await uploadPrivateFile(supabase, {
+      bucket: "receipts", path: `${orgId}/receipts/${crypto.randomUUID()}${ending}`, file, owner: { orgId },
+    });
+    return saved.ok ? { ok: true, path: saved.path } : { ok: false, error: saved.error };
   }
 
   async function submitReimbursement() {
@@ -315,7 +332,7 @@ export default function ReimbursementsPage() {
             {canReview && (
               <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, "Treasurer approval": r.treasurer_approved_by_name ?? (r.treasurer_approved_at ? "yes" : ""), "President approval": r.president_approved_by_name ?? (r.president_approved_at ? "yes" : ""), "Budget line": r.budget_line?.category ?? "", Date: formatDate(r.created_at) })))}>Export</Button>
             )}
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Request reimbursement</Button>
+            <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Request reimbursement</Button>
           </div>
         }
       />
@@ -381,13 +398,14 @@ export default function ReimbursementsPage() {
           icon={<Receipt size={24} />}
           title={tab === "pending" ? "No pending requests" : "No reimbursements found"}
           description="Submit a reimbursement request after spending chapter funds."
-          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Submit request</Button> : undefined}
+          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Submit request</Button> : undefined}
         />
       ) : (
         <ReimbursementList
           items={filtered}
           onSelect={setSelected}
           showApprovalHints={tab === "pending" || tab === "approved" || tab === "all"}
+          showTracker={quick}
         />
       )}
 
@@ -505,6 +523,7 @@ export default function ReimbursementsPage() {
               </div>
               <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
+            {quick && <ReimbursementTracker r={selected} />}
 
             <div className="p-3 rounded-lg border border-border space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Approvals</p>
@@ -592,6 +611,22 @@ export default function ReimbursementsPage() {
           </div>
         )}
       </Modal>
+      {orgId && quick && (
+        <ReimbursementSheet
+          key={orgId}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          upload={uploadForSheet}
+          events={events}
+          onUnclear={() => load(orgId)}
+          onSent={() => {
+            toast.success("Request sent to the treasurer");
+            setTab("pending");
+            load(orgId);
+          }}
+        />
+      )}
     </div>
   );
 }
