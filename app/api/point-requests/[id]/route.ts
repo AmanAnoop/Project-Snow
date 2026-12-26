@@ -73,7 +73,9 @@ export async function PATCH(
   }
 
   if (action === "approve") {
-    const { data: entry, error: entryErr } = await supabase
+    // One award per request, whoever taps first (migration 285).
+    const sourceKey = `request:${id}`;
+    let { data: entry, error: entryErr } = await supabase
       .from("member_point_entries")
       .insert({
         org_id: orgId,
@@ -85,9 +87,22 @@ export async function PATCH(
         created_by: user.id,
         opportunity_id: reqRow.opportunity_id,
         request_id: id,
+        source_key: sourceKey,
       })
       .select()
       .single();
+
+    // Already awarded: another approval got there, or an earlier one stopped
+    // before marking the request. Finish with the award that exists.
+    if (entryErr?.code === "23505") {
+      ({ data: entry, error: entryErr } = await supabase
+        .from("member_point_entries")
+        .select()
+        .eq("org_id", orgId)
+        .eq("member_id", reqRow.member_id)
+        .eq("source_key", sourceKey)
+        .single());
+    }
 
     if (entryErr) return NextResponse.json({ error: entryErr.message }, { status: 500 });
 
