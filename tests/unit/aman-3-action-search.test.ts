@@ -49,7 +49,7 @@ describe("search that does things", () => {
   });
 
   it("keeps members able to find pages that have a member part", () => {
-    for (const word of ["Risk", "New Members", "Standards", "PNM"]) {
+    for (const word of ["Risk", "New Members", "Standards", "Recruit"]) {
       expect(searchAll(word, sources, member).some((r) => r.kind === "page"), word).toBe(true);
     }
   });
