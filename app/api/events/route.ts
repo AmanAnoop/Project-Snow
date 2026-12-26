@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { checkFastEvent, sendForApproval } from "@/app/api/events/fast-event";
 import { resolveEventCoverUrl } from "@/lib/event-cover";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
@@ -32,6 +33,10 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
+  // The fast page (behind `fast_events`): every safety question answered, and
+  // the risk level worked out from the answers only.
+  const fast = body?.flow === "fast" ? await checkFastEvent(supabase, await createServiceClient(), body) : null;
+  if (fast?.refused) return fast.refused;
   const {
     orgId, title, type, description, location, address, startsAt, endsAt,
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
@@ -60,7 +65,7 @@ export async function POST(request: Request) {
     resolvedCover = await resolveEventCoverUrl({ venue: location, address });
   }
 
-  const row = {
+  const details = {
     org_id: orgId,
     created_by: user.id,
     title,
@@ -75,7 +80,7 @@ export async function POST(request: Request) {
     waitlist_enabled: waitlistEnabled ?? false,
     show_guest_list: showGuestList ?? false,
     alcohol: alcohol ?? false,
-    risk_level: tier === "high" ? "high" : (riskLevel ?? "low"),
+    risk_level: tier === "high" ? "high" : fast ? "low" : (riskLevel ?? "low"),
     expected_attendance: attendance,
     off_campus: Boolean(offCampus),
     budget_amount: budgetAmount,
@@ -90,8 +95,17 @@ export async function POST(request: Request) {
     point_value: pointValue != null ? Number(pointValue) : null,
     point_category: pointCategory ?? null,
   };
-  const { data, error } = await supabase.from("events").insert(row).select().single();
+  // A fast event keeps the page's own key as its id.
+  const first: Record<string, unknown> = fast ? { ...details, id: fast.clientKey } : details;
+  const { data, error } = await supabase.from("events").insert(first).select().single();
 
+  if (error && fast && error.code === "23505") {
+    // The same tap again, after a lost answer: give back the event it made.
+    const { data: made } = await supabase.from("events").select("*")
+      .eq("id", fast.clientKey).eq("org_id", orgId).eq("created_by", user.id).maybeSingle();
+    if (made) return NextResponse.json({ ...made, series: null, heldForApproval: Boolean(made.awaiting_risk_approval), blueprint: null });
+    return NextResponse.json({ error: "That didn't save. Reload the page and try again." }, { status: 409 });
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await supabase.from("audit_logs").insert({
@@ -100,7 +114,7 @@ export async function POST(request: Request) {
     action: "event_created",
     resource_type: "events",
     resource_id: data.id,
-    metadata: { title, type, risk_level: riskLevel },
+    metadata: { title, type, risk_level: details.risk_level },
   });
 
   // Risk checklist, tasks, forms and budget for this kind of event.
@@ -123,7 +137,7 @@ export async function POST(request: Request) {
     const { data: copies, error: copyError } = linkError
       ? { data: null, error: linkError }
       : await supabase.from("events")
-        .insert(times.map((t) => ({ ...row, starts_at: t.starts_at, ends_at: t.ends_at, series_id: data.id })))
+        .insert(times.map((t) => ({ ...details, starts_at: t.starts_at, ends_at: t.ends_at, series_id: data.id })))
         .select();
     if (copyError) console.error("[events] weekly repeats not created", copyError.code, copyError.message);
     for (const copy of copies ?? []) {
@@ -134,10 +148,15 @@ export async function POST(request: Request) {
     series = { weeks, created: 1 + (copies?.length ?? 0), failed: times.length - (copies?.length ?? 0) };
   }
 
+  const approval = fast && data.awaiting_risk_approval
+    ? await sendForApproval(await createServiceClient(), data, user.id)
+    : undefined;
+
   return NextResponse.json(
     {
       ...data,
       series,
+      approval,
       heldForApproval: Boolean(data.awaiting_risk_approval),
       blueprint: blueprint ? { tier: blueprint.blueprint.tier, created: blueprint.created, errors: blueprint.errors } : null,
     },
