@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
 import { EventHub } from "@/components/events/event-hub";
 import { EventPageTabs } from "@/components/events/event-page-tabs";
+import { EventGuestReplies } from "@/components/events/event-guest-replies";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
@@ -234,6 +235,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               </p>
             </div>
           )}
+          {canEditEvent && !isPast && <EventGuestReplies eventId={id} inviteOnly={Boolean(event.is_private)} />}
         </section>
         }
         photos={<EventMediaGallery eventId={id} orgId={membership.orgId} eventTitle={String(event.title)} />}
