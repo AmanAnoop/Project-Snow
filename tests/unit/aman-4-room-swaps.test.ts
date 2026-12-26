@@ -339,7 +339,7 @@ describe("posting rent after a swap", () => {
     const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
     const result = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
     expect(result.created).toBe(0);
-    expect(result.message).toBe("Created 0 rent charge(s) for Spring 2027. 1 still to charge, because someone else posted rent at the same moment. Preview and post again.");
+    expect(result.message).toBe("Created 0 rent charge(s) for Spring 2027. 1 still to charge, because rent or a room changed at the same moment. Preview and post again.");
     // Posting again charges the four months that are left, once.
     const again = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
     expect(again.planned.map((c) => [c.months, c.amount])).toEqual([[["2027-01", "2027-02", "2027-04", "2027-05"], 2000]]);
@@ -365,6 +365,21 @@ describe("posting rent after a swap", () => {
     expect(result).toMatchObject({ created: 1, skipped: 4, failed: 0 });
     const posted = writesTo(db, "payments").flatMap((w) => [w.values].flat()) as Array<Record<string, unknown>>;
     expect(posted.map((p) => p.rent_months)).toEqual([["2027-05"]]);
+  });
+
+  it("doesn't post a charge whose room or price changed after it was planned", async () => {
+    const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
+    // While rent is being posted, the new room's price goes from $600 to $700.
+    const items = db.tables.payment_items;
+    Object.defineProperty(db.tables, "payment_items", { get() { db.tables.housing_assignments[1].housing_rooms = room("2", 700); return items; } });
+    const first = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
+    expect(first.created).toBe(0);
+    expect(first.message).toContain("2 still to charge, because rent or a room changed at the same moment. Preview and post again.");
+    expect(writesTo(db, "payments")).toEqual([]);
+    // Posting again uses the price as it is now.
+    expect((await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" })).created).toBe(2);
+    const posted = writesTo(db, "payments").flatMap((w) => [w.values].flat()) as Array<Record<string, unknown>>;
+    expect(posted.map((p) => [p.rent_period, p.amount])).toEqual([["2027-04", 700], ["2027-05", 700]]);
   });
 
   it("says nothing was charged when the database refuses the run", async () => {

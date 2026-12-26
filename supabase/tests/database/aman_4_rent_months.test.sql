@@ -46,15 +46,15 @@ SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
 -- ── A semester, then the room's price changes ────────────────
-SELECT is(pg_temp.post(pg_temp.charge(2, 1, 'term:2027-01-01', ARRAY['2027-01', '2027-02', '2027-03'], 1500)), '{"created": 1, "skipped": 0}', 'semester rent for January to March is posted');
+SELECT is(pg_temp.post(pg_temp.charge(2, 1, 'term:2027-01-01', ARRAY['2027-01', '2027-02', '2027-03'], 1500)), '{"created": 1, "skipped": 0, "changed": 0}', 'semester rent for January to March is posted');
 SELECT is(pg_temp.months(2), '01 02 03', 'and those three months are written down');
 UPDATE housing_rooms SET monthly_rent = 750 WHERE id = 'a2884000-0000-0000-0000-000000000001';
 SELECT is(pg_temp.months(2), '01 02 03', 'a new room price changes nothing already charged');
 SELECT is(pg_temp.post(pg_temp.charge(2, 2, '2027-03', ARRAY['2027-03'], 650), pg_temp.charge(2, 2, '2027-04', ARRAY['2027-04'], 650), pg_temp.charge(3, 3, '2027-03', ARRAY['2027-03'], 750)),
-  '{"created": 2, "skipped": 1}', 'March is not charged again in the new room; April is, and so is someone else''s March');
+  '{"created": 2, "skipped": 1, "changed": 0}', 'March is not charged again in the new room; April is, and so is someone else''s March');
 SELECT is(pg_temp.months(2), '01 02 03 04', 'one row for each month');
-SELECT is(pg_temp.post(pg_temp.charge(2, 2, '2027-04', ARRAY['2027-04'], 650)), '{"created": 0, "skipped": 1}', 'running it again charges nothing');
-SELECT is(pg_temp.post(pg_temp.charge(3, 3, 'term:2027-01-01', ARRAY['2027-03', '2027-04', '2027-05'], 2250)), '{"created": 0, "skipped": 1}', 'a semester that overlaps one charged month is left out whole');
+SELECT is(pg_temp.post(pg_temp.charge(2, 2, '2027-04', ARRAY['2027-04'], 650)), '{"created": 0, "skipped": 1, "changed": 0}', 'running it again charges nothing');
+SELECT is(pg_temp.post(pg_temp.charge(3, 3, 'term:2027-01-01', ARRAY['2027-03', '2027-04', '2027-05'], 2250)), '{"created": 0, "skipped": 1, "changed": 0}', 'a semester that overlaps one charged month is left out whole');
 SELECT is(pg_temp.months(3), '03', 'and holds none of its months');
 
 -- ── However a charge is written ──────────────────────────────
@@ -111,13 +111,13 @@ SELECT extensions.dblink_exec(c, 'SET ROLE service_role') FROM unnest(ARRAY['a28
 SELECT extensions.dblink_exec('a288_one', 'BEGIN');
 SELECT is((SELECT r FROM extensions.dblink('a288_one', $$ SELECT public.post_housing_rent('a288cccc-0000-0000-0000-000000000000', 'a2885000-0000-0000-0000-000000000009',
   '[{"member_id":"a2882000-0000-0000-0000-000000000009","assignment_id":"a2886000-0000-0000-0000-000000000008","period":"term:2027-01-01","months":["2027-01","2027-02","2027-03"],"amount":1500,"due_date":"2027-01-01"}]') $$) AS t(r jsonb)),
-  '{"created": 1, "skipped": 0}', 'the semester run posts January to March');
+  '{"created": 1, "skipped": 0, "changed": 0}', 'the semester run posts January to March');
 SELECT extensions.dblink_send_query('a288_two', $$ SELECT public.post_housing_rent('a288cccc-0000-0000-0000-000000000000', 'a2885000-0000-0000-0000-000000000009',
   '[{"member_id":"a2882000-0000-0000-0000-000000000009","assignment_id":"a2886000-0000-0000-0000-000000000009","period":"2027-03","months":["2027-03"],"amount":500,"due_date":"2027-03-16"}]') $$);
 SELECT pg_sleep(0.5);
 SELECT is(extensions.dblink_is_busy('a288_two'), 1, 'the monthly run waits for it');
 SELECT extensions.dblink_exec('a288_one', 'COMMIT');
-SELECT is((SELECT r FROM extensions.dblink_get_result('a288_two') AS t(r jsonb)), '{"created": 0, "skipped": 1}', 'and leaves March alone');
+SELECT is((SELECT r FROM extensions.dblink_get_result('a288_two') AS t(r jsonb)), '{"created": 0, "skipped": 1, "changed": 0}', 'and leaves March alone');
 SELECT * FROM extensions.dblink_get_result('a288_two') AS t(r jsonb);
 SELECT is((SELECT count(*) FROM payments WHERE org_id = 'a288cccc-0000-0000-0000-000000000000'), 1::bigint, 'one charge covers March');
 SELECT extensions.dblink_exec('a288_one', 'RESET ROLE');
