@@ -18,13 +18,13 @@ interface PaymentDetailModalProps {
   payment: PaymentWithMember | null;
   onRefresh?: () => void;
   canManage?: boolean;
-  /** Card payments work in this chapter. */
+  /** Card payments work in this chapter. Undefined while that is still being checked. */
   cardsOn?: boolean;
 }
 
 const STATUS_WORDS: Record<string, string> = { pending: "Due", failed: "Due", partial: "Part paid", overdue: "Overdue", paid: "Paid", waived: "Waived", refunded: "Refunded", cancelled: "Cancelled" };
 
-export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false, cardsOn = false }: PaymentDetailModalProps) {
+export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false, cardsOn }: PaymentDetailModalProps) {
   const [loading, setLoading] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundBy, setRefundBy] = useState<"card" | "hand">("hand");
@@ -124,6 +124,13 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
       }
     >
       <div className="space-y-4">
+        {unpaid && !p.processing && cardsOn === false && (
+          <p className="m-0 rounded-control bg-bg-subtle p-3 text-sm text-foreground">
+            {canManage
+              ? "Card payments are off. Log cash, check or Venmo payments below."
+              : "Card payments are off for this chapter right now. Pay your treasurer by cash or check and they will log it."}
+          </p>
+        )}
         <div className="grid sm:grid-cols-3 gap-3">
           <Card padding="sm">
             <p className="text-xs text-muted-foreground">Amount</p>
