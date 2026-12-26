@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
 import {
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
     .eq("pnm_id", pnmId)
     .order("strength", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.relationships.GET" });
 
   let suggestions: ReturnType<typeof suggestPnmRelationships> = [];
   if (suggest) {
@@ -122,7 +123,7 @@ export async function POST(request: Request) {
     .select("*, member_profiles(id, full_name, profile_photo_url)")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.relationships.POST" });
 
   if (isFollowUpOwner) {
     await supabase
@@ -144,6 +145,6 @@ export async function DELETE(request: Request) {
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const { error } = await supabase.from("pnm_relationships").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.relationships.DELETE" });
   return NextResponse.json({ success: true });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { isAnthropicConfigured } from "@/lib/anthropic";
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
+  if (updateErr) return dbError(updateErr, { where: "pnm.enrich-profile.POST" });
 
   await supabase.from("pnm_enrichment_logs").insert({
     org_id: orgId,

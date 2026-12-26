@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
 
   const rows = MODULE_ROWS.map((m) => ({ org_id: orgId, ...m }));
   const { error } = await supabase.from("nme_modules").insert(rows);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.seed-modules.POST" });
 
   return NextResponse.json({ success: true, seeded: rows.length });
 }

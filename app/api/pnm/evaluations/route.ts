@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     .in("pnm_id", pnmIds)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.evaluations.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -86,6 +87,6 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.evaluations.POST" });
   return NextResponse.json(data, { status: 201 });
 }

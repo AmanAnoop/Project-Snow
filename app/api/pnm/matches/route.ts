@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 import {
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .in("membership_status", ["active", "new_member", "alumni"]);
 
-  if (memErr) return NextResponse.json({ error: memErr.message }, { status: 500 });
+  if (memErr) return dbError(memErr, { where: "pnm.matches.GET" });
 
   const ranked = rankRushMatches(
     pnm as RushProfile,

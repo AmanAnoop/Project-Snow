@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole, requireAnyPermission } from "@/lib/api-org-role";
 
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
     quiz_questions: Array.isArray(quizQuestions) ? quizQuestions : [],
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.modules.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -103,7 +104,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.modules.PATCH" });
   return NextResponse.json(data);
 }
 
@@ -121,6 +122,6 @@ export async function DELETE(request: Request) {
   if (denied) return denied;
 
   const { error } = await supabase.from("nme_modules").delete().eq("id", id).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.modules.DELETE" });
   return NextResponse.json({ success: true });
 }

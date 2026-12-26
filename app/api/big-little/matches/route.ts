@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "big-little.matches.GET" });
   const filtered = (data ?? []).filter((m: { big_id: string; little_id: string }) => m.big_id !== m.little_id);
   return NextResponse.json(filtered);
 }
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     reveal_date: revealDate || null,
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "big-little.matches.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -79,6 +80,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "big-little.matches.PATCH" });
   return NextResponse.json(data);
 }
