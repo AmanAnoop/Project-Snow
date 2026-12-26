@@ -91,7 +91,9 @@ function mapCoreItem(
       ? "Team home"
       : resolvedHref === homeHref(product) && product === "club"
         ? "Club home"
-        : plainLabel(resolvedHref, label);
+        : resolvedHref === "/health"
+          ? product === "sports" ? "Team health" : product === "club" ? "Club health" : "Chapter health"
+          : plainLabel(resolvedHref, label);
   return { href: resolvedHref, label: resolvedLabel, icon };
 }
 
@@ -103,7 +105,6 @@ export const PLAIN_LABELS: Record<string, string> = {
   "/pnm": "Recruitment",
   "/alumni": "Alumni",
   "/interchapter": "Other chapters",
-  "/health": "Chapter health",
   "/social-assets": "Brand files",
   "/social-collab": "Joint posts",
   "/attendance-points": "Points",

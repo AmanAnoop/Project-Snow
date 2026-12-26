@@ -15,12 +15,19 @@ describe("plain words in the menu", () => {
 
   it("names Greek pages in plain words", () => {
     const greek = labels("greek");
-    expect(greek).toEqual(expect.arrayContaining(["Recruitment", "Alumni", "Other chapters", "Chapter health", "Brand files", "Points"]));
+    expect(greek).toEqual(expect.arrayContaining(["Recruitment", "Alumni", "Other chapters", "Chapter health", "Brand files", "Joint posts", "Points"]));
+  });
+
+  it("calls a team a team and a club a club", () => {
+    expect(labels("sports")).toContain("Team health");
+    expect(labels("club")).toContain("Club health");
+    for (const label of [...labels("sports"), ...labels("club")]) expect(label).not.toMatch(/chapter/i);
   });
 
   it("only renames pages, never moves them", () => {
-    for (const href of Object.keys(PLAIN_LABELS)) expect(href.startsWith("/")).toBe(true);
     const items = buildSidebarNavigation("greek", { hasGreekMembership: true }).flatMap((s) => s.items);
-    expect(items.find((i) => i.label === "Recruitment")?.href).toBe("/pnm");
+    for (const [href, label] of Object.entries(PLAIN_LABELS)) {
+      expect(items.find((i) => i.href === href)?.label, href).toBe(label);
+    }
   });
 });
