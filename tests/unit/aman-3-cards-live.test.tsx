@@ -29,13 +29,13 @@ describe("CardStack", () => {
     expect(screen.getByText("Card Omar")).toBeTruthy();
     await pass(4900); expect(onDecide).not.toHaveBeenCalled();
     await pass(200); expect(onDecide.mock.calls).toEqual([[asks[0], "right"]]);
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo: Sam" })).toBeNull();
   });
 
   it("sends nothing after undo and brings the card back", async () => {
     const onDecide = vi.fn();
     render(stack(onDecide));
-    tap("Deny: Sam"); tap("Undo"); await pass(10_000);
+    tap("Deny: Sam"); tap("Undo: Sam"); await pass(10_000);
     expect(onDecide).not.toHaveBeenCalled();
     expect(screen.getByText("Card Sam")).toBeTruthy();
   });
@@ -47,18 +47,32 @@ describe("CardStack", () => {
     expect(onDecide).toHaveBeenCalledOnce();
   });
 
-  it("sends the last decision when the next is made, the phone is put away or the person leaves", async () => {
+  it("keeps each card undoable for five seconds even when another decision follows", async () => {
+    const onDecide = vi.fn();
+    render(stack(onDecide));
+    tap("Approve: Sam"); await pass(400); tap("Deny: Omar");
+    expect(onDecide).not.toHaveBeenCalled();
+    await pass(4500);
+    tap("Undo: Sam");
+    expect(screen.getByText("Card Sam")).toBeTruthy();
+    await pass(499);
+    expect(onDecide).not.toHaveBeenCalled();
+    await pass(1);
+    expect(onDecide.mock.calls).toEqual([[asks[1], "left"]]);
+  });
+
+  it("does not send early when the phone is put away or the stack unmounts", async () => {
     const onDecide = vi.fn();
     const { unmount } = render(stack(onDecide));
-    tap("Approve: Sam"); await pass(400); tap("Deny: Omar");
-    expect(onDecide).toHaveBeenCalledTimes(1);
+    tap("Approve: Sam");
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     fireEvent(document, new Event("visibilitychange"));
-    expect(onDecide.mock.lastCall).toEqual([asks[1], "left"]);
-    await pass(400); tap("Approve: Eli"); unmount();
-    expect(onDecide.mock.lastCall).toEqual([asks[2], "right"]);
-    await pass(10_000);
-    expect(onDecide).toHaveBeenCalledTimes(3);
+    fireEvent(window, new Event("pagehide"));
+    unmount();
+    await pass(4999);
+    expect(onDecide).not.toHaveBeenCalled();
+    await pass(1);
+    expect(onDecide.mock.calls).toEqual([[asks[0], "right"]]);
   });
 
   it.each([
@@ -84,7 +98,7 @@ describe("CardStack", () => {
     render(stack(vi.fn(), { items: [asks[0]] }));
     tap("Approve: Sam");
     expect(screen.getByText("All done")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo: Sam" })).toBeTruthy();
   });
 
   const card = () => document.querySelector("[data-swipe-card]")!;
@@ -153,8 +167,10 @@ describe("SentenceEditor", () => {
   });
   it("reads numbers strictly", () => {
     const money = parts[1] as Parameters<typeof readSlot>[0]; const days = parts[3] as Parameters<typeof readSlot>[0];
-    expect(readSlot(money, "1,00")).toEqual({ value: 100 });
-    for (const bad of ["", "-5", "1e3", "2.555", "abc"]) expect(readSlot(money, bad)).toHaveProperty("error");
+    expect(readSlot({ ...money, max: undefined }, "$1,000.25")).toEqual({ value: 1000.25 });
+    for (const bad of ["", "-5", "1e3", "2.555", "abc", "1,00", "1,234,56", "9".repeat(310)]) {
+      expect(readSlot(money, bad)).toHaveProperty("error");
+    }
     expect(readSlot(days, "7.5")).toHaveProperty("error");
     expect(readSlot(days, "0")).toEqual({ error: "The least is 1 day." });
   });
@@ -183,6 +199,23 @@ describe("LivePreview", () => {
     await pass(400);
     expect(load).toHaveBeenCalledOnce();
     expect(screen.getByRole("status").textContent).toBe("1 person");
+  });
+  it("clears names, faces and totals as soon as the audience changes, including when switching back", async () => {
+    const oldAudience = { people: [{ id: "a", name: "Previous Person", src: "/previous.png" }], note: "Previous total" };
+    const load = async () => oldAudience;
+    const { rerender } = render(<LivePreview title="Audience" previewKey="first" load={load} />);
+    await pass(300);
+    tap("See who");
+    expect(screen.getByText("Previous Person")).toBeTruthy();
+    expect(document.querySelector('img[src="/previous.png"]')).toBeTruthy();
+
+    for (const key of ["second", "first"]) {
+      rerender(<LivePreview title="Audience" previewKey={key} load={load} />);
+      expect(screen.getByRole("status").textContent).toBe("Checking who this affects");
+      expect(screen.queryByText("Previous Person")).toBeNull();
+      expect(screen.queryByText(/Previous total/)).toBeNull();
+      expect(document.querySelector('img[src="/previous.png"]')).toBeNull();
+    }
   });
   it("says it couldn't check instead of showing no one", async () => {
     const load = vi.fn<() => Promise<PreviewResult>>().mockRejectedValueOnce(new Error("x")).mockResolvedValue(who(0));
