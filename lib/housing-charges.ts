@@ -13,6 +13,12 @@
  * Monthly rent is charged in full for every month the stay overlaps the term
  * (no proration). A semester charge uses the assignment's rent amount, or the
  * room's monthly rent × the months the stay overlaps the term.
+ *
+ * Moves and swaps: a member who changes rooms has two stays. Each month is
+ * charged once per member, to the stay they start that month in; a semester is
+ * charged once per member, to their first stay that term. The later stay's
+ * overlap is listed as not charged, so an officer can adjust it by hand. A move
+ * never adds a second charge by itself.
  */
 
 export type RentPeriod = "monthly" | "semester";
@@ -156,21 +162,52 @@ function money(n: number): number {
 export function planRentCharges(
   assignments: AssignmentForRent[],
   term: Term,
-  options: { defaultDueDay?: number; existing?: Set<string> } = {},
+  options: {
+    defaultDueDay?: number;
+    existing?: Set<string>;
+    /**
+     * `${memberId}|${period}` keys already charged on any of the member's
+     * stays, mapped to the assignment that holds the charge. Lets a move made
+     * after rent was posted skip the month the member was already charged for.
+     */
+    chargedForMember?: Map<string, string>;
+  } = {},
 ): { charges: PlannedCharge[]; skipped: SkippedAssignment[]; alreadyCharged: number } {
   const charges: PlannedCharge[] = [];
   const skipped: SkippedAssignment[] = [];
   let alreadyCharged = 0;
   const existing = options.existing ?? new Set<string>();
   const orgDueDay = clampDueDay(options.defaultDueDay, 1);
+  // member|period → the room that holds (or will hold) that charge.
+  const heldBy = new Map<string, string>();
+  for (const [key, assignmentId] of options.chargedForMember ?? []) {
+    const holder = assignments.find((x) => x.id === assignmentId);
+    heldBy.set(key, holder?.roomNumber ? `Room ${holder.roomNumber}` : "another room");
+  }
+  const roomOf = (x: AssignmentForRent) => (x.roomNumber ? `Room ${x.roomNumber}` : "Room");
+  /** Charged to another of this member's stays already (or earlier in this plan). */
+  const chargedElsewhere = (x: AssignmentForRent, period: string): string | null => {
+    const key = `${x.memberId}|${period}`;
+    const holder = options.chargedForMember?.get(key);
+    if (holder && holder !== x.id) return heldBy.get(key) ?? "another room";
+    if (!holder && heldBy.has(key)) return heldBy.get(key)!;
+    return null;
+  };
+  const hold = (x: AssignmentForRent, period: string) => {
+    const key = `${x.memberId}|${period}`;
+    if (!heldBy.has(key)) heldBy.set(key, roomOf(x));
+  };
 
-  for (const a of assignments) {
+  // Earlier stays first, so a member's first room of the month (or term) holds the charge.
+  const ordered = [...assignments].sort((x, y) => (x.moveIn ?? "").localeCompare(y.moveIn ?? ""));
+
+  for (const a of ordered) {
     const stay = stayOverlap(a, term.start, term.end);
     if (!stay) {
       skipped.push({ assignmentId: a.id, reason: "Not living in the house this semester" });
       continue;
     }
-    const room = a.roomNumber ? `Room ${a.roomNumber}` : "Room";
+    const room = roomOf(a);
 
     if (a.rentPeriod === "semester") {
       const months = monthsBetween(stay.start, stay.end).length;
@@ -180,7 +217,13 @@ export function planRentCharges(
         continue;
       }
       const period = semesterPeriodKey(term);
-      if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
+      if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; hold(a, period); continue; }
+      const other = chargedElsewhere(a, period);
+      if (other) {
+        skipped.push({ assignmentId: a.id, reason: `${term.label} is already charged for ${other}` });
+        continue;
+      }
+      hold(a, period);
       charges.push({
         assignmentId: a.id,
         memberId: a.memberId,
@@ -199,7 +242,13 @@ export function planRentCharges(
     }
     const dueDay = clampDueDay(a.rentDueDay, orgDueDay);
     for (const period of monthsBetween(stay.start, stay.end)) {
-      if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
+      if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; hold(a, period); continue; }
+      const other = chargedElsewhere(a, period);
+      if (other) {
+        skipped.push({ assignmentId: a.id, reason: `${monthLabel(period)} is already charged for ${other}` });
+        continue;
+      }
+      hold(a, period);
       const y = Number(period.slice(0, 4));
       const m = Number(period.slice(5, 7));
       const due = `${period}-${pad(Math.min(dueDay, lastDayOfMonth(y, m)))}`;

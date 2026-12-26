@@ -2,8 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { canManageHousing } from "@/lib/housing-access";
 import { createServiceClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import {
+  monthsBetween,
   planRentCharges,
+  semesterPeriodKey,
   type AssignmentForRent,
   type PlannedCharge,
   type RentPeriod,
@@ -142,14 +145,28 @@ export async function createHousingRentCharges(
     return { ...empty, message: "No room assignments to charge for this period." };
   }
 
-  const { data: existingRows } = await charges
-    .from("payments")
-    .select("housing_assignment_id, rent_period")
-    .eq("org_id", orgId)
-    .in("housing_assignment_id", assignments.map((a) => a.id));
-  const existing = new Set((existingRows ?? []).map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
+  // Every rent charge these members already have, on any of their stays, so a
+  // move made after rent was posted doesn't charge the same month twice.
+  const periods = [...monthsBetween(term.start, term.end), semesterPeriodKey(term)];
+  const { data: existingRows, error: existingError } = await fetchAllRows<{
+    id: string; housing_assignment_id: string | null; rent_period: string | null; member_id: string;
+  }>(() =>
+    charges
+      .from("payments")
+      .select("id, housing_assignment_id, rent_period, member_id")
+      .eq("org_id", orgId)
+      .in("rent_period", periods)
+      .in("member_id", [...new Set(assignments.map((a) => a.memberId))]));
+  // Without this list a move could be charged twice, so stop rather than guess.
+  if (existingError) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
+  const posted = existingRows ?? [];
+  const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
+  const chargedForMember = new Map<string, string>();
+  for (const p of posted) {
+    if (p.rent_period && p.housing_assignment_id) chargedForMember.set(`${p.member_id}|${p.rent_period}`, String(p.housing_assignment_id));
+  }
 
-  const plan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing });
+  const plan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedForMember });
   if (options.preview) {
     return {
       created: 0,
