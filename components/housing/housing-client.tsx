@@ -17,6 +17,8 @@ import {
   isActiveOn,
   MAINTENANCE_STATUS_LABEL,
   occupancySummary,
+  rentChangeForMove,
+  stayMovedFrom,
   type PlannedCharge,
   type SkippedAssignment,
 } from "@/lib/housing-charges";
@@ -99,6 +101,10 @@ export function HousingClient() {
   const [editContact, setEditContact] = useState<HousingContact | null>(null);
   const [roomForm, setRoomForm] = useState({ roomNumber: "", capacity: "1", floor: "1", monthlyRent: "" });
   const [assignForm, setAssignForm] = useState(EMPTY_ASSIGN);
+  /** A move's new rent, checked by the officer ("" until they choose). */
+  const [rentConfirmed, setRentConfirmed] = useState(false);
+  /** The server's word that this move changes rent, when the page couldn't see the old stay. */
+  const [serverRentChange, setServerRentChange] = useState<string | null>(null);
   const [maintForm, setMaintForm] = useState({ description: "", priority: "medium", roomId: "", photoUrl: "" });
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [contactForm, setContactForm] = useState({
@@ -204,7 +210,16 @@ export function HousingClient() {
 
   function openAssign(roomId: string) {
     setAssignForm({ ...EMPTY_ASSIGN, moveIn: today });
+    setRentConfirmed(false);
+    setServerRentChange(null);
     setAssignRoomId(roomId);
+  }
+
+  /** Any change to who, when or what rent asks again whether the new rent is right. */
+  function changeAssign(patch: Partial<typeof EMPTY_ASSIGN>) {
+    setAssignForm((f) => ({ ...f, ...patch }));
+    setRentConfirmed(false);
+    setServerRentChange(null);
   }
 
   function openEdit(a: Assignment) {
@@ -235,10 +250,19 @@ export function HousingClient() {
           body: { ...shared, id: editAssignment.id, rentDueDay: assignForm.rentDueDay === "" ? null : Number(assignForm.rentDueDay) },
         }, { success: "Assignment updated" })
       : await mutate("/api/housing/assignments", {
-          body: { ...shared, roomId: assignRoomId, memberId: assignForm.memberId },
-        }, { success: "Member assigned" });
+          body: { ...shared, roomId: assignRoomId, memberId: assignForm.memberId, confirmRentChange: rentConfirmed },
+        }, { success: "Member assigned", silent: true });
     setBusy(false);
-    if (!r.ok) return;
+    if (!r.ok) {
+      // The server saw a move the page couldn't (an older stay): ask, don't save.
+      if (!editAssignment && r.status === 409 && r.error.startsWith("Rent goes from")) {
+        setServerRentChange(r.error.replace(/ Confirm the new rent or keep the old one\.$/, ""));
+        return;
+      }
+      if (!editAssignment) toast.error(r.error);
+      return;
+    }
+    if (!editAssignment) toast.success("Member assigned");
     setAssignRoomId(null);
     setEditAssignment(null);
     load(orgId);
@@ -341,6 +365,28 @@ export function HousingClient() {
   const openMaintenance = maintenance.filter((m) => m.status === "open" || m.status === "in_progress").length;
   const planTotal = rentPlan?.planned.reduce((s, c) => s + c.amount, 0) ?? 0;
   const assignmentById = new Map(assignments.map((a) => [a.id, a]));
+
+  // Assigning someone who just left another room is a move: show how rent changes.
+  const roomRent = (roomId: string | null) => rooms.find((r) => r.id === roomId)?.monthly_rent ?? null;
+  const movedFrom = !editAssignment && assignForm.memberId && assignForm.moveIn
+    ? stayMovedFrom(
+      assignments.filter((a) => a.member_id === assignForm.memberId).map((a) => ({
+        moveIn: a.move_in, moveOut: a.move_out, rentAmount: a.rent_amount, rentPeriod: a.rent_period, roomRent: roomRent(a.room_id),
+      })),
+      assignForm.moveIn,
+    )
+    : null;
+  const pageRentChange = rentChangeForMove(movedFrom, {
+    rentAmount: assignForm.rentAmount === "" ? null : Number(assignForm.rentAmount),
+    rentPeriod: assignForm.rentPeriod as "monthly" | "semester",
+    roomRent: roomRent(assignRoomId),
+  });
+  const rentChangeMessage = pageRentChange?.message ?? serverRentChange;
+  // The old rent can be kept as is unless it was room rent charged per semester.
+  const keepable = pageRentChange && pageRentChange.from.amount != null
+    && (pageRentChange.from.period === "monthly" || !pageRentChange.from.fromRoom)
+    ? pageRentChange.from
+    : null;
 
   return (
     <div className="ds-page-stack">
@@ -638,7 +684,13 @@ export function HousingClient() {
         footer={
           <>
             <Button variant="secondary" onClick={() => { setAssignRoomId(null); setEditAssignment(null); }}>Cancel</Button>
-            <Button loading={busy} onClick={saveAssignment} disabled={!editAssignment && !assignForm.memberId}>Save</Button>
+            <Button
+              loading={busy}
+              onClick={saveAssignment}
+              disabled={!editAssignment && (!assignForm.memberId || (Boolean(rentChangeMessage) && !rentConfirmed))}
+            >
+              Save
+            </Button>
           </>
         }
       >
@@ -647,7 +699,7 @@ export function HousingClient() {
             <Select
               label="Member"
               value={assignForm.memberId}
-              onChange={(e) => setAssignForm({ ...assignForm, memberId: e.target.value })}
+              onChange={(e) => changeAssign({ memberId: e.target.value })}
               placeholder="Select member"
               options={[
                 ...members.filter((m) => occupancy.membersWithoutRoom.includes(m.id)).map((m) => ({ value: m.id, label: m.full_name })),
@@ -656,14 +708,14 @@ export function HousingClient() {
             />
           )}
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Move-in" type="date" value={assignForm.moveIn} onChange={(e) => setAssignForm({ ...assignForm, moveIn: e.target.value })} />
-            <Input label="Move-out (optional)" type="date" value={assignForm.moveOut} onChange={(e) => setAssignForm({ ...assignForm, moveOut: e.target.value })} />
+            <Input label="Move-in" type="date" value={assignForm.moveIn} onChange={(e) => changeAssign({ moveIn: e.target.value })} />
+            <Input label="Move-out (optional)" type="date" value={assignForm.moveOut} onChange={(e) => changeAssign({ moveOut: e.target.value })} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Select
               label="Rent is charged"
               value={assignForm.rentPeriod}
-              onChange={(e) => setAssignForm({ ...assignForm, rentPeriod: e.target.value })}
+              onChange={(e) => changeAssign({ rentPeriod: e.target.value })}
               options={[{ value: "monthly", label: "Monthly" }, { value: "semester", label: "Once per semester" }]}
             />
             <Input
@@ -672,7 +724,7 @@ export function HousingClient() {
               min={0}
               placeholder="Room rent"
               value={assignForm.rentAmount}
-              onChange={(e) => setAssignForm({ ...assignForm, rentAmount: e.target.value })}
+              onChange={(e) => changeAssign({ rentAmount: e.target.value })}
             />
           </div>
           {editAssignment && assignForm.rentPeriod === "monthly" && (
@@ -687,6 +739,27 @@ export function HousingClient() {
           <p className="text-xs text-muted-foreground">
             Leave rent blank to use the room&apos;s monthly rent (for semester rent: monthly rent × months stayed).
           </p>
+          {!editAssignment && rentChangeMessage && (
+            <div className="space-y-2 rounded-md border border-border bg-bg-subtle p-3" role="group" aria-label="Rent for this move">
+              <p className="text-sm font-medium" aria-live="polite">{rentChangeMessage}</p>
+              {rentConfirmed ? (
+                <p className="text-sm text-muted-foreground">New rent checked. Save to assign the room.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {keepable && (
+                    <Button
+                      size="lg"
+                      variant="secondary"
+                      onClick={() => changeAssign({ rentAmount: String(keepable.amount), rentPeriod: keepable.period })}
+                    >
+                      Keep the old rent
+                    </Button>
+                  )}
+                  <Button size="lg" variant="secondary" onClick={() => setRentConfirmed(true)}>Use the new rent</Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Modal>
 
