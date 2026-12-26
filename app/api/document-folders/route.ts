@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole } from "@/lib/api-org-role";
-import { can } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("name");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -31,10 +31,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and name required" }, { status: 400 });
   }
 
-  const role = await getMemberRole(supabase, user.id, String(orgId));
-  if (!role || !can(role, "manage_documents")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, String(orgId), "manage_documents");
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("document_folders")
@@ -46,7 +44,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -58,10 +56,8 @@ export async function PATCH(request: Request) {
   const { id, orgId, name, parentId } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, String(orgId));
-  if (!role || !can(role, "manage_documents")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, String(orgId), "manage_documents");
+  if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
   if (name !== undefined) updates.name = String(name).trim();
@@ -75,7 +71,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "document-folders.PATCH" });
   return NextResponse.json(data);
 }
 
@@ -89,13 +85,13 @@ export async function DELETE(request: Request) {
   const orgId = params.get("org_id");
   if (!id || !orgId) return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, orgId);
-  if (!role || !can(role, "manage_documents")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_documents");
+  if (denied) return denied;
 
-  await supabase.from("documents").update({ folder_id: null }).eq("folder_id", id);
-  const { error } = await supabase.from("document_folders").delete().eq("id", id).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Its documents stay, without a folder (the foreign key clears it).
+  const { data: deleted, error } = await supabase
+    .from("document_folders").delete().eq("id", id).eq("org_id", orgId).select("id");
+  if (error) return dbError(error, { where: "document-folders.DELETE" });
+  if (!deleted?.length) return NextResponse.json({ error: "We couldn't delete that folder." }, { status: 404 });
   return NextResponse.json({ success: true });
 }
