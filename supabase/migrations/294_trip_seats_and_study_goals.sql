@@ -1,4 +1,4 @@
--- 291: trip drivers, riders and study hour goals use the shared permissions.
+-- 294: trip drivers, riders and study hour goals use the shared permissions.
 --
 --   greek_trip_drivers, greek_trip_riders   can_manage_org_travel(): manage_travel
 --                                           or edit_roster, as for the trip itself

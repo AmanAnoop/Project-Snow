@@ -1,4 +1,4 @@
--- Trip drivers, riders and study hour goals use the shared permissions (migration 291).
+-- Trip drivers, riders and study hour goals use the shared permissions (migration 294).
 -- Run with: supabase test db
 -- People: 1 secretary, 2 travel coordinator, 3 treasurer, 4 advisor, 5 member,
 -- 6 member with a study hours seat, 7 suspended secretary, 8 another chapter's owner.
