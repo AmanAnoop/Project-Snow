@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -20,6 +20,11 @@ export async function POST(request: Request) {
   }, { onConflict: "user_id,endpoint" });
 
   if (error) return NextResponse.json({ error: "That could not be saved. Try again." }, { status: 500 });
+
+  // One device, one person: if someone else used this phone and didn't sign out
+  // cleanly, their alerts stop coming here now that it belongs to this account.
+  const service = await createServiceClient();
+  await service.from("push_subscriptions").delete().eq("endpoint", endpoint).neq("user_id", user.id);
   return NextResponse.json({ success: true });
 }
 
