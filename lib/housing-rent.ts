@@ -243,10 +243,15 @@ export async function createHousingRentCharges(
   // a charge left out because one of its months was taken isn't lost.
   const after = raced > 0 ? await createHousingRentCharges(supabase, orgId, { ...options, preview: true }) : null;
   const left = after && !after.failed ? after.planned.length : 0;
-  const alreadyPosted = plan.alreadyCharged + raced - left;
+  // What the other run left for an officer to charge by hand.
+  const known = new Set(plan.skipped.map((x) => `${x.assignmentId}|${x.reason}`));
+  const byHand = (after?.failed ? [] : after?.notCharged ?? []).filter((x) => x.reason.endsWith("by hand") && !known.has(`${x.assignmentId}|${x.reason}`));
+  const alreadyPosted = plan.alreadyCharged + raced - left - byHand.length;
   const sentences = [`Created ${created} rent charge(s) for ${term.label}.`];
   if (alreadyPosted > 0) sentences.push(`${alreadyPosted} already posted.`);
   if (left > 0) sentences.push(`${left} still to charge, because someone else posted rent at the same moment. Preview and post again.`);
+  for (const { reason } of byHand.slice(0, 3)) sentences.push(`Not charged: ${reason}.`);
+  if (byHand.length > 3) sentences.push(`${byHand.length - 3} more to charge by hand. Preview to see them.`);
   if (after?.failed) sentences.push("Someone else posted rent at the same moment. Preview again to see if anything is left.");
   return {
     created,

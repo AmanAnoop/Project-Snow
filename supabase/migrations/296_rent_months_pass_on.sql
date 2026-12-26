@@ -34,3 +34,12 @@ DROP TRIGGER IF EXISTS payments_pass_on_rent_months_update ON public.payments;
 CREATE TRIGGER payments_pass_on_rent_months_update AFTER UPDATE ON public.payments
   FOR EACH ROW WHEN (OLD.rent_period IS NOT NULL AND (NEW.rent_months IS DISTINCT FROM OLD.rent_months OR NEW.member_id IS DISTINCT FROM OLD.member_id))
   EXECUTE FUNCTION public.payments_pass_on_rent_months();
+
+-- Months freed that way between 288 and this file: held again by the oldest
+-- charge that covers them.
+INSERT INTO public.housing_rent_months (org_id, member_id, month, payment_id)
+SELECT p.org_id, p.member_id, m, p.id
+FROM public.payments p, unnest(p.rent_months) m
+WHERE p.member_id IS NOT NULL AND p.rent_period IS NOT NULL
+ORDER BY p.created_at, p.id
+ON CONFLICT ON CONSTRAINT housing_rent_months_once DO NOTHING;

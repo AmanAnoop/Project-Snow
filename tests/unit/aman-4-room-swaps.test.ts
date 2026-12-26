@@ -231,12 +231,24 @@ describe("room swaps in the rent plan", () => {
     expect(skipped).toEqual([{ assignmentId: "sem", reason: "the set Spring 2027 price can't be split, so charge January 2027, February 2027, March 2027 for Room 101 by hand" }]);
   });
 
-  it("lists the months a stay gained after its semester was posted", () => {
-    const longer = [stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01" })];
-    const posted = { existing: new Set(["sem|term:2027-01-01"]), chargedMonths: new Map(["01", "02", "03"].map((m) => [`m1|2027-${m}`, "sem"])) };
-    const { charges, skipped, alreadyCharged } = planRentCharges(longer, spring, posted);
-    expect([charges, alreadyCharged]).toEqual([[], 1]);
-    expect(skipped).toEqual([{ assignmentId: "sem", reason: "Spring 2027 was posted before this stay got longer, so charge April 2027, May 2027 for Room 101 by hand" }]);
+  const janToMar = { existing: new Set(["sem|term:2027-01-01"]), chargedMonths: new Map(["01", "02", "03"].map((m) => [`m1|2027-${m}`, "sem"])) };
+
+  it("charges the months a stay gained after its semester was posted, one by one", () => {
+    const { charges, skipped, alreadyCharged } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01" })], spring, janToMar);
+    expect(charges.map((c) => [c.period, c.months, c.amount])).toEqual([["2027-04", ["2027-04"], 500], ["2027-05", ["2027-05"], 500]]);
+    expect([skipped, alreadyCharged]).toEqual([[], 1]);
+  });
+
+  it("does the same when the stay's dates moved past every month it was charged for", () => {
+    const { charges } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-04-01" })], spring, janToMar);
+    expect(charges.map((c) => c.period)).toEqual(["2027-04", "2027-05"]);
+  });
+
+  it("leaves a gained month alone when another room already holds it", () => {
+    const { charges } = planRentCharges([stay({ id: "sem", rentPeriod: "semester", moveIn: "2027-01-01" })], spring, {
+      ...janToMar, chargedMonths: new Map([...janToMar.chargedMonths, ["m1|2027-04", "other"]]),
+    });
+    expect(charges.map((c) => c.period)).toEqual(["2027-05"]);
   });
 
   it("lists nothing when the posted semester covers the whole stay", () => {
@@ -332,6 +344,16 @@ describe("posting rent after a swap", () => {
     const again = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
     expect(again.planned.map((c) => [c.months, c.amount])).toEqual([[["2027-01", "2027-02", "2027-04", "2027-05"], 2000]]);
     expect(again).toMatchObject({ created: 1, failed: 0 });
+  });
+
+  it("names what is left to charge by hand when a set price loses a month to another run", async () => {
+    db.tables.housing_assignments = [{ ...db.tables.housing_assignments[0], move_out: null, rent_period: "semester", rent_amount: 2400 }];
+    db.tables.payments = [];
+    db.tables.housing_rent_months = [];
+    const items = db.tables.payment_items;
+    Object.defineProperty(db.tables, "payment_items", { get() { if (!db.tables.housing_rent_months.length) db.tables.housing_rent_months.push(heldRow("2027-03", "other")); return items; } });
+    const result = await createHousingRentCharges(fakeClient(db, "user") as unknown as SupabaseClient, ORG, { term: spring, actorId: "u1" });
+    expect(result.message).toBe("Created 0 rent charge(s) for Spring 2027. Not charged: the set Spring 2027 price can't be split, so charge January 2027, February 2027, April 2027, May 2027 for Room 1 by hand.");
   });
 
   it("a month charged while this run was being planned is left out, not charged again", async () => {
