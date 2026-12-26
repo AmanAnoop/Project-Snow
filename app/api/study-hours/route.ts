@@ -2,25 +2,39 @@ import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole, requirePermission } from "@/lib/api-org-role";
-import { canVerifySession } from "@/lib/study-hours";
+import { canVerifySession, totalSessions } from "@/lib/study-hours";
+import { fetchAllRows, fetchPage, pageQuery } from "@/lib/supabase/paging";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const orgId = new URL(request.url).searchParams.get("org_id");
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  const orgId = params.org_id;
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+  const paging = pageQuery.safeParse(params);
+  if (!paging.success) return NextResponse.json({ error: "page and page_size must be whole numbers" }, { status: 400 });
 
-  const { data, error } = await supabase
-    .from("study_hours")
-    .select("*, member_profiles(id, full_name, user_id)")
-    .eq("org_id", orgId)
-    .order("session_date", { ascending: false })
-    .limit(200);
+  // The page shown, and separately every entry: the totals never depend on the page.
+  const [list, all] = await Promise.all([
+    fetchPage((from, to) => supabase
+      .from("study_hours")
+      .select("*, member_profiles(id, full_name, user_id)", { count: "exact" })
+      .eq("org_id", orgId)
+      .order("session_date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, to), { page: paging.data.page, pageSize: paging.data.page_size }),
+    fetchAllRows(() => supabase
+      .from("study_hours")
+      .select("id, member_id, hours, verified_at, member_profiles(full_name)", { count: "exact" })
+      .eq("org_id", orgId)),
+  ]);
 
-  if (error) return dbError(error, { where: "study-hours.GET" });
-  return NextResponse.json(data ?? []);
+  const failed = list.error ?? all.error;
+  if (failed) return dbError(failed, { where: "study-hours.list", fallback: "Couldn't load study hours. Try again." });
+
+  return NextResponse.json({ rows: list.data!.rows, hasMore: list.data!.hasMore, totals: totalSessions(all.data!) });
 }
 
 export async function POST(request: Request) {
