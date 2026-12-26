@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { parseMessageAudience } from "@/lib/email";
-import { OFFICER_ROLES } from "@/lib/notifications";
 import { processDueScheduledMessages, queueChapterMessage } from "@/lib/scheduled-comms";
 
 /** Room for the first batch of a send; the scheduled job does the rest. */
@@ -50,19 +49,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, title, and body required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  const isOfficer = OFFICER_ROLES.includes(role) || can(role, "send_mass_texts");
-  if (!isOfficer) {
-    return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "send_announcements");
+  if (denied) return denied;
 
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
 
@@ -134,19 +122,8 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  const isOfficer = OFFICER_ROLES.includes(role) || can(role, "send_mass_texts");
-  if (!isOfficer) {
-    return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "send_announcements");
+  if (denied) return denied;
 
   const { error } = await supabase
     .from("announcements")

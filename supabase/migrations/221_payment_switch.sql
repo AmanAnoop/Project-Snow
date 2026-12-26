@@ -1,4 +1,4 @@
--- 110: card payments are off until someone turns them on, and every chapter
+-- 221: card payments are off until someone turns them on, and every chapter
 -- collects into its own merchant account.
 --
 --   * platform_settings.payments_mode  off / test / live for the whole platform

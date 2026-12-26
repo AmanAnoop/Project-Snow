@@ -1,4 +1,4 @@
--- 111: one place that records money, once.
+-- 222: one place that records money, once.
 --
 --   payment_checkouts  one row per card or bank checkout page we opened
 --   payment_receipts   one row per payment or refund, whatever the method

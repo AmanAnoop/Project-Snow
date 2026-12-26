@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManageChats } from "@/lib/chat-access";
-import { getOrgRole } from "@/lib/point-access";
+import { canModerateChats } from "@/lib/chat-access";
 
 export async function PATCH(
   request: Request,
@@ -12,12 +11,14 @@ export async function PATCH(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { orgId, userId, timeoutUntil, addMemberIds } = await request.json();
-  if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
+  const { userId, timeoutUntil, addMemberIds } = await request.json();
+  // The room decides the chapter; an orgId sent alongside is not trusted.
+  const { data: room } = await supabase.from("chat_rooms").select("org_id").eq("id", roomId).maybeSingle();
+  if (!room) return NextResponse.json({ error: "We couldn't find that chat." }, { status: 404 });
+  const orgId = String(room.org_id);
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManageChats(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!(await canModerateChats(supabase, orgId))) {
+    return NextResponse.json({ error: "Only officers can manage this chat's members." }, { status: 403 });
   }
 
   if (userId && timeoutUntil !== undefined) {

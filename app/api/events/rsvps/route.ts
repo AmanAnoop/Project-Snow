@@ -1,21 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { hasAnyPermission } from "@/app/api/events/permission-check";
 
 /** Bulk RSVP data for reports and engagement dashboards. */
 export async function GET(request: Request) {
@@ -31,8 +16,8 @@ export async function GET(request: Request) {
 
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "view_reports") && !can(role, "manage_events") && !can(role, "view_roster")) {
+  const staff = await hasAnyPermission(supabase, orgId, ["view_reports", "manage_events", "view_roster"]);
+  if (staff !== true) {
     const { data: mp } = await supabase
       .from("member_profiles")
       .select("id")

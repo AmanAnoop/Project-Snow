@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { requireEventPermission, requirePermission } from "@/lib/api-org-role";
 import { verifyRotatingTicketToken } from "@/lib/event-ticket-token";
 import { doorCheckIn } from "@/app/api/events/checkin/door-check-in";
 import { logError } from "@/lib/api/errors";
@@ -18,15 +18,35 @@ export async function POST(request: Request) {
 
   const { data: membership } = await supabase
     .from("org_members")
-    .select("role")
+    .select("id")
     .eq("org_id", orgId)
     .eq("user_id", user.id)
     .neq("status", "removed")
     .maybeSingle();
+  if (!membership) {
+    return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
+  }
 
-  const role = String(membership?.role ?? "") as RoleName;
-  if (!can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Before reading the ticket, make sure this person works a door here at
+  // all: a seat with scan_tickets, or live one-night door access for an event
+  // in this chapter. The exact event is checked once the ticket is read.
+  const orgDenied = await requirePermission(supabase, orgId, "scan_tickets");
+  if (orgDenied) {
+    const { data: grant, error: grantError } = await supabase
+      .from("event_access_grants")
+      .select("event_id")
+      .eq("org_id", orgId)
+      .eq("user_id", user.id)
+      .eq("permission", "scan_tickets")
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .limit(1)
+      .maybeSingle();
+    if (grantError) {
+      logError("events.checkin.scan.access", grantError);
+      return NextResponse.json({ error: "Couldn't check your access. Try again." }, { status: 503 });
+    }
+    if (!grant) return orgDenied;
   }
 
   const verified = verifyRotatingTicketToken(String(token));
@@ -50,6 +70,11 @@ export async function POST(request: Request) {
   if (!event) {
     return NextResponse.json({ success: false, message: "This ticket is for a different event." });
   }
+
+  // Door access for this event only: a seat with scan_tickets, or one-night
+  // door access the President or owner gave for this event.
+  const denied = await requireEventPermission(supabase, event.id, "scan_tickets");
+  if (denied) return denied;
 
   const { data: member } = await supabase
     .from("member_profiles")
@@ -75,6 +100,7 @@ export async function POST(request: Request) {
       target: member.id,
       method: "rotating_ticket",
       actorId: user.id,
+      pointsClient: await createServiceClient(),
     });
   } catch (error) {
     logError("events.checkin.scan", error);

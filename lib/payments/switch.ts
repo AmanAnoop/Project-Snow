@@ -17,7 +17,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 /**
  * Real money stays locked. The database refuses to save "live" too
- * (migrations 110 and 111), and only test keys are accepted (lib/stripe.ts).
+ * (migrations 221 and 222), and only test keys are accepted (lib/stripe.ts).
  */
 const LIVE_PAYMENTS_UNLOCKED: boolean = false;
 

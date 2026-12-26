@@ -30,6 +30,12 @@ export async function doorCheckIn(
     target: string;
     method: "manual" | "qr" | "rotating_ticket";
     actorId: string | null;
+    /**
+     * Client used to record the points once the database has accepted the
+     * check-in. Routes pass the server's own client so a one-night door
+     * helper's check-ins still earn the member their points.
+     */
+    pointsClient?: SupabaseClient;
   },
 ): Promise<DoorResult> {
   const { data, error } = await supabase.rpc("event_door_check_in", {
@@ -48,7 +54,7 @@ export async function doorCheckIn(
   let pointsAwarded = 0;
   if (row.result === "checked_in" && memberId) {
     const points = await awardCheckInPoints({
-      supabase,
+      supabase: input.pointsClient ?? supabase,
       orgId: input.orgId,
       memberId,
       eventId: input.eventId,

@@ -105,7 +105,7 @@ describe("scheduled job routes", () => {
     expect(scheduledJobs.map(({ path }) => path.replace("/api/cron/", "")).sort())
       .toEqual(jobs.map(([name]) => name).sort());
     const migrations = getMigrationInventory();
-    expect(migrations.files).toContain("131_scheduled_dues.sql");
+    expect(migrations.files).toContain("227_scheduled_dues.sql");
     expect(migrations.files.at(-1)).toBe(migrations.latest);
   });
 });

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { sendInviteEmail } from "@/lib/email";
 import { isTwilioConfigured } from "@/lib/integrations";
 import { sendSms, isOrgInQuietHours } from "@/lib/twilio";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
 const MAX_INVITES = 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -41,16 +41,10 @@ export async function POST(request: Request) {
     );
   }
 
-  // Verify caller is an officer
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .eq("status", "active")
-    .maybeSingle();
-
-  if (!membership || !can(String(membership.role) as RoleName, "edit_roster")) {
+  // Only people who manage the roster, by role or by seat, can invite.
+  const denied = await requirePermission(supabase, orgId, "edit_roster");
+  if (denied) {
+    if (denied.status !== 403) return denied;
     return NextResponse.json({ error: "Only officers who manage the roster can invite members" }, { status: 403 });
   }
 
