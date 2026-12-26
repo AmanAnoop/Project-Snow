@@ -1,4 +1,4 @@
--- One recruit per person from the public interest form (migration 277).
+-- One recruit per person from the public interest form (migration 282).
 -- Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
