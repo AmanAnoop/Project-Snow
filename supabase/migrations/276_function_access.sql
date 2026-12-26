@@ -1,4 +1,4 @@
--- 236: who can call the elevated functions (SECURITY DEFINER) in public.
+-- 276: who can call the elevated functions (SECURITY DEFINER) in public.
 --
 -- 076 set this up. This brings the functions added since then into line, and
 -- writes the reason next to every one a signed-out visitor can call.

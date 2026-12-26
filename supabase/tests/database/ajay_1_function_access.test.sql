@@ -1,4 +1,4 @@
--- Who can call the elevated functions in public (migration 236).
+-- Who can call the elevated functions in public (migration 276).
 -- Run with: supabase test db
 --
 -- A signed-out visitor can call only the functions listed here. If this test
