@@ -25,9 +25,12 @@ export interface ReimbursementValues {
   description: string;
   category: string;
   eventId: string;
+  /** Gas worked out from miles at the chapter's rate (#300). */
+  byMiles: boolean;
+  miles: string;
 }
 
-const EMPTY: ReimbursementValues = { file: null, later: false, amount: "", description: "", category: "Food & catering", eventId: "" };
+const EMPTY: ReimbursementValues = { file: null, later: false, amount: "", description: "", category: "Food & catering", eventId: "", byMiles: false, miles: "" };
 const MAX_BYTES = 10 * 1024 * 1024;
 /** What the receipts bucket takes (migration 003). */
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
@@ -42,6 +45,39 @@ export function parseAmount(raw: string): string | null {
   if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(normal)) return null;
   const plain = normal.replace(/,/g, "");
   return Number(plain) > 0 ? plain : null;
+}
+
+/**
+ * Whole or tenths of a mile, more than zero and under 5,000. Commas only
+ * count as thousands (1,200), so "12,5" is never read as 125.
+ */
+export function parseMiles(raw: string): number | null {
+  const text = raw.replace(/\s/g, "");
+  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d)?$/.test(text)) return null;
+  const miles = Number(text.replace(/,/g, ""));
+  return miles > 0 && miles < 5000 ? miles : null;
+}
+
+export function milesProblem(raw: string): string | undefined {
+  if (/^\d+,\d$/.test(raw.replace(/\s/g, ""))) return "Use a dot for tenths, like 12.5.";
+  return parseMiles(raw) === null ? "Enter whole miles or tenths, like 120 or 12.5." : undefined;
+}
+
+/**
+ * Miles times the chapter's rate, to the cent, half a cent rounding up, as
+ * text for the request. Worked out in whole numbers (tenths of a mile times
+ * thousandths of a dollar), so no rate is ever a cent short.
+ */
+export function mileageAmount(miles: number, rate: number): string {
+  const tenths = Math.round(miles * 10);
+  const thousandths = Math.round(rate * 1000);
+  const cents = Math.floor((tenths * thousandths + 50) / 100);
+  return (cents / 100).toFixed(2);
+}
+
+/** A rate per mile as set, up to a tenth of a cent: $0.655. */
+export function formatRate(rate: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(rate);
 }
 
 export function amountProblem(raw: string): string | undefined {
@@ -68,6 +104,8 @@ export interface ReimbursementSheetProps {
   upload: (file: File) => Promise<UploadResult>;
   /** This chapter's events, to put the request on one. */
   events?: Array<{ id: string; title: string }>;
+  /** Dollars per mile for gas, set by the chapter. Without one, gas is typed as an amount. */
+  mileageRate?: number | null;
   onSent: () => void;
   /** When it's unclear whether it went through: reload the list so they can check. */
   onUnclear?: () => void;
@@ -96,7 +134,16 @@ function ReceiptPreview({ file }: { file: File }) {
   );
 }
 
-export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], onSent, onUnclear }: ReimbursementSheetProps) {
+export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], mileageRate = null, onSent, onUnclear }: ReimbursementSheetProps) {
+  const rate = mileageRate && mileageRate > 0 ? mileageRate : null;
+  const byMiles = (v: ReimbursementValues) => rate !== null && v.byMiles;
+  /** The amount that will be sent, as text, or null when it isn't valid yet. */
+  const finalAmount = (v: ReimbursementValues): string | null => {
+    if (!byMiles(v)) return parseAmount(v.amount);
+    const miles = parseMiles(v.miles);
+    return miles === null ? null : mileageAmount(miles, rate!);
+  };
+  const finalCategory = (v: ReimbursementValues) => (byMiles(v) ? "Transportation" : v.category);
   // The receipt already saved, so a second try doesn't upload it again.
   const saved = useRef<{ file: File; path: string } | null>(null);
 
@@ -149,14 +196,43 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
       question: "How much, and what was it for?",
       content: ({ values, set }) => (
         <div className="space-y-3">
-          <Input
-            label="Amount"
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="24.50"
-            value={values.amount}
-            onChange={(e) => set({ amount: e.target.value })}
-          />
+          {rate !== null && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="size-5 rounded"
+                checked={values.byMiles}
+                onChange={(e) => set({ byMiles: e.target.checked })}
+              />
+              Pay me for miles driven ({formatRate(rate)} a mile)
+            </label>
+          )}
+          {byMiles(values) ? (
+            <div className="space-y-1">
+              <Input
+                label="Miles driven"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="120"
+                value={values.miles}
+                onChange={(e) => set({ miles: e.target.value })}
+              />
+              <p className="text-[13px] text-muted" aria-live="polite">
+                {parseMiles(values.miles) !== null
+                  ? `That's ${dollars.format(Number(finalAmount(values)))}.`
+                  : "Enter whole miles or tenths, like 120 or 12.5."}
+              </p>
+            </div>
+          ) : (
+            <Input
+              label="Amount"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="24.50"
+              value={values.amount}
+              onChange={(e) => set({ amount: e.target.value })}
+            />
+          )}
           <Textarea
             label="What was it for?"
             rows={2}
@@ -165,12 +241,14 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
             value={values.description}
             onChange={(e) => set({ description: e.target.value })}
           />
-          <Select
-            label="Kind of expense"
-            value={values.category}
-            onChange={(e) => set({ category: e.target.value })}
-            options={REIMBURSEMENT_CATEGORIES.map((c) => ({ value: c, label: c }))}
-          />
+{!byMiles(values) && (
+                      <Select
+              label="Kind of expense"
+              value={values.category}
+              onChange={(e) => set({ category: e.target.value })}
+              options={REIMBURSEMENT_CATEGORIES.map((c) => ({ value: c, label: c }))}
+            />
+          )}
           {events.length > 0 && (
             <Select
               label="For an event? (optional)"
@@ -182,7 +260,17 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
           )}
         </div>
       ),
-      check: (v) => amountProblem(v.amount) ?? (v.description.trim() ? undefined : "Say what it was for."),
+      check: (v) => {
+        if (byMiles(v)) {
+          const problem = milesProblem(v.miles);
+          if (problem) return problem;
+          if (Number(finalAmount(v)) > 100_000) return "That's more than one request can be. Check the miles.";
+        } else {
+          const problem = amountProblem(v.amount);
+          if (problem) return problem;
+        }
+        return v.description.trim() ? undefined : "Say what it was for.";
+      },
     },
     {
       id: "review",
@@ -191,11 +279,14 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
         <div className="space-y-3">
           <div className="rounded-control border border-border p-3">
             <p className="text-2xl font-semibold tabular-nums text-foreground">
-              {dollars.format(Number(parseAmount(values.amount) ?? 0))}
+              {dollars.format(Number(finalAmount(values) ?? 0))}
             </p>
+            {byMiles(values) && (
+              <p className="text-xs text-muted">{parseMiles(values.miles)} miles at {formatRate(rate!)} a mile</p>
+            )}
             <p className="text-sm text-foreground">{values.description.trim()}</p>
             <p className="text-xs text-muted">
-              {values.category}
+              {finalCategory(values)}
               {values.eventId && events.find((ev) => ev.id === values.eventId) ? ` · ${events.find((ev) => ev.id === values.eventId)!.title}` : ""}
             </p>
           </div>
@@ -234,9 +325,11 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orgId,
-          amount: parseAmount(values.amount),
-          category: values.category,
-          description: values.description.trim(),
+          amount: finalAmount(values),
+          category: finalCategory(values),
+          description: byMiles(values)
+            ? `${values.description.trim()} (${parseMiles(values.miles)} miles at ${formatRate(rate!)} a mile)`
+            : values.description.trim(),
           eventId: values.eventId || null,
           receiptUrl,
         }),

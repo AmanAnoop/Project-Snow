@@ -31,7 +31,7 @@ import {
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
-import { ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { formatRate, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -73,6 +73,10 @@ export default function ReimbursementsPage() {
   const [openingReceipt, setOpeningReceipt] = useState(false);
   const [threshold, setThreshold] = useState<number>(DEFAULT_EXEC_THRESHOLD);
   const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_EXEC_THRESHOLD));
+  // Gas by miles (#300): the chapter's rate, kept in its settings.
+  const [mileageRate, setMileageRate] = useState<number | null>(null);
+  const [rateDraft, setRateDraft] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [selectedLines, setSelectedLines] = useState<LineOption[]>([]);
 
@@ -147,6 +151,10 @@ export default function ReimbursementsPage() {
         const t = thresholdFromSettings(data?.settings);
         setThreshold(t);
         setThresholdDraft(String(t));
+        const raw = (data?.settings as Record<string, unknown> | null)?.reimbursement_mileage_rate;
+        const r = typeof raw === "number" && raw > 0 && raw <= 5 ? raw : null;
+        setMileageRate(r);
+        setRateDraft(r ? String(r) : "");
       });
     fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -284,6 +292,23 @@ export default function ReimbursementsPage() {
     act(selected.id, { action: "attach_receipt", receiptUrl: url }, true);
   }
 
+  async function saveMileageRate() {
+    if (!orgId) return;
+    const text = rateDraft.trim();
+    const n = text === "" ? null : Number(text);
+    if (n !== null && (!/^\d+(\.\d{1,3})?$/.test(text) || n <= 0 || n > 5)) {
+      toast.error("Enter a rate like 0.67, or leave it empty to turn gas by miles off");
+      return;
+    }
+    setSavingRate(true);
+    const r = await mutate("/api/org/settings", {
+      method: "PATCH",
+      body: { orgId, settingsPatch: { reimbursement_mileage_rate: n } },
+    }, { success: n === null ? "Members can't ask for gas by the mile now" : "Gas rate saved", failure: "Couldn't save the gas rate" });
+    setSavingRate(false);
+    if (r.ok) setMileageRate(n);
+  }
+
   async function saveThreshold() {
     if (!orgId) return;
     const n = Number(thresholdDraft);
@@ -369,10 +394,26 @@ export default function ReimbursementsPage() {
                   value={thresholdDraft}
                   onChange={(e) => setThresholdDraft(e.target.value)}
                 />
-                <Button size="sm" variant="secondary" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
+                <Button variant="secondary" className="h-11" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
               </>
             )}
           </div>
+          {quick && canSetThreshold && (
+            <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-end">
+              <p className="flex-1 text-sm text-muted-foreground">
+                {mileageRate ? `Gas is paid at ${formatRate(mileageRate)} a mile.` : "Set a rate per mile and members can ask to be paid for miles driven."}
+              </p>
+              <Input
+                label="Gas rate per mile ($)"
+                inputMode="decimal"
+                className="w-full sm:w-40"
+                placeholder="0.67"
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+              />
+              <Button variant="secondary" className="h-11" loading={savingRate} onClick={saveMileageRate}>Save rate</Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -619,6 +660,7 @@ export default function ReimbursementsPage() {
           orgId={orgId}
           upload={uploadForSheet}
           events={events}
+          mileageRate={mileageRate}
           onUnclear={() => load(orgId)}
           onSent={() => {
             toast.success("Request sent to the treasurer");
