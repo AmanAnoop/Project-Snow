@@ -6,7 +6,7 @@ import {
   BarChart2, Download, ExternalLink, FileText,
 } from "lucide-react";
 import {
-  Badge, Button, Card, CardHeader, PageHeader, Select, Tabs,
+  Badge, Button, Card, CardHeader, PageHeader, RowsSkeleton, Select, Tabs,
 } from "@/components/ui";
 import { orgTypeLabel } from "@/lib/utils";
 import { downloadReportCsv, loadReport } from "@/lib/report-builders";
@@ -89,6 +89,8 @@ export default function ReportsPage() {
         description={`Export ${orgTypeLabel(orgType)} data as CSV`}
       />
 
+      {permLoading && <div role="status"><span className="sr-only">Loading</span><RowsSkeleton faces={false} /></div>}
+
       {!canViewReports && !permLoading && (
         <Alert type="warning" title="Limited access" description="Officer or advisor roles can export chapter reports. You can still view your own profile data in Account." />
       )}
@@ -111,7 +113,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      <Card>
+      {canViewReports && <><Card>
         <CardHeader title="Generate report" icon={<BarChart2 size={16} />} />
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[200px]">
@@ -171,7 +173,7 @@ export default function ReportsPage() {
             </div>
           </Card>
         ))}
-      </div>
+      </div></>}
     </div>
   );
 }

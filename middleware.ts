@@ -35,11 +35,19 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/api/forms/responses/public") ||
     pathname.startsWith("/api/events/pnm-invite") ||
     pathname.startsWith("/api/events/pnm-rsvp") ||
+    // Guests reply by link without an account (#227). The route checks the
+    // fast_events switch and the event's own setting itself.
+    pathname.startsWith("/api/events/guest-reply") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/design-lab") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
-    pathname.startsWith("/manifest")
+    pathname.startsWith("/manifest") ||
+    // The service worker and its offline page hold nothing private, and a
+    // browser refuses a service worker that redirects, so signed-out phones
+    // must reach them to get updates.
+    pathname === "/sw.js" ||
+    pathname === "/offline.html"
   );
 }
 

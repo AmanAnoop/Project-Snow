@@ -2,9 +2,9 @@
 
 The direction is **night out, one typeface** (picked 2026-12-04): a dark
 background, soft rounded cards, pill buttons, Geist for every word and
-number, and one accent color that belongs to the chapter. The reference
-screens live at `/design-lab/v2` ("B. One typeface: all Geist"). Dark is the
-default; light stays available in Settings.
+number, and one accent color that belongs to the chapter. This file and
+the shared pieces in `components/ui/` are the reference. Dark is the default;
+light stays available in Settings.
 
 Every screen follows this file. If a screen needs something this file does
 not cover, add the rule here in the same pull request.
@@ -157,6 +157,9 @@ classes), so more shadcn components can be added with
   main action reachable with a thumb.
 - **Dark mode:** check it; tokens handle most of it.
 - **Keyboard:** everything reachable with Tab, with a visible focus ring.
+- **Not set up:** a feature that depends on something switched off (email,
+  texting, card payments, address search) says so with `NotReady`, which
+  names who can turn it on. It never fails without a word.
 
 ## 5. Writing
 
