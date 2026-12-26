@@ -42,7 +42,7 @@ export const POST = orgRoute(
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid, id: uuid }) },
   async ({ supabase, user, orgId, role, query }) => {
-    // The database shows members only their own requests, and officers all of them.
+    // The database shows members only their own requests, and officers all of them. Storage follows the same rule (migration 287).
     const { data: row } = await supabase
       .from("maintenance_requests")
       .select("id, org_id, submitted_by, photo_url")
@@ -53,7 +53,7 @@ export const GET = orgRoute(
     const mayView = row.submitted_by === user.id || canUpdateMaintenance(role);
     if (!mayView) return jsonError("You don't have permission to open this photo.", 403);
 
-    // An uploaded photo (migration 281), shown only to those who can see the request.
+    // An uploaded photo (migration 287), shown only to those who can see the request.
     const { data: photo } = await supabase
       .from("maintenance_photos")
       .select("path")

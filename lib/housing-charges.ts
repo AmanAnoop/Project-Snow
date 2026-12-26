@@ -335,7 +335,7 @@ const REPAIR_PHOTO_RE = /^([0-9a-f-]{36})\/maintenance\/[0-9a-f-]{36}\.(jpg|png|
 
 /**
  * The bucket path of a repair photo this chapter uploaded, or null. The path
- * is kept in maintenance_photos (migration 281), never as a link.
+ * is kept in maintenance_photos (migration 287), never as a link.
  */
 export function repairPhotoPath(orgId: string, path: string | null | undefined): string | null {
   const m = path ? REPAIR_PHOTO_RE.exec(path) : null;

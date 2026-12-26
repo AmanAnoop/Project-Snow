@@ -57,7 +57,7 @@ export const POST = orgRoute(
       .single();
     if (error) return jsonError(error.code === "23514" ? error.message : "Couldn't file the request", error.code === "23514" ? 400 : 500);
 
-    // The uploaded photo's path, kept apart from the request (migration 281).
+    // The uploaded photo's path, kept apart from the request (migration 287).
     let photoAttached: boolean | undefined;
     if (photoPath) {
       const { error: photoError } = await supabase

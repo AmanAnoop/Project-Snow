@@ -50,7 +50,7 @@ interface Maintenance {
   priority: string;
   status: string;
   photo_url: string | null;
-  /** Present when a photo was uploaded with the request (migration 281). */
+  /** Present when a photo was uploaded with the request (migration 287). */
   maintenance_photos?: { request_id: string } | Array<{ request_id: string }> | null;
   officer_note: string | null;
   created_at: string;
@@ -321,21 +321,19 @@ export function HousingClient() {
         photoUrl: maintLinkInstead ? maintForm.photoUrl || null : null,
         photoPath,
       },
-    }, { success: sentMessage(photoPath) });
+    }, photoPath ? {} : { success: "Maintenance request submitted" });
     setBusy(false);
     setMaintStep("");
     if (!r.ok) return;
-    if (r.data.photoAttached === false) toast.error("The request was sent, but the photo didn't attach. Tell the house manager about it, or send the photo another way.");
+    // Only the server knows whether the photo was attached, so say so after it answers.
+    if (photoPath && r.data.photoAttached === true) toast.success("Maintenance request sent with the photo");
+    else if (photoPath) toast.error("The request was sent, but the photo didn't attach. Tell the house manager about it, or send the photo another way.");
     setMaintPhotoPath(null);
     setMaintOpen(false);
     setMaintForm({ description: "", priority: "medium", roomId: "", photoUrl: "" });
     setMaintPhoto(null);
     setMaintLinkInstead(false);
     load(orgId);
-  }
-
-  function sentMessage(photoPath: string | null) {
-    return photoPath ? "Maintenance request sent with the photo" : "Maintenance request submitted";
   }
 
   /** Opens a repair photo through a short link made after checking who's asking. */
