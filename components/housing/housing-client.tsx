@@ -20,6 +20,7 @@ import {
   type PlannedCharge,
   type SkippedAssignment,
 } from "@/lib/housing-charges";
+import { HouseBuilder } from "@/components/housing/house-builder";
 import { canManageHousing as roleCanManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
 
 interface Room {
@@ -373,6 +374,15 @@ export function HousingClient() {
           </div>
         }
       />
+
+      {orgId && (
+        <HouseBuilder
+          key={orgId}
+          orgId={orgId}
+          rooms={rooms.map((r) => ({ id: r.id, room_number: r.room_number, capacity: r.capacity }))}
+          onRoomsChanged={() => load(orgId)}
+        />
+      )}
 
       <div className="ds-stat-grid">
         <StatCard title="Beds filled" value={`${occupancy.assigned}/${occupancy.capacity}`} icon={<Users size={18} />} delta={occupancy.upcomingMoveIns > 0 ? `${occupancy.upcomingMoveIns} moving in soon` : undefined} />
