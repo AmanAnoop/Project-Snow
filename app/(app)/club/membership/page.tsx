@@ -83,7 +83,7 @@ export default function ClubMembershipPage() {
     <div className="ds-page-stack">
       <PageHeader
         title="Membership pipeline"
-        description="Track applicants from info session through acceptance — built for clubs, not Greek recruitment"
+        description="Track applicants from info session through acceptance"
         action={
           canManage ? (
             <Button size="sm" className="bg-club-600 hover:bg-club-700 officer-touch" icon={<Plus size={14} />} onClick={() => setOpen(true)}>

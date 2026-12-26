@@ -3,6 +3,7 @@ import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 import { canManageStudyHours } from "@/lib/travel-access";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import { currentWeekStart, summarizeWeek, weekEndKey, weekStartKey, weeklyProgress } from "@/lib/study-hours";
 
 /**
@@ -27,11 +28,13 @@ export const GET = orgRoute(
     const [org, members, sessions, overrides] = await Promise.all([
       supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle(),
       membersQuery,
-      supabase.from("study_hours").select("member_id, session_date, hours, verified_at")
-        .eq("org_id", orgId).gte("session_date", weekStart).lte("session_date", weekEnd),
+      // Every session of the week: a large chapter passes the 1,000 rows one query returns.
+      fetchAllRows(() => supabase.from("study_hours").select("id, member_id, session_date, hours, verified_at")
+        .eq("org_id", orgId).gte("session_date", weekStart).lte("session_date", weekEnd)),
       // RLS: officers see all overrides, members only their own. Missing table (before 088) → none.
       supabase.from("study_hours_goal_overrides").select("member_id, weekly_goal, reason").eq("org_id", orgId),
     ]);
+    if (sessions.error) throw sessions.error;
 
     const chapterGoal = (org.data?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? null;
     const rows = weeklyProgress({
