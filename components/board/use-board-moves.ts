@@ -16,7 +16,9 @@ export function useBoardMoves(snapshot: BoardSnapshot, save?: SaveBoardMove) {
   const [notice, setNotice] = useState({ error: false, text: "" });
   const saving = useRef(false);
   const latest = snapshot.revision > committed.revision ? initialState(snapshot) : committed;
+  if (latest !== committed) setCommitted(latest);
   const visible = pending && pending.revision === latest.revision ? pending : latest;
+  const conflictNotice = { error: true, text: "The board changed. Check the new positions and try again." };
 
   async function submit(move: BoardMove, history: History) {
     if (!save || saving.current) return;
@@ -33,11 +35,15 @@ export function useBoardMoves(snapshot: BoardSnapshot, save?: SaveBoardMove) {
         clientKey: crypto.randomUUID(),
       });
       if (result.status === "saved") {
-        setCommitted({ ...result.snapshot, ...history });
+        setCommitted((current) => result.snapshot.revision >= current.revision
+          ? { ...result.snapshot, ...history }
+          : current);
         setNotice({ error: false, text: "Saved." });
       } else if (result.status === "conflict") {
-        setCommitted(initialState(result.snapshot));
-        setNotice({ error: true, text: "The board changed. Check the new positions and try again." });
+        setCommitted((current) => result.snapshot.revision >= current.revision
+          ? initialState(result.snapshot)
+          : current);
+        setNotice(conflictNotice);
       } else {
         setNotice({ error: true, text: result.message });
       }
@@ -49,7 +55,11 @@ export function useBoardMoves(snapshot: BoardSnapshot, save?: SaveBoardMove) {
     }
   }
 
-  function move(pieceId: string, to: string | null) {
+  function move(pieceId: string, to: string | null, pickedAtRevision: number) {
+    if (pickedAtRevision !== latest.revision) {
+      setNotice(conflictNotice);
+      return;
+    }
     const from = Object.hasOwn(latest.placements, pieceId) ? latest.placements[pieceId] : null;
     const change = { pieceId, from, to };
     return submit(change, { past: [...latest.past, change], future: [] });
@@ -73,6 +83,7 @@ export function useBoardMoves(snapshot: BoardSnapshot, save?: SaveBoardMove) {
   }
 
   return {
+    revision: latest.revision,
     placements: visible.placements,
     pending: Boolean(pending),
     canUndo: latest.past.length > 0,

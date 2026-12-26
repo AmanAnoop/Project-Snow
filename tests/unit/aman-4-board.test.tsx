@@ -86,6 +86,31 @@ describe("snap board", () => {
     expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("does not replace another editor's move after pickup or accept an older snapshot", () => {
+    const save = vi.fn();
+    const { rerender } = render(<SnapBoard {...props} save={save} />);
+    pick("Kit Alvarez");
+    rerender(<SnapBoard {...props} snapshot={{ revision: 3, placements: { kit: "north" } }} save={save} />);
+    rerender(<SnapBoard {...props} snapshot={{ revision: 2, placements: {} }} save={save} />);
+    place("Kit Alvarez", "South room");
+
+    expect(save).not.toHaveBeenCalled();
+    expect(inSlot("North room", "Kit Alvarez")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("The board changed.");
+  });
+
+  it("keeps keyboard focus on cancel and does not submit any enclosing form", () => {
+    const submit = vi.fn((event) => event.preventDefault());
+    render(<form onSubmit={submit}><SnapBoard {...props} save={vi.fn()} /></form>);
+    pick("Kit Alvarez");
+    const choice = screen.getByRole("button", { name: "Place Kit Alvarez in North room" });
+    choice.focus();
+    fireEvent.keyDown(choice, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pick up Kit Alvarez" }));
+    fireEvent.click(screen.getByRole("button", { name: "List view" }));
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("renders the authorized snapshot with no movement controls for a viewer", () => {
     render(<SnapBoard {...props} />);
     expect(screen.getByText("Kit Alvarez")).toBeTruthy();

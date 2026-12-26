@@ -10,6 +10,7 @@ import { useBoardMoves, type SaveBoardMove } from "./use-board-moves";
 
 const trayId = "tray";
 const dropId = (slotId: string) => `slot:${slotId}`;
+type Selection = { id: string; revision: number };
 
 type SnapBoardProps = {
   label: string;
@@ -22,7 +23,8 @@ type SnapBoardProps = {
   renderPiece?: (piece: BoardPiece) => ReactNode;
 };
 
-function Piece({ piece, content, editable, busy, picked, onPick }: {
+function Piece({ buttonId, piece, content, editable, busy, picked, onPick }: {
+  buttonId: string;
   piece: BoardPiece;
   content: ReactNode;
   editable: boolean;
@@ -44,6 +46,7 @@ function Piece({ piece, content, editable, busy, picked, onPick }: {
       {editable ? (
         <>
           <Button
+            type="button" id={buttonId}
             variant="ghost" size="lg" className="min-w-0 flex-1 justify-start whitespace-normal px-3 text-left"
             aria-label={`Pick up ${piece.label}`} aria-pressed={picked}
             aria-disabled={busy} onClick={onPick}
@@ -81,6 +84,7 @@ function Destination({ id, title, available, selected, onPlace, children }: {
     )}>
       {available && selected ? (
         <Button
+          type="button"
           variant="secondary" size="lg" className="mb-1 w-full justify-start whitespace-normal px-3 text-left"
           aria-label={`Place ${selected} in ${title}`} onClick={(event) => {
             if (event.detail === 0) event.currentTarget.closest("section")?.focus();
@@ -101,11 +105,11 @@ function Destination({ id, title, available, selected, onPlace, children }: {
 export function SnapBoard({ label, pieces, slots, snapshot, save, renderPiece }: SnapBoardProps) {
   const titleId = useId();
   const [view, setView] = useState<"board" | "list">("board");
-  const [selected, setSelected] = useState<string>();
-  const [dragging, setDragging] = useState<string>();
+  const [selected, setSelected] = useState<Selection>();
+  const [dragging, setDragging] = useState<Selection>();
   const board = useBoardMoves(snapshot, save);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-  const activeId = dragging ?? selected;
+  const activeId = (dragging ?? selected)?.id;
   const activePiece = pieces.find((piece) => piece.id === activeId);
   const bySlot = new Map<string, BoardPiece>();
   const unplaced = pieces.filter((piece) => {
@@ -114,18 +118,29 @@ export function SnapBoard({ label, pieces, slots, snapshot, save, renderPiece }:
     return false;
   });
 
-  function place(pieceId: string, destination: string | null) {
+  function place(selection: Selection, destination: string | null) {
     setSelected(undefined);
     setDragging(undefined);
-    void board.move(pieceId, destination);
+    void board.move(selection.id, destination, selection.revision);
+  }
+
+  function pieceButtonId(pieceId: string) {
+    return `${titleId}-piece-${pieceId}`;
+  }
+
+  function cancelSelection() {
+    if (selected) document.getElementById(pieceButtonId(selected.id))?.focus();
+    setSelected(undefined);
   }
 
   function pieceView(piece: BoardPiece) {
     return (
-      <Piece key={piece.id} piece={piece} content={renderPiece?.(piece) ?? piece.label}
-        editable={Boolean(save)} busy={board.pending} picked={selected === piece.id}
+      <Piece key={piece.id} buttonId={pieceButtonId(piece.id)} piece={piece} content={renderPiece?.(piece) ?? piece.label}
+        editable={Boolean(save)} busy={board.pending} picked={selected?.id === piece.id}
         onPick={() => {
-          if (!board.pending) setSelected(selected === piece.id ? undefined : piece.id);
+          if (!board.pending) {
+            setSelected(selected?.id === piece.id ? undefined : { id: piece.id, revision: board.revision });
+          }
         }}
       />
     );
@@ -137,33 +152,33 @@ export function SnapBoard({ label, pieces, slots, snapshot, save, renderPiece }:
 
   return (
     <section aria-labelledby={titleId} className="space-y-3" onKeyDown={(event) => {
-      if (event.key === "Escape") setSelected(undefined);
+      if (event.key === "Escape") cancelSelection();
     }}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={titleId} className="text-xl font-semibold tracking-tight">{label}</h2>
-        <Button variant="secondary" size="lg" onClick={changeView}>
+        <Button type="button" variant="secondary" size="lg" onClick={changeView}>
           {view === "board" ? "List view" : "Board view"}
         </Button>
       </div>
       {save && (
         <>
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" size="lg" disabled={!board.canUndo || board.pending} onClick={() => {
+            <Button type="button" variant="ghost" size="lg" disabled={!board.canUndo || board.pending} onClick={() => {
               setSelected(undefined);
               void board.undo();
             }}>Undo</Button>
-            <Button variant="ghost" size="lg" disabled={!board.canRedo || board.pending} onClick={() => {
+            <Button type="button" variant="ghost" size="lg" disabled={!board.canRedo || board.pending} onClick={() => {
               setSelected(undefined);
               void board.redo();
             }}>Redo</Button>
             {selected && (
-              <Button variant="ghost" size="lg" onClick={() => setSelected(undefined)}>Cancel move</Button>
+              <Button type="button" variant="ghost" size="lg" onClick={cancelSelection}>Cancel move</Button>
             )}
           </div>
           <p className="text-sm text-muted" role="status">
             {activePiece
-              ? `${activePiece.label} picked up. Choose an open slot.`
-              : "Pick up a piece and choose an open slot."}
+              ? `Choose where to place ${activePiece.label}.`
+              : "Select an item, then choose where it goes."}
           </p>
           <div role="status" className="text-sm text-muted">
             {board.pending ? "Saving…" : !board.notice.error && board.notice.text}
@@ -174,12 +189,12 @@ export function SnapBoard({ label, pieces, slots, snapshot, save, renderPiece }:
       <DndContext sensors={sensors} collisionDetection={pointerWithin}
         onDragStart={({ active }) => {
           setSelected(undefined);
-          setDragging(String(active.id));
+          setDragging({ id: String(active.id), revision: board.revision });
         }}
         onDragCancel={() => setDragging(undefined)}
-        onDragEnd={({ active, over }) => {
+        onDragEnd={({ over }) => {
           setDragging(undefined);
-          if (over) place(String(active.id), over.id === trayId ? null : String(over.id).slice(5));
+          if (over && dragging) place(dragging, over.id === trayId ? null : String(over.id).slice(5));
         }}
       >
         <Destination id={trayId} title="Unplaced"
