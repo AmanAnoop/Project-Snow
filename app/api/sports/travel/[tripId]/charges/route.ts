@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
 import { getServiceDb } from "@/lib/finance-api";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
@@ -20,19 +20,23 @@ export async function POST(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("role, organizations(type)")
+    .select("organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .not("status", "in", "(removed,pending_invite,suspended)")
     .single();
 
-  const role = String(m?.role ?? "general_member") as RoleName;
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
   if (getProductId(orgType) !== "sports") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  if (!can(role, "manage_travel") && !can(role, "manage_payments")) {
-    return NextResponse.json({ error: "Travel or finance officer access required" }, { status: 403 });
+  // Asked of the database, so seats count and the answer matches its rules.
+  const noTravel = await requirePermission(supabase, orgId, "manage_travel");
+  const denied = noTravel && await requirePermission(supabase, orgId, "manage_payments");
+  if (denied) {
+    return denied.status === 403
+      ? NextResponse.json({ error: "Travel or finance officer access required" }, { status: 403 })
+      : denied;
   }
 
   const { data: trip } = await supabase
