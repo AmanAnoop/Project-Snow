@@ -116,7 +116,7 @@ describe("the house builder", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
     fireEvent.click(screen.getByRole("button", { name: "Room 101" }));
-    expect(screen.getByText("Now tap the square for the top-left corner of Room 101.")).toBeTruthy();
+    expect(screen.getByText(/^Now tap the square for the top-left corner of Room 101\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Square 5 across, 2 down" }));
     await screen.findByText("Room 101 saved on floor 1.");
     expect(server.spots).toEqual([{ roomId: "r1", floor: 1, x: 4, y: 1, w: 3, h: 2 }]);
@@ -177,6 +177,79 @@ describe("the house builder", () => {
     expect(server.spots).toEqual([]);
   });
 
+  it("works from the keyboard: arrows move between squares, Enter places, focus lands on the room", async () => {
+    server.rooms = [{ id: "r1", room_number: "101", capacity: 2 }];
+    server.layout = { template: "blank", floors: 1, cols: 6, rows: 4, revision: 0 };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Room 101" }));
+    const first = screen.getByRole("button", { name: "Square 1 across, 1 down" });
+    expect(first.tabIndex).toBe(0);
+    expect(screen.getByRole("button", { name: "Square 2 across, 1 down" }).tabIndex).toBe(-1);
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Square 2 across, 2 down" }));
+    fireEvent.click(document.activeElement!);
+    await screen.findByText("Room 101 saved on floor 1.");
+    expect(server.spots).toEqual([{ roomId: "r1", floor: 1, x: 1, y: 1, w: 3, h: 2 }]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Room 101, placed/ })));
+  });
+
+  it("Escape puts a picked room down", async () => {
+    server.rooms = [{ id: "r1", room_number: "101", capacity: 2 }];
+    server.layout = { template: "blank", floors: 1, cols: 6, rows: 4, revision: 0 };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Room 101" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Square 1 across, 1 down" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Square 1 across, 1 down" })).toBeNull();
+  });
+
+  it("a placed room can move one square over by tapping beside itself", async () => {
+    server.rooms = [{ id: "r1", room_number: "101", capacity: 2 }];
+    server.layout = { template: "blank", floors: 1, cols: 12, rows: 8, revision: 3 };
+    server.spots = [{ roomId: "r1", floor: 1, x: 0, y: 0, w: 3, h: 2 }];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Room 101, placed/ }));
+    expect(screen.getByRole("button", { name: /Room 101, placed/ }).className).toMatch(/pointer-events-none/);
+    fireEvent.click(screen.getByRole("button", { name: "Square 2 across, 1 down" }));
+    await screen.findByText("Room 101 saved on floor 1.");
+    expect(server.spots).toEqual([{ roomId: "r1", floor: 1, x: 1, y: 0, w: 3, h: 2 }]);
+  });
+
+  it("waits for one save before the next, so quick taps don't trip over each other", async () => {
+    server.layout = { template: "two_story", floors: 2, cols: 12, rows: 6, revision: 0 };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    const add = screen.getByRole("button", { name: "Add a room on floor 1" });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    await screen.findByText("Room 101 saved on floor 1.");
+    expect(server.rooms.map((r) => r.room_number)).toEqual(["101"]);
+    expect(calls.filter((c) => c.url === "/api/housing/rooms")).toHaveLength(1);
+  });
+
+  it("new rooms get the bed count chosen, and show it", async () => {
+    server.layout = { template: "blank", floors: 1, cols: 12, rows: 8, revision: 0 };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "3 beds" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a room on floor 1" }));
+    await screen.findByText("Room 101 saved on floor 1.");
+    expect(calls.find((c) => c.url === "/api/housing/rooms")?.body).toMatchObject({ capacity: 3, roomNumber: "101", floor: 1 });
+    expect(screen.getByText("3 beds")).toBeTruthy();
+  });
+
+  it("going back to all floors keeps focus on the floor just left", async () => {
+    server.layout = { template: "two_story", floors: 2, cols: 12, rows: 6, revision: 0 };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Floor 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to all floors" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Floor 1/ })));
+  });
+
   it("members see the drawing and nothing to change", async () => {
     server.canEdit = false;
     server.rooms = [{ id: "r1", room_number: "101", capacity: 2 }];
@@ -205,7 +278,7 @@ describe("the house builder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Room 101" }));
     const result = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false }, "target-size": { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
-    for (const name of ["Add a room on floor 1", "Small", "Medium", "Large", "Back to all floors"]) {
+    for (const name of ["Add a room on floor 1", "Small", "Medium", "Large", "2 beds", "Back to all floors"]) {
       expect(screen.getByRole("button", { name }).className).toMatch(/\bh-11\b/);
     }
   });
