@@ -1,4 +1,4 @@
--- Club elections: one function casts every vote (migration 234). Run with: supabase test db
+-- Club elections: one function casts every vote (migration 272). Run with: supabase test db
 -- People: 1 owner, 2 and 3 members, 4 suspended member, 5 alumni, 6 another club's owner.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
@@ -51,6 +51,13 @@ SELECT is(pg_temp.vote(2, 5, '15'), 'P0001', 'not after its closing time');
 SELECT is(pg_temp.vote(4, 1, '11'), 'P0002', 'a suspended member cannot vote');
 SELECT is(pg_temp.vote(5, 1, '11'), 'P0002', 'nor can an alum');
 SELECT is(pg_temp.vote(6, 1, '11'), 'P0002', 'nor another club''s owner');
+
+-- The page is told the same thing the vote is checked against.
+SELECT set_config('request.jwt.claims', '{"sub":"a2340000-0000-0000-0000-000000000002","role":"authenticated"}', true);
+SELECT results_eq($$SELECT right(election_id::text, 1), state FROM club_election_states('a234aaaa-0000-0000-0000-000000000000') ORDER BY election_id$$,
+  $$VALUES ('1', 'open'), ('2', 'open'), ('3', 'draft'), ('4', 'upcoming'), ('5', 'closed')$$, 'an election marked open is upcoming before it opens and closed after its closing time');
+SELECT set_config('request.jwt.claims', '{"sub":"a2340000-0000-0000-0000-000000000006","role":"authenticated"}', true);
+SELECT is((SELECT count(*) FROM club_election_states('a234aaaa-0000-0000-0000-000000000000')), 0::bigint, 'another club is told nothing');
 
 -- ── Ballots stay secret ──────────────────────────────────────
 SELECT set_config('request.jwt.claims', '{"sub":"a2340000-0000-0000-0000-000000000001","role":"authenticated"}', true);

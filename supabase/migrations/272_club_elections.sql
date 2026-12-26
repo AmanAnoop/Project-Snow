@@ -1,9 +1,10 @@
--- 234: club elections go through three functions.
+-- 272: club elections go through these functions.
 --
 --   cast_club_vote(election, candidate)  your vote, one per election; you can
 --                                        change it until the election closes
 --   my_club_votes(org)                   your own choices
 --   club_election_results(org)           counts, for closed elections only
+--   club_election_states(org)            draft, upcoming, open or closed now
 --
 -- Ballots are not read or written directly by anyone signed in. The table
 -- already allows one ballot per person per election (migration 024).
@@ -23,6 +24,17 @@ RETURNS text LANGUAGE sql STABLE SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.club_election_state(text, timestamptz, timestamptz) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.club_election_state(text, timestamptz, timestamptz) TO authenticated, service_role;
+
+-- The same answer for the page, so it never offers a vote that would be
+-- refused. Runs as the caller: people see the elections they can read.
+CREATE OR REPLACE FUNCTION public.club_election_states(p_org_id uuid)
+RETURNS TABLE (election_id uuid, state text)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT e.id, public.club_election_state(e.status, e.opens_at, e.closes_at)
+  FROM public.club_elections e WHERE e.org_id = p_org_id;
+$$;
+REVOKE ALL ON FUNCTION public.club_election_states(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.club_election_states(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.cast_club_vote(p_election_id uuid, p_candidate_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$

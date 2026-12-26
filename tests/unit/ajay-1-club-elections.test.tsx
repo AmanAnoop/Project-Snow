@@ -43,15 +43,25 @@ beforeEach(() => {
     club_elections: [
       { id: "e1", title: "President", position: "President", description: null, status: "open" },
       { id: "e2", title: "Treasurer", position: "Treasurer", description: null, status: "closed" },
+      // Marked open, but outside its times.
+      { id: "e3", title: "Secretary", position: "Secretary", description: null, status: "open" },
+      { id: "e4", title: "Historian", position: "Historian", description: null, status: "open" },
     ],
     club_election_candidates: [
       { id: "c1", election_id: "e1", display_name: "Avery", statement: null, member_id: null },
       { id: "c2", election_id: "e2", display_name: "Blake", statement: null, member_id: null },
+      { id: "c3", election_id: "e3", display_name: "Casey", statement: null, member_id: null },
+      { id: "c4", election_id: "e4", display_name: "Drew", statement: null, member_id: null },
     ],
   };
   mock.rpc.mockReset().mockImplementation(async (name: string) => {
-    if (name === "club_election_results") return { data: [{ election_id: "e2", candidate_id: "c2", votes: 3 }], error: null };
+    if (name === "club_election_results") return {
+      data: [{ election_id: "e2", candidate_id: "c2", votes: 3 }, { election_id: "e4", candidate_id: "c4", votes: 1 }], error: null,
+    };
     if (name === "my_club_votes") return { data: [{ election_id: "e1", candidate_id: "c1" }], error: null };
+    if (name === "club_election_states") return {
+      data: [["e1", "open"], ["e2", "closed"], ["e3", "upcoming"], ["e4", "closed"]].map(([election_id, state]) => ({ election_id, state })), error: null,
+    };
     return { data: null, error: null };
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -74,8 +84,9 @@ describe("club election routes", () => {
 
   it("returns counts for closed elections only, and never reads ballots", async () => {
     const body = await (await GET(new Request("https://t.test/api/club/elections?org_id=org-1"))).json();
-    expect(body.elections.map((e: { candidates: { votes: number | null }[] }) => e.candidates[0].votes)).toEqual([null, 3]);
-    expect(body.elections.map((e: { myVoteCandidateId: string | null }) => e.myVoteCandidateId)).toEqual(["c1", null]);
+    expect(body.elections.map((e: { candidates: { votes: number | null }[] }) => e.candidates[0].votes)).toEqual([null, 3, null, 1]);
+    expect(body.elections.map((e: { state: string }) => e.state)).toEqual(["open", "closed", "upcoming", "closed"]);
+    expect(body.elections.map((e: { myVoteCandidateId: string | null }) => e.myVoteCandidateId)).toEqual(["c1", null, null, null]);
     expect(mock.touched).not.toContain("club_election_votes");
   });
 
@@ -86,14 +97,19 @@ describe("club election routes", () => {
 });
 
 describe("the elections page", () => {
-  it("shows a count once an election closes, and says votes are secret until then", async () => {
+  it("follows what the election is right now: badge, counts and vote buttons", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/api/club/elections")
       ? GET(new Request("https://t.test" + url))
       : Response.json([])));
     render(<ClubElectionsPage />);
     expect(await screen.findByText("Avery")).toBeTruthy();
     expect(screen.getByText("3 votes")).toBeTruthy();
-    expect(screen.getAllByText(/^\d+ votes?$/)).toHaveLength(1);
+    // Counts for the two that are over, including the one whose closing time passed.
+    expect(screen.getAllByText(/^\d+ votes?$/).map((el) => el.textContent)).toEqual(["3 votes", "1 vote"]);
+    expect(screen.getAllByText("closed")).toHaveLength(2);
+    expect(screen.getByText("not open yet")).toBeTruthy();
+    // Only the open one takes votes.
+    expect(screen.queryByRole("button", { name: "Vote" })).toBeNull();
     expect(screen.getByText(/Votes are secret/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Your vote" })).toBeTruthy();
   });

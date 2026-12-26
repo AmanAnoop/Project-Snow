@@ -32,15 +32,16 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const ids = (elections ?? []).map((e) => e.id);
-  const [candidatesRes, resultsRes, mineRes] = await Promise.all([
+  const [candidatesRes, resultsRes, mineRes, statesRes] = await Promise.all([
     ids.length
       ? supabase.from("club_election_candidates").select("*").in("election_id", ids)
       : Promise.resolve({ data: [], error: null }),
     // Counts come back for closed elections only.
     supabase.rpc("club_election_results", { p_org_id: orgId }),
     supabase.rpc("my_club_votes", { p_org_id: orgId }),
+    supabase.rpc("club_election_states", { p_org_id: orgId }),
   ]);
-  const failed = candidatesRes.error ?? resultsRes.error ?? mineRes.error;
+  const failed = candidatesRes.error ?? resultsRes.error ?? mineRes.error ?? statesRes.error;
   if (failed) return dbError(failed, { where: "club.elections.list", fallback: "Couldn't load elections. Try again." });
 
   const candidates = (candidatesRes.data ?? []) as Array<{ id: string; election_id: string } & Record<string, unknown>>;
@@ -48,10 +49,14 @@ export async function GET(request: Request) {
     .map((row) => [row.candidate_id, Number(row.votes)]));
   const mine = new Map(((mineRes.data ?? []) as Array<{ election_id: string; candidate_id: string }>)
     .map((row) => [row.election_id, row.candidate_id]));
+  // Whether it is open right now, from its times as well as its status.
+  const states = new Map(((statesRes.data ?? []) as Array<{ election_id: string; state: string }>)
+    .map((row) => [row.election_id, row.state]));
 
   return NextResponse.json({
     elections: (elections ?? []).map((e) => ({
       ...e,
+      state: states.get(e.id) ?? "closed",
       candidates: candidates
         .filter((c) => c.election_id === e.id)
         .map((c) => ({ ...c, votes: votes.get(c.id) ?? null })),

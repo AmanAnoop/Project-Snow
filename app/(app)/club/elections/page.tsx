@@ -37,10 +37,18 @@ interface Election {
   title: string;
   position: string;
   description: string | null;
-  status: string;
+  /** What it is right now, from the server: its times count as well as its status. */
+  state: "draft" | "upcoming" | "open" | "closed";
   candidates: Candidate[];
   myVoteCandidateId: string | null;
 }
+
+const STATE_BADGE = {
+  draft: { label: "draft", color: "yellow" },
+  upcoming: { label: "not open yet", color: "yellow" },
+  open: { label: "open", color: "green" },
+  closed: { label: "closed", color: "gray" },
+} as const;
 
 export default function ClubElectionsPage() {
   const { orgId, orgType, role } = useOrg();
@@ -203,13 +211,13 @@ export default function ClubElectionsPage() {
                   <p className="text-sm text-muted-foreground">{e.position}</p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge label={e.status} color={e.status === "open" ? "green" : e.status === "closed" ? "gray" : "yellow"} />
-                  {canManage && e.status === "open" && (
+                  <Badge {...STATE_BADGE[e.state]} />
+                  {canManage && (e.state === "open" || e.state === "upcoming") && (
                     <Button variant="secondary" size="sm" onClick={() => updateElectionStatus(e.id, "closed")}>
                       Close election
                     </Button>
                   )}
-                  {canManage && e.status === "closed" && (
+                  {canManage && e.state === "closed" && (
                     <Button variant="secondary" size="sm" onClick={() => updateElectionStatus(e.id, "open")}>
                       Reopen
                     </Button>
@@ -230,7 +238,7 @@ export default function ClubElectionsPage() {
                           <p className="text-xs text-muted-foreground mt-1">{c.votes} vote{c.votes !== 1 ? "s" : ""}</p>
                         )}
                       </div>
-                      {e.status === "open" && (
+                      {e.state === "open" && (
                         <Button
                           size="sm"
                           variant={e.myVoteCandidateId === c.id ? "primary" : "secondary"}
@@ -241,14 +249,14 @@ export default function ClubElectionsPage() {
                       )}
                     </div>
                   ))}
-                  {e.status === "open" && e.candidates.every((c) => c.votes === null) && (
+                  {e.state === "open" && (
                     <p className="text-xs text-muted-foreground">
                       Votes are secret. You can change yours until the election closes, and then everyone sees the count.
                     </p>
                   )}
                 </div>
               )}
-              {canAddCandidates && e.status === "open" && (
+              {canAddCandidates && (e.state === "open" || e.state === "upcoming") && (
                 <Button variant="secondary" size="sm" className="mt-3" onClick={() => setCandidateOpen(e.id)}>
                   Add candidate
                 </Button>
