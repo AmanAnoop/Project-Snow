@@ -154,9 +154,15 @@ classes), so more shadcn components can be added with
 - **Error:** `ErrorState` with retry. Never a blank area or a raw message
   from the server.
 - **390px wide:** no sideways scrolling, tap targets at least 44px, the
-  main action reachable with a thumb.
+  main action reachable with a thumb. One exception: a grid of 44px squares
+  that can't fit (a floor plan, a seating chart) may scroll sideways inside
+  its own box. The page never does, and every action outside the grid stays
+  in view.
 - **Dark mode:** check it; tokens handle most of it.
 - **Keyboard:** everything reachable with Tab, with a visible focus ring.
+- **Not set up:** a feature that depends on something switched off (email,
+  texting, card payments, address search) says so with `NotReady`, which
+  names who can turn it on. It never fails without a word.
 
 ## 5. Writing
 
