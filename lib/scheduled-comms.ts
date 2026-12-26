@@ -82,9 +82,10 @@ const DEFAULT_BATCH = 25;
 /** A row still "sending" after this long belongs to a run that stopped. */
 const STALE_SENDING_MS = 15 * 60_000;
 
+// The first sentence is matched by the scheduled job (app/api/cron/process-scheduled), so keep it as it is.
 const NOT_SET_UP = {
-  sms: "Texting is not set up yet, so the text is waiting. The chapter owner can finish setup in Settings.",
-  email: "Email is not set up yet, so the email is waiting. The chapter owner can finish setup in Settings.",
+  sms: "Texting is not set up yet, so the text is waiting. Ask the TouseOS team to turn it on.",
+  email: "Email is not set up yet, so the email is waiting. Ask the TouseOS team to turn it on.",
 };
 
 function audienceKey(audience: string[] | string): MessageAudience {
