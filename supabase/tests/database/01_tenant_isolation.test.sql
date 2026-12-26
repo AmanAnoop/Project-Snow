@@ -13,6 +13,7 @@ INSERT INTO auth.users (id, email) VALUES
   ('a0000000-0000-0000-0000-000000000004', 'member-a@test.local'),
   ('a0000000-0000-0000-0000-000000000005', 'removed-treasurer-a@test.local'),
   ('a0000000-0000-0000-0000-000000000007', 'vicepresident-a@test.local'),
+  ('a0000000-0000-0000-0000-000000000008', 'treasurer-a@test.local'),
   ('b0000000-0000-0000-0000-000000000001', 'owner-b@test.local'),
   ('b0000000-0000-0000-0000-000000000002', 'member-b@test.local');
 
@@ -27,6 +28,7 @@ INSERT INTO org_members (id, org_id, user_id, role, status) VALUES
   ('a1000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 'general_member', 'active'),
   ('a1000000-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000005', 'treasurer', 'active'),
   ('a1000000-0000-0000-0000-000000000007', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000007', 'vice_president', 'active'),
+  ('a1000000-0000-0000-0000-000000000008', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000008', 'treasurer', 'active'),
   ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'active'),
   ('b1000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000002', 'general_member', 'active');
 
@@ -59,9 +61,12 @@ INSERT INTO stripe_webhook_events (event_id) VALUES ('evt_test_1');
 
 INSERT INTO storage.objects (bucket_id, name) VALUES
   ('documents', 'aaaaaaaa-0000-0000-0000-000000000000/bylaws.pdf'),
-  ('receipts',  'aaaaaaaa-0000-0000-0000-000000000000/receipts/1-dinner.pdf'),
   ('photos',    'event-covers/aaaaaaaa-0000-0000-0000-000000000000/cover.jpg'),
   ('documents', 'travel/aaaaaaaa-0000-0000-0000-000000000000/trip/contract.pdf');
+-- A receipt belongs to whoever uploaded it: one from member A, one from the PR chair.
+INSERT INTO storage.objects (bucket_id, name, owner_id) VALUES
+  ('receipts',  'aaaaaaaa-0000-0000-0000-000000000000/receipts/1-dinner.pdf', 'a0000000-0000-0000-0000-000000000004'),
+  ('receipts',  'aaaaaaaa-0000-0000-0000-000000000000/receipts/2-flyers.pdf', 'a0000000-0000-0000-0000-000000000003');
 
 -- ── 1. A member of chapter B cannot read chapter A ───────────
 SET LOCAL ROLE authenticated;
@@ -137,8 +142,25 @@ SELECT throws_ok(
 SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
 SELECT is(is_org_finance_officer('bbbbbbbb-0000-0000-0000-000000000000'), false, 'A pending invite is not a finance officer');
 SELECT is(is_org_budget_editor('bbbbbbbb-0000-0000-0000-000000000000'), false, 'A pending invite is not a budget editor');
-SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id IN ('documents','receipts','photos')), 4::bigint,
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id IN ('documents','photos')), 3::bigint,
   'A member of chapter A can see chapter A''s files (all three path layouts)');
+SELECT is((SELECT array_agg(name) FROM storage.objects WHERE bucket_id = 'receipts'),
+  ARRAY['aaaaaaaa-0000-0000-0000-000000000000/receipts/1-dinner.pdf'],
+  'A member sees the receipt they uploaded and nobody else''s');
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
+SELECT is((SELECT array_agg(name) FROM storage.objects WHERE bucket_id = 'receipts'),
+  ARRAY['aaaaaaaa-0000-0000-0000-000000000000/receipts/2-flyers.pdf'],
+  'An officer without finance access sees only their own receipt');
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000008","role":"authenticated"}', true);
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts'), 2::bigint,
+  'A finance officer sees every receipt in their chapter');
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000005","role":"authenticated"}', true);
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts'), 0::bigint,
+  'A removed treasurer sees no receipts');
+SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts'), 0::bigint,
+  'Another chapter''s owner sees none of chapter A''s receipts');
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
 SELECT is((SELECT count(*) FROM events), 2::bigint, 'A member of chapter A can see chapter A''s events');
 
 -- ── 2. Anonymous visitors ────────────────────────────────────
@@ -147,6 +169,7 @@ SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
 
 SELECT is((SELECT count(*) FROM events), 0::bigint, 'Anonymous visitors cannot list events');
+SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id = 'receipts'), 0::bigint, 'Anonymous visitors cannot see receipts');
 SELECT is((SELECT count(*) FROM organizations), 0::bigint, 'Anonymous visitors cannot list organizations');
 SELECT is((SELECT count(*) FROM nme_progress), 0::bigint, 'Anonymous visitors cannot read nme_progress');
 SELECT is((SELECT count(*) FROM big_little_matches), 0::bigint, 'Anonymous visitors cannot read big_little_matches');
