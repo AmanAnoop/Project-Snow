@@ -6,8 +6,20 @@ import { ALL_ROLES, checkRouteAccess, ORG, OTHER_ORG, request, signInAs, type Ro
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => {
   const storage = { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://files.test/${path}` } }) }) };
+  /** save_document_version(), as migration 286 defines it; the real one is proved in ajay_2_document_versions.test.sql. */
+  const saveVersion = (args: Record<string, unknown>) => {
+    const doc = db.tables.documents.find((d) => d.id === args.p_document_id)!;
+    if (db.failOn.has("rpc.save_document_version")) return { data: null, error: { code: "57014", message: "canceling statement" } };
+    if (doc.version !== args.p_expected_version) return { data: null, error: { code: "PT409", message: "newer version" } };
+    db.tables.document_versions = [...(db.tables.document_versions ?? []), { document_id: doc.id, version: doc.version, storage_path: doc.storage_path }];
+    Object.assign(doc, { version: Number(doc.version) + 1, storage_path: args.p_storage_path });
+    return { data: doc, error: null };
+  };
   return {
-    createClient: async () => ({ ...fakeClient(db, "user"), storage }),
+    createClient: async () => {
+      const client = fakeClient(db, "user");
+      return { ...client, storage, rpc: async (fn: string, args: Record<string, unknown>) => (fn === "save_document_version" ? saveVersion(args) : client.rpc(fn, args)) };
+    },
     createServiceClient: async () => ({ ...fakeClient(db, "service"), storage }),
   };
 });
@@ -24,10 +36,12 @@ import * as calendar from "@/app/api/social-calendar/route";
 import * as contentPack from "@/app/api/social/content-pack/route";
 import * as tasks from "@/app/api/tasks/route";
 
+const DOC = "33333333-3333-4333-8333-333333333333";
+
 function reset(): FakeDb {
   db = createFakeDb();
   db.tables = {
-    documents: [{ id: "doc1", org_id: ORG, version: 1, storage_path: "old.pdf", url: "https://files.test/old.pdf" }],
+    documents: [{ id: DOC, org_id: ORG, version: 1, storage_path: "old.pdf", url: "https://files.test/old.pdf" }],
     document_folders: [{ id: "folder1", org_id: ORG, name: "Bylaws" }],
     forms: [{ id: "form1", org_id: ORG, title: "Liability waiver", is_required: true }],
     governance_votes: [{ id: "vote1", org_id: ORG, status: "open", options: ["Yes", "No"], votes: { someone: "Yes" } }],
@@ -90,8 +104,8 @@ const routes: RouteAccess[] = [
     call: () => calendar.PATCH(request("PATCH", { id: "post1", orgId: ORG, status: "scheduled" })),
   },
   {
-    name: "upload a new document version", roles: documentOfficers, seats: ["manage_documents"], writes: ["documents", "document_versions"],
-    call: () => documentVersion.POST(request("POST", { orgId: ORG, storagePath: "new.pdf" }), { params: Promise.resolve({ id: "doc1" }) }),
+    name: "upload a new document version", roles: documentOfficers, seats: ["manage_documents"], writes: ["audit_logs"],
+    call: () => documentVersion.POST(request("POST", { orgId: ORG, storagePath: "new.pdf", expectedVersion: 1 }), { params: Promise.resolve({ id: DOC }) }),
   },
 ];
 describe.each(routes)("$name", (route) => checkRouteAccess(route, reset));
@@ -102,14 +116,6 @@ describe("when the database turns a change down after the check", () => {
   it("doesn't say a folder was deleted when it wasn't", async () => {
     db.tables.document_folders = [];
     expect((await folders.DELETE(request("DELETE", undefined, `?id=folder1&org_id=${ORG}`))).status).toBe(404);
-  });
-
-  it("adds nothing to a document's history", async () => {
-    db.failOn.add("documents.update");
-    const res = await documentVersion.POST(
-      request("POST", { orgId: ORG, storagePath: "new.pdf" }), { params: Promise.resolve({ id: "doc1" }) });
-    expect(res.status).toBe(500);
-    expect(writesTo(db, "document_versions")).toEqual([]);
   });
 
   it("reminds nobody when it can't read who has answered", async () => {
@@ -126,6 +132,39 @@ it("reminds only people who haven't answered", async () => {
   db.tables.form_responses = [{ form_id: "form1", member_id: "mp1" }];
   await formReminders.POST(request("POST", { orgId: ORG }));
   expect(sent.notify.mock.calls.map((call) => (call as unknown as [unknown, { userId: string }])[1].userId)).toEqual(["u3"]);
+});
+
+describe("saving a new document version", () => {
+  const save = (expectedVersion: unknown, storagePath = "new.pdf") => documentVersion.POST(
+    request("POST", { orgId: ORG, storagePath, expectedVersion }), { params: Promise.resolve({ id: DOC }) });
+  beforeEach(() => signInAs(db, "secretary"));
+
+  it("moves the document on and keeps the old version", async () => {
+    expect((await save(1)).status).toBe(200);
+    expect(db.tables.documents[0]).toMatchObject({ version: 2, storage_path: "new.pdf" });
+    expect(db.tables.document_versions).toEqual([{ document_id: DOC, version: 1, storage_path: "old.pdf" }]);
+  });
+
+  it("tells the second of two people who started from the same version", async () => {
+    const answers = await Promise.all([save(1, "mine.pdf"), save(1, "theirs.pdf")]);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+    const late = answers.find((a) => a.status === 409)!;
+    expect(await late.json()).toEqual({ error: "Someone else saved a newer version. Reload to see it, then try again." });
+    expect(db.tables.document_versions).toHaveLength(1);
+    expect(writesTo(db, "audit_logs")).toHaveLength(1);
+  });
+
+  it("says nothing changed when it can't be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.failOn.add("rpc.save_document_version");
+    const res = await save(1);
+    expect([res.status, (await res.json()).error]).toEqual([500, "The new version wasn't saved. The document is as it was. Try again."]);
+    expect(writesTo(db, "audit_logs")).toEqual([]);
+  });
+
+  it("asks which version is being replaced", async () => {
+    expect((await save(undefined)).status).toBe(400);
+  });
 });
 
 describe("closing a vote", () => {

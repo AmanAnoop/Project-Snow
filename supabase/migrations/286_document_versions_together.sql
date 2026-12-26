@@ -1,4 +1,4 @@
--- 278: a new document version is saved in one step.
+-- 286: a new document version is saved in one step.
 --
 -- The app moved the document forward and added the old version to its history
 -- in two steps, so one could be saved without the other. Here both happen
