@@ -28,7 +28,8 @@ interface Candidate {
   display_name: string;
   statement: string | null;
   member_id: string | null;
-  votes: number;
+  /** Null until the election closes. */
+  votes: number | null;
 }
 
 interface Election {
@@ -225,7 +226,9 @@ export default function ClubElectionsPage() {
                       <div className="min-w-0">
                         <p className="font-medium text-sm text-foreground">{c.display_name}</p>
                         {c.statement && <p className="text-xs text-muted-foreground mt-1">{c.statement}</p>}
-                        <p className="text-xs text-muted-foreground mt-1">{c.votes} vote{c.votes !== 1 ? "s" : ""}</p>
+                        {c.votes !== null && (
+                          <p className="text-xs text-muted-foreground mt-1">{c.votes} vote{c.votes !== 1 ? "s" : ""}</p>
+                        )}
                       </div>
                       {e.status === "open" && (
                         <Button
@@ -238,6 +241,11 @@ export default function ClubElectionsPage() {
                       )}
                     </div>
                   ))}
+                  {e.status === "open" && e.candidates.every((c) => c.votes === null) && (
+                    <p className="text-xs text-muted-foreground">
+                      Votes are secret. You can change yours until the election closes, and then everyone sees the count.
+                    </p>
+                  )}
                 </div>
               )}
               {canAddCandidates && e.status === "open" && (
