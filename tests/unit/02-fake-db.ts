@@ -92,6 +92,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       in: (c: string, v: unknown[]) => where(c, (x) => v.includes(x)),
       not: (c: string, _op: "in" | "is", list: string | null) =>
         where(c, (x) => (list === null ? x != null : !list.replace(/[()]/g, "").split(",").includes(String(x)))),
+      is: (c: string, v: null) => where(c, (x) => (x ?? null) === v),
       or: () => query,
       order: () => query,
       limit: () => query,
