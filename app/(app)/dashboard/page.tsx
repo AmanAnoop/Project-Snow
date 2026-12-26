@@ -9,6 +9,8 @@ import { NeedsYou } from "@/components/dashboard/needs-you";
 import { loadFirstDay, type FirstStep, type Seat } from "@/lib/dashboard-first-day";
 import { stepsAvailableTo } from "@/lib/reimbursement-routing";
 import { FirstDay } from "@/components/dashboard/first-day";
+import { chapterTools, type ChapterTool } from "@/lib/dashboard-tools";
+import { ChapterTools } from "@/components/dashboard/chapter-tools";
 import type { Permission } from "@/lib/permissions";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { loadDashboardData } from "@/lib/dashboard-data";
@@ -158,6 +160,7 @@ export default async function DashboardPage() {
   // their own permissions, in place of the general list.
   let needsYou: NeedsYouCard[] | null = null;
   let firstDay: { seat: Seat; steps: FirstStep[] } | null = null;
+  let tools: ChapterTool[] = [];
   if (isOfficer) {
     // A switch that can't be read counts as off, as in the app layout.
     let officerHome = false;
@@ -176,6 +179,12 @@ export default async function DashboardPage() {
       const can = (permission: Permission) => granted.has(permission);
       const now = new Date();
       const { failed, ...extras } = await loadNeedsYouExtras(supabase, orgId, now, can);
+      // The last event that has happened, for its survey. A failed read just leaves that link out.
+      const { data: lastEvent, error: lastEventError } = can("manage_events")
+        ? await supabase.from("events").select("id").eq("org_id", orgId).lt("starts_at", now.toISOString()).not("status", "in", "(draft,cancelled)").order("starts_at", { ascending: false }).limit(1).maybeSingle()
+        : { data: null, error: null };
+      if (lastEventError) console.error("[home] could not read the last event", lastEventError.message);
+      tools = chapterTools({ role: myRole, can, lastEventId: lastEvent ? String(lastEvent.id) : null });
       // Getting started already guides a brand-new chapter, so this waits until that's done.
       const actor = { userId: user.id, role: myRole };
       firstDay = showGettingStarted ? null : await loadFirstDay(supabase, {
@@ -274,6 +283,8 @@ export default async function DashboardPage() {
           timeZone={timeZone}
         />
       )}
+
+      {isOfficer && tools.length > 0 && <ChapterTools tools={tools} />}
 
       {isOfficer && !needsYou && <NeedsAttention items={attention} />}
 
