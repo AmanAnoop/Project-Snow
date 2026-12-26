@@ -164,6 +164,42 @@ export function summarizeWeek(rows: MemberWeekProgress[]) {
   };
 }
 
+export interface SessionTotals {
+  hours: number;
+  verified: number;
+  sessions: number;
+  /** The eight members with the most verified hours, then most logged. */
+  leaders: Array<{ memberId: string; name: string; hours: number; verified: number; sessions: number }>;
+}
+
+/** All-time totals. Pass every session, never one page of them. */
+export function totalSessions(
+  rows: Array<{ member_id: unknown; hours: unknown; verified_at?: unknown; member_profiles?: unknown }>,
+): SessionTotals {
+  const members = new Map<string, SessionTotals["leaders"][number]>();
+  let hours = 0;
+  let verified = 0;
+  for (const r of rows) {
+    const id = String(r.member_id);
+    const profile = (Array.isArray(r.member_profiles) ? r.member_profiles[0] : r.member_profiles) as { full_name?: string } | null | undefined;
+    const m = members.get(id) ?? { memberId: id, name: profile?.full_name ?? "Member", hours: 0, verified: 0, sessions: 0 };
+    const h = Number(r.hours) || 0;
+    hours += h;
+    m.hours += h;
+    m.sessions += 1;
+    if (r.verified_at) {
+      verified += h;
+      m.verified += h;
+    }
+    members.set(id, m);
+  }
+  const leaders = [...members.values()]
+    .map((m) => ({ ...m, hours: round1(m.hours), verified: round1(m.verified) }))
+    .sort((a, b) => b.verified - a.verified || b.hours - a.hours || a.name.localeCompare(b.name))
+    .slice(0, 8);
+  return { hours: round1(hours), verified: round1(verified), sessions: rows.length, leaders };
+}
+
 /**
  * Can this user verify this session? Officers only, and never their own
  * session. (The database enforces the same rule; migration 088.)
