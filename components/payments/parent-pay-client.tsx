@@ -1,13 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CreditCard, Heart, Shield } from "lucide-react";
+import { CreditCard } from "lucide-react";
 import toast from "react-hot-toast";
-import { Badge, Button, Card, Input } from "@/components/ui";
+import { Button, Card, Input } from "@/components/ui";
 import { PrintButton } from "@/components/payments/print-button";
 import { mutate } from "@/lib/client/mutate";
 import { methodName } from "@/lib/payments/receipt-words";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { parentAskLine, parentChapterName, parentChargeTitle, parentContactParts, parentLinkLine, parentPaidLine, type ParentPayWho } from "@/components/payments/parent-pay-words";
+
+/** Who to ask about the charge; the chapter email is a link when there is one. */
+function ContactLine({ who }: { who: ParentPayWho }) {
+  const p = parentContactParts(who);
+  return (
+    <p className="m-0 border-t border-border pt-3 text-sm text-muted-foreground">
+      {p.before}
+      {p.email && (
+        <a href={`mailto:${p.email}`} className="inline-flex min-h-11 items-center font-medium text-[var(--color-org-text)] underline underline-offset-2">
+          {p.email}
+        </a>
+      )}
+      {p.after}
+    </p>
+  );
+}
 
 interface ParentPayData {
   paid: boolean;
@@ -15,6 +32,8 @@ interface ParentPayData {
   orgName?: string;
   title?: string;
   memberName?: string;
+  /** The chapter's contact email, when the server sends one. */
+  contactEmail?: string | null;
   checkoutAmount?: number;
   amount?: number;
   paidAmount?: number;
@@ -90,12 +109,9 @@ export function ParentPayClient({ token }: { token: string }) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-1 p-6">
         <Card className="w-full max-w-md p-8 text-center space-y-3">
-          <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-950/40 flex items-center justify-center mx-auto">
-            <Heart size={24} className="text-green-600" />
-          </div>
-          <h1 className="text-xl font-bold">Already paid</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Already paid</h1>
           <p className="text-sm text-muted-foreground">
-            {data.memberName}&apos;s payment to {data.orgName} is complete. Thank you!
+            {parentPaidLine(data)}
           </p>
           {data.receipt && (
             <div className="space-y-2 border-t border-border pt-3 text-left text-sm">
@@ -107,25 +123,38 @@ export function ParentPayClient({ token }: { token: string }) {
               <PrintButton />
             </div>
           )}
+          <ContactLine who={data} />
         </Card>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-greek-50 to-background dark:from-greek-950/20 p-6">
+    <div className="min-h-screen bg-bg p-4 sm:p-6">
       <div className="max-w-md mx-auto space-y-5">
-        <div className="text-center">
-          <Badge label="Parent / guardian pay" color="blue" />
-          <h1 className="text-2xl font-bold mt-3 text-foreground">{data.orgName}</h1>
-          <p className="text-muted-foreground text-sm mt-1">{data.title}</p>
-        </div>
+        <header className="space-y-2">
+          <p className="m-0 text-xs text-muted-foreground">Payment request for a parent or guardian</p>
+          <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground">{parentAskLine(data)}</h1>
+          <p className="m-0 text-sm text-muted-foreground">{parentLinkLine(data)}</p>
+        </header>
 
         <Card className="space-y-4">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Shield size={16} />
-            Paying on behalf of <span className="font-medium text-foreground">{data.memberName}</span>
-          </div>
+          <dl className="m-0 space-y-1 text-sm">
+            <div className="flex justify-between gap-3 border-b border-border py-2">
+              <dt className="text-muted-foreground">Who is asking</dt>
+              <dd className="m-0 text-right font-medium text-foreground">{parentChapterName(data)}</dd>
+            </div>
+            <div className="flex justify-between gap-3 border-b border-border py-2">
+              <dt className="text-muted-foreground">What it&apos;s for</dt>
+              <dd className="m-0 text-right font-medium text-foreground">{parentChargeTitle(data)}</dd>
+            </div>
+            {data.memberName && (
+              <div className="flex justify-between gap-3 border-b border-border py-2">
+                <dt className="text-muted-foreground">For member</dt>
+                <dd className="m-0 text-right font-medium text-foreground">{data.memberName}</dd>
+              </div>
+            )}
+          </dl>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3 rounded-lg bg-surface-1">
@@ -175,6 +204,8 @@ export function ParentPayClient({ token }: { token: string }) {
               </p>
             </>
           )}
+
+          <ContactLine who={data} />
         </Card>
       </div>
     </div>
