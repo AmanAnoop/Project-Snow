@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { Building, Hammer, Home, Plus, UserX, Users } from "lucide-react";
 import { useOrg } from "@/hooks/use-org";
@@ -10,16 +10,21 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { filterActiveMembers } from "@/lib/member-filters";
 import toast from "react-hot-toast";
-import { mutate, toastResponseError } from "@/lib/client/mutate";
+import { errorFromBody, mutate, toastResponseError } from "@/lib/client/mutate";
 import { formatInZone, todayInZone } from "@/lib/datetime";
 import {
   defaultTerm,
   isActiveOn,
   MAINTENANCE_STATUS_LABEL,
   occupancySummary,
+  rentChangeForMove,
+  stayMovedFrom,
+  type RentChange,
+  type RentTerms,
   type PlannedCharge,
   type SkippedAssignment,
 } from "@/lib/housing-charges";
+import { HouseBuilder } from "@/components/housing/house-builder";
 import { canManageHousing as roleCanManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
 
 interface Room {
@@ -50,6 +55,8 @@ interface Maintenance {
   priority: string;
   status: string;
   photo_url: string | null;
+  /** Present when a photo was uploaded with the request (migration 287). */
+  maintenance_photos?: { request_id: string } | Array<{ request_id: string }> | null;
   officer_note: string | null;
   created_at: string;
   resolved_at: string | null;
@@ -68,6 +75,33 @@ interface HousingContact {
 interface Member {
   id: string;
   full_name: string;
+}
+
+function hasUploadedPhoto(req: { maintenance_photos?: { request_id: string } | Array<{ request_id: string }> | null }): boolean {
+  const p = req.maintenance_photos;
+  return Array.isArray(p) ? p.length > 0 : Boolean(p);
+}
+
+/**
+ * Phone photos are often bigger than an upload can carry, so a large photo is
+ * redrawn as a JPEG at most 2000 px on its long side. If the browser can't, the
+ * original goes, and the server says if it's too big.
+ */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  if (file.size <= 2 * 1024 * 1024 || typeof createImageBitmap !== "function") return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    return blob && blob.size < file.size ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
 }
 
 const PRIORITY_COLOR: Record<string, "gray" | "yellow" | "orange" | "red"> = {
@@ -99,7 +133,19 @@ export function HousingClient() {
   const [editContact, setEditContact] = useState<HousingContact | null>(null);
   const [roomForm, setRoomForm] = useState({ roomNumber: "", capacity: "1", floor: "1", monthlyRent: "" });
   const [assignForm, setAssignForm] = useState(EMPTY_ASSIGN);
+  /** A move's new rent, checked by the officer ("" until they choose). */
+  const [rentConfirmed, setRentConfirmed] = useState(false);
+  /** The rents the server just worked out, when the page's were missing or out of date. */
+  const [serverRent, setServerRent] = useState<Pick<RentChange, "from" | "to"> | null>(null);
+  const assignSaveRef = useRef<HTMLButtonElement>(null);
+  const useNewRentRef = useRef<HTMLButtonElement>(null);
   const [maintForm, setMaintForm] = useState({ description: "", priority: "medium", roomId: "", photoUrl: "" });
+  /** The photo picked for a new repair request; uploaded when the request is sent. */
+  const [maintPhoto, setMaintPhoto] = useState<File | null>(null);
+  const [maintLinkInstead, setMaintLinkInstead] = useState(false);
+  const [maintStep, setMaintStep] = useState<"" | "photo" | "request">("");
+  /** The picked photo's upload, kept so a retry doesn't upload it again. */
+  const [maintPhotoPath, setMaintPhotoPath] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [contactForm, setContactForm] = useState({
     name: "", roleLabel: "", category: "general", phone: "", email: "", notes: "",
@@ -204,10 +250,22 @@ export function HousingClient() {
 
   function openAssign(roomId: string) {
     setAssignForm({ ...EMPTY_ASSIGN, moveIn: today });
+    setRentConfirmed(false);
+    setServerRent(null);
     setAssignRoomId(roomId);
   }
 
+  /** Any change to who, when or what rent asks again whether the new rent is right. */
+  function changeAssign(patch: Partial<typeof EMPTY_ASSIGN>) {
+    setAssignForm((f) => ({ ...f, ...patch }));
+    setRentConfirmed(false);
+    // Who or when decides which room they left; the rent box doesn't.
+    if (patch.memberId !== undefined || patch.moveIn !== undefined) setServerRent(null);
+  }
+
   function openEdit(a: Assignment) {
+    setRentConfirmed(false);
+    setServerRent(null);
     setAssignForm({
       memberId: a.member_id,
       moveIn: a.move_in ?? "",
@@ -229,16 +287,28 @@ export function HousingClient() {
       rentPeriod: assignForm.rentPeriod as "monthly" | "semester",
     };
     setBusy(true);
-    const r = editAssignment
-      ? await mutate("/api/housing/assignments", {
-          method: "PATCH",
-          body: { ...shared, id: editAssignment.id, rentDueDay: assignForm.rentDueDay === "" ? null : Number(assignForm.rentDueDay) },
-        }, { success: "Assignment updated" })
-      : await mutate("/api/housing/assignments", {
-          body: { ...shared, roomId: assignRoomId, memberId: assignForm.memberId },
-        }, { success: "Member assigned" });
+    // Exactly the rents on the screen. The server asks again if they aren't right any more.
+    const confirmedRent = rentConfirmed && rentChange ? { from: rentChange.from, to: rentChange.to } : null;
+    const res = await fetch("/api/housing/assignments", {
+      method: editAssignment ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editAssignment
+        ? { ...shared, id: editAssignment.id, rentDueDay: assignForm.rentDueDay === "" ? null : Number(assignForm.rentDueDay), confirmedRent }
+        : { ...shared, roomId: assignRoomId, memberId: assignForm.memberId, confirmedRent }),
+    }).catch(() => null);
+    const body = res ? await res.json().catch(() => null) : null;
     setBusy(false);
-    if (!r.ok) return;
+    if (!res?.ok) {
+      if (res?.status === 409 && body?.rentChange) {
+        setServerRent(body.rentChange as Pick<RentChange, "from" | "to">);
+        setRentConfirmed(false);
+        setTimeout(() => useNewRentRef.current?.focus(), 0);
+        return;
+      }
+      toast.error(res ? errorFromBody(body, "Couldn't save. Try again.") : "Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
+    toast.success(editAssignment ? "Assignment updated" : "Member assigned");
     setAssignRoomId(null);
     setEditAssignment(null);
     load(orgId);
@@ -259,20 +329,66 @@ export function HousingClient() {
   async function submitMaintenance() {
     if (!orgId || !maintForm.description.trim()) return;
     setBusy(true);
-    const r = await mutate("/api/housing/maintenance", {
+    let photoPath: string | null = maintLinkInstead ? null : maintPhotoPath;
+    if (maintPhoto && !maintLinkInstead && !photoPath) {
+      setMaintStep("photo");
+      const form = new FormData();
+      form.set("org_id", orgId);
+      form.set("file", await shrinkPhoto(maintPhoto));
+      const up = await fetch("/api/housing/maintenance/photo", { method: "POST", body: form }).catch(() => null);
+      const upBody = up ? await up.json().catch(() => null) : null;
+      if (!up?.ok || !upBody?.photoPath) {
+        setBusy(false);
+        setMaintStep("");
+        toast.error(upBody?.error ?? "The photo didn't upload, so the request wasn't sent. Try again, or send it without the photo.");
+        return;
+      }
+      photoPath = String(upBody.photoPath);
+      setMaintPhotoPath(photoPath);
+    }
+    setMaintStep("request");
+    const r = await mutate<{ photoAttached?: boolean }>("/api/housing/maintenance", {
       body: {
         orgId,
         description: maintForm.description,
         priority: maintForm.priority,
         roomId: maintForm.roomId || null,
-        photoUrl: maintForm.photoUrl || null,
+        photoUrl: maintLinkInstead ? maintForm.photoUrl || null : null,
+        photoPath,
       },
-    }, { success: "Maintenance request submitted" });
+    }, photoPath ? {} : { success: "Maintenance request submitted" });
     setBusy(false);
+    setMaintStep("");
     if (!r.ok) return;
+    // Only the server knows whether the photo was attached, so say so after it answers.
+    if (photoPath && r.data.photoAttached === true) toast.success("Maintenance request sent with the photo");
+    else if (photoPath) toast.error("The request was sent, but the photo didn't attach. Tell the house manager about it, or send the photo another way.");
+    setMaintPhotoPath(null);
     setMaintOpen(false);
     setMaintForm({ description: "", priority: "medium", roomId: "", photoUrl: "" });
+    setMaintPhoto(null);
+    setMaintLinkInstead(false);
     load(orgId);
+  }
+
+  /** Opens a repair photo through a short link made after checking who's asking. */
+  async function openRepairPhoto(id: string) {
+    if (!orgId) return;
+    // Opened first, so the browser doesn't block it as a pop-up.
+    const tab = window.open("", "_blank");
+    const res = await fetch(`/api/housing/maintenance/photo?org_id=${encodeURIComponent(orgId)}&id=${encodeURIComponent(id)}`).catch(() => null);
+    const body = res ? await res.json().catch(() => null) : null;
+    if (res?.ok && typeof body?.url === "string" && /^https:\/\//.test(body.url)) {
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = body.url;
+      } else {
+        window.location.href = body.url;
+      }
+      return;
+    }
+    tab?.close();
+    toast.error(body?.error ?? "Couldn't open the photo. Try again.");
   }
 
   async function updateMaintenance(id: string, patch: { status?: string; officerNote?: string | null }) {
@@ -342,6 +458,29 @@ export function HousingClient() {
   const planTotal = rentPlan?.planned.reduce((s, c) => s + c.amount, 0) ?? 0;
   const assignmentById = new Map(assignments.map((a) => [a.id, a]));
 
+  // Assigning someone who just left another room is a move: show how rent changes.
+  const roomRent = (roomId: string | null) => rooms.find((r) => r.id === roomId)?.monthly_rent ?? null;
+  const movedFrom = !editAssignment && assignForm.memberId && assignForm.moveIn
+    ? stayMovedFrom(
+      assignments.filter((a) => a.member_id === assignForm.memberId).map((a) => ({
+        moveIn: a.move_in, moveOut: a.move_out, rentAmount: a.rent_amount, rentPeriod: a.rent_period, roomRent: roomRent(a.room_id),
+      })),
+      assignForm.moveIn,
+    )
+    : null;
+  const asStay = (t: RentTerms) => ({ rentAmount: t.fromRoom ? null : t.amount, rentPeriod: t.period, roomRent: t.fromRoom ? t.amount : null });
+  const rentChange = rentChangeForMove(serverRent ? asStay(serverRent.from) : movedFrom, {
+    rentAmount: assignForm.rentAmount === "" ? null : Number(assignForm.rentAmount),
+    rentPeriod: assignForm.rentPeriod as "monthly" | "semester",
+    roomRent: serverRent?.to.fromRoom ? serverRent.to.amount : roomRent(editAssignment?.room_id ?? assignRoomId),
+  });
+  const rentChangeMessage = rentChange?.message ?? null;
+  // The old rent can be kept as is unless it was room rent charged per semester.
+  const keepable = rentChange && rentChange.from.amount != null
+    && (rentChange.from.period === "monthly" || !rentChange.from.fromRoom)
+    ? rentChange.from
+    : null;
+
   return (
     <div className="ds-page-stack">
       <PageHeader
@@ -373,6 +512,15 @@ export function HousingClient() {
           </div>
         }
       />
+
+      {orgId && (
+        <HouseBuilder
+          key={orgId}
+          orgId={orgId}
+          rooms={rooms.map((r) => ({ id: r.id, room_number: r.room_number, capacity: r.capacity }))}
+          onRoomsChanged={() => load(orgId)}
+        />
+      )}
 
       <div className="ds-stat-grid">
         <StatCard title="Beds filled" value={`${occupancy.assigned}/${occupancy.capacity}`} icon={<Users size={18} />} delta={occupancy.upcomingMoveIns > 0 ? `${occupancy.upcomingMoveIns} moving in soon` : undefined} />
@@ -525,8 +673,8 @@ export function HousingClient() {
                           {room ? `Room #${room.room_number}` : "Common area"} · {formatInZone(req.created_at, "date", orgTimeZone)}
                           {req.resolved_at ? ` · done ${formatInZone(req.resolved_at, "date", orgTimeZone)}` : ""}
                         </p>
-                        {req.photo_url && (
-                          <a href={req.photo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline">View photo</a>
+                        {(req.photo_url || hasUploadedPhoto(req)) && (
+                          <button type="button" onClick={() => void openRepairPhoto(req.id)} className="inline-flex min-h-11 items-center text-xs text-primary hover:underline">View photo</button>
                         )}
                         {req.officer_note && !canHandleMaintenance && (
                           <p className="text-xs mt-1"><span className="text-muted-foreground">House note:</span> {req.officer_note}</p>
@@ -565,6 +713,9 @@ export function HousingClient() {
             onClick={() => {
               const mine = [...myRoomIds][0] ?? "";
               setMaintForm({ description: "", priority: "medium", roomId: mine, photoUrl: "" });
+              setMaintPhoto(null);
+              setMaintPhotoPath(null);
+              setMaintLinkInstead(false);
               setMaintOpen(true);
             }}
           >
@@ -638,7 +789,14 @@ export function HousingClient() {
         footer={
           <>
             <Button variant="secondary" onClick={() => { setAssignRoomId(null); setEditAssignment(null); }}>Cancel</Button>
-            <Button loading={busy} onClick={saveAssignment} disabled={!editAssignment && !assignForm.memberId}>Save</Button>
+            <Button
+              ref={assignSaveRef}
+              loading={busy}
+              onClick={saveAssignment}
+              disabled={(!editAssignment && !assignForm.memberId) || (Boolean(rentChangeMessage) && !rentConfirmed)}
+            >
+              Save
+            </Button>
           </>
         }
       >
@@ -647,7 +805,7 @@ export function HousingClient() {
             <Select
               label="Member"
               value={assignForm.memberId}
-              onChange={(e) => setAssignForm({ ...assignForm, memberId: e.target.value })}
+              onChange={(e) => changeAssign({ memberId: e.target.value })}
               placeholder="Select member"
               options={[
                 ...members.filter((m) => occupancy.membersWithoutRoom.includes(m.id)).map((m) => ({ value: m.id, label: m.full_name })),
@@ -656,14 +814,14 @@ export function HousingClient() {
             />
           )}
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Move-in" type="date" value={assignForm.moveIn} onChange={(e) => setAssignForm({ ...assignForm, moveIn: e.target.value })} />
-            <Input label="Move-out (optional)" type="date" value={assignForm.moveOut} onChange={(e) => setAssignForm({ ...assignForm, moveOut: e.target.value })} />
+            <Input label="Move-in" type="date" value={assignForm.moveIn} onChange={(e) => changeAssign({ moveIn: e.target.value })} />
+            <Input label="Move-out (optional)" type="date" value={assignForm.moveOut} onChange={(e) => changeAssign({ moveOut: e.target.value })} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Select
               label="Rent is charged"
               value={assignForm.rentPeriod}
-              onChange={(e) => setAssignForm({ ...assignForm, rentPeriod: e.target.value })}
+              onChange={(e) => changeAssign({ rentPeriod: e.target.value })}
               options={[{ value: "monthly", label: "Monthly" }, { value: "semester", label: "Once per semester" }]}
             />
             <Input
@@ -672,7 +830,7 @@ export function HousingClient() {
               min={0}
               placeholder="Room rent"
               value={assignForm.rentAmount}
-              onChange={(e) => setAssignForm({ ...assignForm, rentAmount: e.target.value })}
+              onChange={(e) => changeAssign({ rentAmount: e.target.value })}
             />
           </div>
           {editAssignment && assignForm.rentPeriod === "monthly" && (
@@ -687,6 +845,46 @@ export function HousingClient() {
           <p className="text-xs text-muted-foreground">
             Leave rent blank to use the room&apos;s monthly rent (for semester rent: monthly rent × months stayed).
           </p>
+          <div role="status" className="sr-only">
+            {rentChangeMessage ? (rentConfirmed ? `${rentChangeMessage} New rent checked.` : rentChangeMessage) : ""}
+          </div>
+          {rentChangeMessage && (
+            <div className="space-y-2 rounded-md border border-border bg-bg-subtle p-3" role="group" aria-label="Rent for this move">
+              <p className="text-sm font-medium">{rentChangeMessage}</p>
+              {rentConfirmed ? (
+                <p className="text-sm text-muted-foreground">New rent checked. Save to finish.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {keepable && (
+                    <Button
+                      size="lg"
+                      variant="secondary"
+                      onClick={() => {
+                        changeAssign({ rentAmount: String(keepable.amount), rentPeriod: keepable.period });
+                        setTimeout(() => assignSaveRef.current?.focus(), 0);
+                      }}
+                    >
+                      Keep the old rent
+                    </Button>
+                  )}
+                  <Button
+                    ref={useNewRentRef}
+                    size="lg"
+                    variant="secondary"
+                    onClick={() => {
+                      setRentConfirmed(true);
+                      setTimeout(() => assignSaveRef.current?.focus(), 0);
+                    }}
+                  >
+                    Use the new rent
+                  </Button>
+                </div>
+              )}
+              {!keepable && !rentConfirmed && (
+                <p className="text-xs text-muted-foreground">To keep the old rent instead, type it in the rent box above.</p>
+              )}
+            </div>
+          )}
         </div>
       </Modal>
 
@@ -705,7 +903,9 @@ export function HousingClient() {
       <Modal open={maintOpen} onClose={() => setMaintOpen(false)} title="Maintenance request" footer={
         <>
           <Button variant="secondary" onClick={() => setMaintOpen(false)}>Cancel</Button>
-          <Button loading={busy} onClick={submitMaintenance} disabled={!maintForm.description.trim()}>Submit</Button>
+          <Button loading={busy} onClick={submitMaintenance} disabled={!maintForm.description.trim()}>
+            {maintStep === "photo" ? "Uploading photo…" : maintStep === "request" ? "Sending…" : "Send request"}
+          </Button>
         </>
       }>
         <div className="space-y-3">
@@ -728,13 +928,34 @@ export function HousingClient() {
               { value: "urgent", label: "Urgent — leak, no heat, safety" },
             ]}
           />
-          <Input
-            label="Photo link (optional)"
-            type="url"
-            placeholder="https://…"
-            value={maintForm.photoUrl}
-            onChange={(e) => setMaintForm({ ...maintForm, photoUrl: e.target.value })}
-          />
+          {maintLinkInstead ? (
+            <Input
+              label="Photo link (optional)"
+              type="url"
+              placeholder="https://…"
+              value={maintForm.photoUrl}
+              onChange={(e) => setMaintForm({ ...maintForm, photoUrl: e.target.value })}
+            />
+          ) : (
+            <div className="space-y-1">
+              <label htmlFor="repair-photo" className="text-sm font-medium">Photo (optional)</label>
+              <input
+                id="repair-photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-control file:border file:border-border file:bg-bg-raised file:px-3"
+                onChange={(e) => { setMaintPhoto(e.target.files?.[0] ?? null); setMaintPhotoPath(null); }}
+              />
+              <p className="text-xs text-muted">Only you and the officers who handle repairs can see it.</p>
+            </div>
+          )}
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center text-xs text-muted underline"
+            onClick={() => { setMaintLinkInstead(!maintLinkInstead); setMaintPhoto(null); setMaintPhotoPath(null); setMaintForm({ ...maintForm, photoUrl: "" }); }}
+          >
+            {maintLinkInstead ? "Add a photo from this device instead" : "Paste a link instead"}
+          </button>
         </div>
       </Modal>
 
@@ -772,7 +993,7 @@ export function HousingClient() {
               {rentPlan.planned.length > 8 && <p className="text-xs text-muted-foreground">…and {rentPlan.planned.length - 8} more</p>}
               {rentPlan.notCharged.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  Not charged: {rentPlan.notCharged.map((s) => `${assignmentById.get(s.assignmentId)?.member_profiles?.full_name ?? "a resident"} (${s.reason.toLowerCase()})`).join(", ")}
+                  Not charged: {rentPlan.notCharged.map((s) => `${assignmentById.get(s.assignmentId)?.member_profiles?.full_name ?? "a resident"} (${s.reason.charAt(0).toLowerCase()}${s.reason.slice(1)})`).join(", ")}
                 </p>
               )}
             </div>
