@@ -24,6 +24,9 @@ export const GET = cronJob("ride-cleanup", async (supabase) => {
   const { data, error } = await supabase.rpc("ride_clean_up");
   if (error) throw error;
   const points = await step("Points for drivers", () => supabase.rpc("ride_award_points"));
+  // Safe Rides turned off, an event moved or a driver off the roster: its checklist item is looked at again.
+  const checked = await step("Risk checklists", () => supabase.rpc("ride_check_checklists"));
   if (points.error) throw points.error;
+  if (checked.error) throw checked.error;
   return { ...((data ?? {}) as Record<string, number>), points: Number(points.data ?? 0) };
 });

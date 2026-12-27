@@ -6,13 +6,14 @@ import { ActionMenu, Button, Input, LoadView, Modal, PageHeader, Section } from 
 import { CarPicture, lastSeen } from "@/components/rides/car-map";
 import { PickupForm } from "@/components/rides/pickup-form";
 import { RideLinks, type RideLink } from "@/components/rides/ride-links";
+import { isLastCall, readRideSettings } from "@/lib/rides/settings";
 import { mutate } from "@/lib/client/mutate";
 
 interface BoardRequest { id: string; name: string | null; group_size: number; status: string; requested_at: string; times_passed: number; front: boolean; front_reason: string | null; driver_id: string | null; for_someone_else: boolean }
 interface BoardDriver { id: string; name: string; phone: string | null; car: string; seats: number; confirmed: boolean; approved: boolean; on_duty: boolean; ended: boolean; outside: boolean; from: string | null }
 export interface Board {
   open: boolean; last_call_at: string | null; ends_at: string; pickup_address: string; pickup_lat: number; pickup_lng: number; officer_phone: string | null; code: string | null; home: number;
-  places: Array<{ id: string; seen_at: string }>; requests: BoardRequest[]; drivers: BoardDriver[]; links: RideLink[]; on_shift: string[]; problems: string[];
+  settings?: unknown; places: Array<{ id: string; seen_at: string }>; requests: BoardRequest[]; drivers: BoardDriver[]; links: RideLink[]; on_shift: string[]; problems: string[];
 }
 
 const minutes = (since: string) => Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60_000));
@@ -67,7 +68,8 @@ export function RideBoard({ eventId }: { eventId: string }) {
   const waiting = board.requests.filter((r) => r.status === "waiting");
   const missed = board.requests.filter((r) => r.status === "no_show");
   const longest = waiting.length ? Math.max(...waiting.map((r) => minutes(r.requested_at))) : 0;
-  const lastCall = board.last_call_at !== null || Date.now() >= Date.parse(board.ends_at) - 30 * 60_000;
+  const settings = readRideSettings(board.settings);
+  const lastCall = isLastCall(board, settings);
   const who = (r: BoardRequest) => `${r.name}${r.group_size > 1 ? ` and ${r.group_size - 1} more` : ""}`;
   return (
     <div className="space-y-6">
@@ -77,7 +79,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
         <span className="font-semibold">{waiting.reduce((n, r) => n + r.group_size, 0)}</span> waiting, <span className="font-semibold">{cars.filter((d) => d.on_duty).length}</span> {cars.filter((d) => d.on_duty).length === 1 ? "car" : "cars"} driving, <span className="font-semibold">{board.home}</span> home
       </p>
       {waiting.length > 0 && !cars.some((d) => d.on_duty) && <p role="alert" className="text-sm font-medium text-error">People are waiting and no car is driving. Ask a driver to tap Start driving.</p>}
-      {longest >= 20 && cars.some((d) => d.on_duty) && <p role="alert" className="text-sm font-medium text-error">Someone has waited {longest} minutes. Ask for one more driver.</p>}
+      {longest >= settings.longWaitMinutes && cars.some((d) => d.on_duty) && <p role="alert" className="text-sm font-medium text-error">Someone has waited {longest} minutes. Ask for one more driver.</p>}
 
       {lastCall && <p className="text-sm">Last call. The farthest homes go first, and cars keep going until everyone who asked is home.</p>}
 
@@ -145,6 +147,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
         {(board.last_call_at !== null || !lastCall) && <Button variant="secondary" loading={calling} onClick={() => callLast(!lastCall)}>{lastCall ? "Take back last call" : "Last call"}</Button>}
         <Button variant="secondary" onClick={() => setEditing(true)}>Change the pickup point</Button>
         <a className="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4" href={`/ride#event=${eventId}`}>Ask for someone</a>
+        <Link className="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4" href="/rides/settings">Ride settings</Link>
       </div>
 
       <Modal open={editing} onClose={() => setEditing(false)} title="Pickup point">

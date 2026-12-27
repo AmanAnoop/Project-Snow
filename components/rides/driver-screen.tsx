@@ -52,7 +52,8 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
   const error = problem && <p role="alert" className="text-sm font-medium text-error">{problem}</p>;
   if (!drive || drive.ended) return signUp ? <><SignUp known={signUp} busy={busy !== null} onSend={(offer) => send({ action: "sign_up", ...offer })} />{error}</> : <p className="text-sm">You aren&apos;t driving for this event.</p>;
 
-  const waitMs = DEFAULT_RIDE_SETTINGS.noShowMinutes * 60_000;
+  const waitMinutes = drive.no_show_minutes ?? DEFAULT_RIDE_SETTINGS.noShowMinutes;
+  const waitMs = waitMinutes * 60_000;
   return (
     <div className="space-y-6">
       <div role="status" aria-live="polite" className="space-y-1">
@@ -91,7 +92,7 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
           </ul>
           {drive.stage === "to_pickup"
             ? <><Button size="lg" className={big} loading={busy === "arrived"} onClick={() => send({ action: "arrived" })}>I&apos;m here</Button><Directions to={drive.pickup} /></>
-            : <p className="text-sm text-muted">Wait 5 minutes for anyone who isn&apos;t out yet.</p>}
+            : <p className="text-sm text-muted">Wait {waitMinutes} {waitMinutes === 1 ? "minute" : "minutes"} for anyone who isn&apos;t out yet.</p>}
         </div>
       )}
 

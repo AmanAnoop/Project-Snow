@@ -39,6 +39,7 @@ import { POST as setRequest } from "@/app/api/rides/events/[eventId]/requests/ro
 import { POST as officerPlaces } from "@/app/api/rides/events/[eventId]/places/route";
 import { GET as summary } from "@/app/api/rides/events/[eventId]/summary/route";
 import { POST as drive } from "@/app/api/rides/events/[eventId]/drive/route";
+import { GET as readSettings, PATCH as saveSettings } from "@/app/api/rides/settings/route";
 import { GET as nights } from "@/app/api/rides/route";
 import { metadata } from "@/app/ride/layout";
 import { codeForEvent, hashRideSecret, tokenForLink } from "@/lib/rides/tokens";
@@ -112,9 +113,11 @@ describe("asking for a ride, signed out", () => {
     errors.ride_request = { code: "P0001", message: "There is already a ride open for this number. Open it on the phone that asked, or ask an officer." };
     expect((await (await askRide(send(ask))).json()).error).toBe(errors.ride_request.message);
   });
-  it("opening a link asks for nothing", async () => {
-    expect((await openRide(send({ token: TOKEN }))).status).toBe(200);
-    expect(asked.map((a) => a.fn)).toEqual(["ride_open"]);
+  it("opening a link asks for nothing, and says last call as the chapter set it", async () => {
+    answers.ride_last_call_now = true;
+    const res = await openRide(send({ token: TOKEN }));
+    expect([res.status, (await res.json()).lastCall]).toEqual([200, true]);
+    expect(asked.map((a) => a.fn)).toEqual(["ride_open", "ride_last_call_now"]);
   });
   it("a chat's preview says nothing about the event", () => {
     expect(JSON.stringify(metadata)).not.toMatch(/Formal|Row|\d{3}/);
@@ -131,6 +134,13 @@ describe("a rider's status", () => {
     expect(JSON.parse(text)).toMatchObject({ status: "waiting", waitMinutes: 100 });
     expect(text).not.toMatch(/17|ahead|line/);
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+  it("goes by the chapter's own numbers", async () => {
+    answers.ride_status = { event_id: EVENT, status: "arrived", name: "Sam", group_size: 1, event_title: "Formal", pickup_address: "1 Row", arrived_at: null, officer_phone: null, last_call: false, driver: null, stops_before: 0, line: null };
+    answers.ride_event_settings = { noShowMinutes: 9 };
+    expect((await (await rideStatus(send({ ride: RIDE }))).json()).carWaitsMinutes).toBe(9);
+    answers.ride_event_settings = { noShowMinutes: 900 };
+    expect((await (await rideStatus(send({ ride: RIDE }))).json()).carWaitsMinutes).toBe(5);
   });
   it("says how far their own car is, and never where", async () => {
     answers.ride_status = { event_id: EVENT, status: "assigned", name: "Sam", group_size: 1, event_title: "Formal", pickup_address: "1 Row", arrived_at: null, officer_phone: null, last_call: false, driver: { name: "Dee", car: "Civic", phone: null, back_at: null }, stops_before: 0, line: null };
@@ -156,6 +166,8 @@ const routes: RouteAccess[] = [
   { name: "make a link", roles: officers, seats: ["manage_rides"], call: () => makeLink(send({ id: LINK, label: "Theta" }), ctx) },
   { name: "turn a link off", roles: officers, seats: ["manage_rides"], call: () => linkOff(send({ id: LINK }, "DELETE"), ctx) },
   { name: "see every car", roles: officers, seats: ["manage_rides"], call: () => carMap(send({}), ctx) },
+  { name: "read the ride settings", roles: officers, seats: ["manage_rides"], call: () => readSettings(new Request(`https://t.test/api?orgId=${ORG}`)) },
+  { name: "change the ride settings", roles: officers, seats: ["manage_rides"], call: () => saveSettings(send({ orgId: ORG, changes: { noShowMinutes: 7 } }, "PATCH")) },
   { name: "make the last call", roles: officers, seats: ["manage_rides"], call: () => lastCall(send({ lastCall: true }, "PATCH"), ctx) },
   { name: "approve a driver", roles: officers, seats: ["manage_rides"], call: () => setDriver(send({ driverId: LINK, action: "approve" }), ctx) },
   { name: "move someone to the front", roles: officers, seats: ["manage_rides"], call: () => setRequest(send({ requestId: LINK, action: "front", reason: "Feels unsafe" }), ctx) },
@@ -255,6 +267,12 @@ describe("tonight's list", () => {
   };
   it("shows an officer every event, so rides can be turned on", async () => { setUp("risk_manager"); expect(await list()).toEqual([["Formal", true], ["Meeting", false]]); });
   it("shows a member only the ones that have rides", async () => { setUp("general_member"); expect(await list()).toEqual([["Formal", true]]); });
+});
+
+it.each([[{ noShowMinutes: 0 }], [{ seats: 4 }], [{ noShowMinutes: "7" }]])("refuses the setting %o", async (changes) => {
+  db.userId = "u1"; signInAs(db, "risk_manager", "active", ORG, on);
+  expect((await saveSettings(send({ orgId: ORG, changes }, "PATCH"))).status).toBe(400);
+  expect(asked).toEqual([]);
 });
 
 describe("an officer's links", () => {

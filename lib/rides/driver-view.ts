@@ -12,6 +12,8 @@ interface DriverBase {
   ended: boolean;
   officer_phone: string | null;
   event_title: string;
+  /** How long to wait for someone who doesn't come out. The server adds it. */
+  no_show_minutes?: number;
 }
 export interface PickupRider { id: string; name: string | null; group_size: number; status: "assigned" | "arrived" | "picked_up"; arrived_at: string | null }
 export interface DriverStop { id: string; name: string | null; group_size: number; address: string; lat: number | null; lng: number | null }
