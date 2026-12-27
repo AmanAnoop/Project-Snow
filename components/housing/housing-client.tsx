@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Building, Hammer, Home, Plus, UserX, Users } from "lucide-react";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, StatCard, Textarea,
+  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, StatCard, Textarea, useConfirm
 } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import { filterActiveMembers } from "@/lib/member-filters";
@@ -25,7 +25,8 @@ import {
   type SkippedAssignment,
 } from "@/lib/housing-charges";
 import { HouseBuilder } from "@/components/housing/house-builder";
-import { canManageHousing as roleCanManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
+import { REPAIR_PERMISSIONS } from "@/lib/housing-access";
+import { usePermissions } from "@/hooks/use-permissions";
 
 interface Room {
   id: string;
@@ -111,9 +112,12 @@ const PRIORITY_COLOR: Record<string, "gray" | "yellow" | "orange" | "red"> = {
 const EMPTY_ASSIGN = { memberId: "", moveIn: "", moveOut: "", rentAmount: "", rentPeriod: "monthly", rentDueDay: "" };
 
 export function HousingClient() {
-  const { orgId, role, orgTimeZone } = useOrg();
-  const canManageHousing = roleCanManageHousing(role);
-  const canHandleMaintenance = canUpdateMaintenance(role);
+  const confirm = useConfirm();
+  const { orgId, orgTimeZone } = useOrg();
+  const { can } = usePermissions();
+  // Rooms, stays and rent stay with the officers who run the house. A housing seat alone handles repairs here.
+  const canManageHousing = can("manage_housing") && can("handle_repairs");
+  const canHandleMaintenance = REPAIR_PERMISSIONS.some((p) => can(p));
   const [today, setToday] = useState(() => todayInZone(orgTimeZone));
   const [rooms, setRooms] = useState<Room[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -419,7 +423,7 @@ export function HousingClient() {
   }
 
   async function deleteContact(id: string) {
-    if (!orgId || !confirm("Remove this contact?")) return;
+    if (!orgId || !(await confirm({ title: "Remove this contact?", confirmLabel: "Remove contact", danger: true }))) return;
     const r = await mutate(`/api/housing/contacts?id=${id}&org_id=${encodeURIComponent(orgId)}`, { method: "DELETE" }, { failure: "Could not delete contact" });
     if (r.ok) load(orgId);
   }

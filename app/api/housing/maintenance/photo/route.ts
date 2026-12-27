@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canUpdateMaintenance } from "@/lib/housing-access";
+import { requireAnyPermission } from "@/lib/api-org-role";
+import { REPAIR_PERMISSIONS } from "@/lib/housing-access";
 import { isSafePhotoUrl } from "@/lib/housing-charges";
 import { createPrivateFileLink, uploadPrivateFile } from "@/lib/supabase/private-files";
 
@@ -41,7 +42,7 @@ export const POST = orgRoute(
 
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid, id: uuid }) },
-  async ({ supabase, user, orgId, role, query }) => {
+  async ({ supabase, user, orgId, query }) => {
     // The database shows members only their own requests, and officers all of them. Storage follows the same rule (migration 287).
     const { data: row } = await supabase
       .from("maintenance_requests")
@@ -50,8 +51,9 @@ export const GET = orgRoute(
       .eq("org_id", orgId)
       .maybeSingle();
     if (!row) return jsonError("Request not found", 404);
-    const mayView = row.submitted_by === user.id || canUpdateMaintenance(role);
-    if (!mayView) return jsonError("You don't have permission to open this photo.", 403);
+    const denied = row.submitted_by === user.id ? null : await requireAnyPermission(supabase, orgId, REPAIR_PERMISSIONS);
+    if (denied?.status === 503) return denied;
+    if (denied) return jsonError("You don't have permission to open this photo.", 403);
 
     // An uploaded photo (migration 287), shown only to those who can see the request.
     const { data: photo } = await supabase
@@ -68,7 +70,7 @@ export const GET = orgRoute(
       bucket: "photos",
       stored: String(photo.path),
       owner: { orgId: String(row.org_id) },
-      canView: mayView,
+      canView: true,
     });
     if (!link.ok) return jsonError(link.error, link.status);
     return NextResponse.json({ url: link.url });

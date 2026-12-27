@@ -8,7 +8,7 @@ import {
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal,
-  PageHeader, Select, StatCard, Tabs, Textarea,
+  PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { isPastDateKey } from "@/lib/datetime";
@@ -27,6 +27,7 @@ interface PositionOption {
 }
 
 export default function TasksPage() {
+  const confirm = useConfirm();
   const { orgId, userId, orgTimeZone, loading: orgLoading } = useOrg();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -209,7 +210,7 @@ export default function TasksPage() {
   }
 
   async function deleteTask(id: string) {
-    if (!confirm("Delete this completed task?")) return;
+    if (!(await confirm({ title: "Delete this task?", description: "This can't be undone.", confirmLabel: "Delete task", danger: true }))) return;
     const res = await fetch(`/api/tasks?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Could not delete task");

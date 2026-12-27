@@ -49,6 +49,10 @@
       "schedule": "0 15 * * *"
     },
     {
+      "path": "/api/cron/ride-cleanup",
+      "schedule": "*/30 * * * *"
+    },
+    {
       "path": "/api/cron/clean-up-files",
       "schedule": "30 10 * * *"
     }

@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
-import { Alert, Button, Card, CardHeader, Input } from "@/components/ui";
+import { Alert, Button, Card, CardHeader, Input, useConfirm } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { PushSettingsPanel } from "@/components/notifications/push-settings-panel";
 import { NotificationPreferencesForm } from "@/components/notifications/notification-preferences-form";
@@ -25,6 +25,7 @@ export type AccountSection = "security" | "notifications" | "orgs";
  * single profile page (`/profile`); `/account` redirects there.
  */
 export function AccountSettings({ section }: { section: AccountSection }) {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId } = useOrg();
   const [userId, setUserId] = useState<string | null>(null);
@@ -152,7 +153,7 @@ export function AccountSettings({ section }: { section: AccountSection }) {
   }
 
   async function leaveOrg(membershipId: string) {
-    if (!confirm("Leave this organization? You can rejoin with an invite code.")) return;
+    if (!(await confirm({ title: "Leave this organization?", description: "You can come back with an invite code.", confirmLabel: "Leave", danger: true }))) return;
     const res = await fetch("/api/account", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

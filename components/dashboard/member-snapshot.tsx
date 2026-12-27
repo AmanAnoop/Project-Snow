@@ -15,7 +15,7 @@ interface MemberSnapshotProps {
 }
 
 const row = "flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm";
-const quietLink = "text-xs font-medium text-muted no-underline hover:text-foreground";
+const quietLink = "ds-tap text-xs font-medium text-muted no-underline hover:text-foreground";
 
 function Dot({ tone }: { tone: "ok" | "warn" | "late" }) {
   const color = tone === "ok" ? "var(--color-success)" : tone === "late" ? "var(--color-error)" : "var(--color-warning)";
