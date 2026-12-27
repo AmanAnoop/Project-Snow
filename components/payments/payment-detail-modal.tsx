@@ -12,6 +12,8 @@ import { mutate } from "@/lib/client/mutate";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface PaymentDetailModalProps {
+  /** The chapter's, which decides when a charge is late. */
+  timeZone: string;
   open: boolean;
   onClose: () => void;
   orgId: string | null;
@@ -24,7 +26,7 @@ interface PaymentDetailModalProps {
 
 const STATUS_WORDS: Record<string, string> = { pending: "Due", failed: "Due", partial: "Part paid", overdue: "Overdue", paid: "Paid", waived: "Waived", refunded: "Refunded", cancelled: "Cancelled" };
 
-export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, canManage = false, cardsOn }: PaymentDetailModalProps) {
+export function PaymentDetailModal({ timeZone, open, onClose, orgId, payment, onRefresh, canManage = false, cardsOn }: PaymentDetailModalProps) {
   const [loading, setLoading] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundBy, setRefundBy] = useState<"card" | "hand">("hand");
@@ -96,14 +98,14 @@ export function PaymentDetailModal({ open, onClose, orgId, payment, onRefresh, c
 
   const remaining = Math.max(0, Number(p.amount) - Number(p.paid_amount));
   const lateFeeAmount = Number(p.late_fee ?? 0);
-  const duePast = isPastDue(p.due_date ? String(p.due_date) : null);
+  const duePast = isPastDue(p.due_date ? String(p.due_date) : null, timeZone);
   const checkoutTotal = remaining + lateFeeDue({
     amount: Number(p.amount),
     paid_amount: Number(p.paid_amount),
     status: String(p.status),
     due_date: p.due_date ? String(p.due_date) : null,
     late_fee: lateFeeAmount,
-  });
+  }, timeZone);
 
   return (
     <Modal

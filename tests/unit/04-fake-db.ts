@@ -159,9 +159,10 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
     if (members.length) item.last_recurring_at = monthly ? dayStart(cycle, zone) : a.p_now;
     return { data: members.length, error: null };
   },
-  mark_overdue_dues_batch(db, a) {
+  mark_overdue_charges(db, a) {
+    const today = (org: unknown) => dateKeyInZone(String(a.p_now), String(rows(db, "organizations").find((o) => o.id === org)?.timezone ?? "America/Chicago"));
     const batch = rows(db, "payments")
-      .filter((p) => ["pending", "partial"].includes(String(p.status)) && p.due_date && String(p.due_date) < String(a.p_today))
+      .filter((p) => ["pending", "partial"].includes(String(p.status)) && p.due_date && String(p.due_date) < today(p.org_id))
       .sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1)).slice(0, 200);
     batch.forEach((p) => { p.status = "overdue"; });
     const recipients = batch.flatMap((p) => {

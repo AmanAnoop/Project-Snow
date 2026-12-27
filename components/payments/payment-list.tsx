@@ -15,6 +15,8 @@ export type PaymentWithMember = Payment & {
 
 interface PaymentListProps {
   payments: PaymentWithMember[];
+  /** The chapter's, which decides when a charge is late. */
+  timeZone: string;
   loading?: boolean;
   stripeCheckoutEnabled?: boolean;
   onCopyParentLink?: (payment: PaymentWithMember) => void;
@@ -24,7 +26,7 @@ interface PaymentListProps {
   ownView?: boolean;
 }
 
-export function PaymentList({ payments, loading, stripeCheckoutEnabled = false, onCopyParentLink, onPayStripe, onSelect, ownView = false }: PaymentListProps) {
+export function PaymentList({ payments, timeZone, loading, stripeCheckoutEnabled = false, onCopyParentLink, onPayStripe, onSelect, ownView = false }: PaymentListProps) {
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col">
@@ -52,7 +54,7 @@ export function PaymentList({ payments, loading, stripeCheckoutEnabled = false, 
         const memberName = p.member_profiles?.full_name ?? "Member";
         const balance = Math.max(0, Number(p.amount) - Number(p.paid_amount));
         // What the payment page will ask for, late fee included.
-        const toPay = balance + lateFeeDue(p);
+        const toPay = balance + lateFeeDue(p, timeZone);
         const unpaid = ["pending", "overdue", "partial", "failed"].includes(p.status);
         const canPayNow = unpaid && !p.processing && Boolean(onPayStripe) && stripeCheckoutEnabled;
         return (
