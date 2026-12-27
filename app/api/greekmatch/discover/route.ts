@@ -57,6 +57,10 @@ export async function GET() {
     });
   }
 
+  // People are matched within a campus, so a chapter with none set sees nobody.
+  const { data: chapter } = await supabase.from("organizations").select("campus").eq("id", mine.org_id).maybeSingle();
+  const noCampus = Boolean(chapter) && !String(chapter?.campus ?? "").trim();
+
   const { data: seen } = await supabase
     .from("greekmatch_interactions")
     .select("target_id")
@@ -87,5 +91,6 @@ export async function GET() {
     candidates: candidatesWithPhotos,
     seenCount: seen?.length ?? 0,
     profileSuspended: false,
+    noCampus,
   });
 }
