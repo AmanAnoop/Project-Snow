@@ -17,7 +17,7 @@ const TYPES = SPORTS_WAIVER_TYPES.map((t) => t.key) as [SportsWaiverTypeKey, ...
  */
 export const POST = orgRoute(
   {
-    form: z.object({ org_id: uuid, member_id: uuid, waiver_type: z.enum(TYPES), file: z.instanceof(Blob) }),
+    form: z.object({ org_id: uuid, member_id: uuid, waiver_type: z.enum(TYPES), file: z.instanceof(Blob), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
     resolveOrgId: async ({ form }) => form.org_id,
   },
   async ({ supabase, user, orgId, role, form }) => {
@@ -40,7 +40,7 @@ export const POST = orgRoute(
     if (!uploaded.ok) return jsonError(uploaded.error, uploaded.status);
 
     const { data, error } = await supabase.from("sports_waivers").upsert(
-      { org_id: orgId, member_id: form.member_id, waiver_type: form.waiver_type, status: "completed", signed_at: new Date().toISOString(), document_url: uploaded.path },
+      { org_id: orgId, member_id: form.member_id, waiver_type: form.waiver_type, status: "completed", signed_at: new Date().toISOString(), document_url: uploaded.path, expires_at: form.expires_on ?? null },
       { onConflict: "org_id,member_id,waiver_type" },
     ).select("id, member_id, waiver_type, status, source, recorded_by_name, signed_at").single();
     if (error) {

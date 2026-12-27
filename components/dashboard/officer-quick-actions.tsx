@@ -28,7 +28,7 @@ export function OfficerQuickActions({
 
   if (product === "greek") {
     links.push({ href: "/risk", label: "Risk", icon: <Shield size={16} /> });
-    links.push({ href: "/pnm", label: "PNM", icon: <UserPlus size={16} /> });
+    links.push({ href: "/pnm", label: "Recruitment", icon: <UserPlus size={16} /> });
   }
 
   if (product === "sports") {

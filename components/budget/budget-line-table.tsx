@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { Badge, Card } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
@@ -36,6 +37,7 @@ export function BudgetLineTable({
   onUpdateActual,
   onDelete,
 }: BudgetLineTableProps) {
+  const typed = useRef(false);
   return (
     <Card padding="none">
       <div className="overflow-x-auto">
@@ -78,8 +80,12 @@ export function BudgetLineTable({
                       disabled={readOnly}
                       className="w-24 h-7 border border-border rounded-md bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
                       value={line.actual}
-                      onChange={(e) => onUpdateActual(line.id, parseFloat(e.target.value) || 0)}
-                      onBlur={(e) => onUpdateActual(line.id, parseFloat(e.target.value) || 0)}
+                      onChange={(e) => { typed.current = true; onUpdateActual(line.id, parseFloat(e.target.value) || 0); }}
+                      // Only after typing: passing through the box must not mark the amount as someone's own.
+                      onBlur={(e) => {
+                        if (typed.current) onUpdateActual(line.id, parseFloat(e.target.value) || 0);
+                        typed.current = false;
+                      }}
                     />
                   </td>
                   <td className={`py-3 px-4 font-medium ${isOver ? "text-red-500" : "text-green-600"}`}>
