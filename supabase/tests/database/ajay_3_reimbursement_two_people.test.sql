@@ -89,6 +89,40 @@ SELECT is(pg_temp.edit(2, 4, 'notes = ''Seen'''), '1', 'an officer can still add
 DELETE FROM auth.users WHERE id = 'a3180000-0000-0000-0000-000000000007';
 SELECT is(pg_temp.state(4), 'submitted t- p-', 'a deleted account leaves the approval without a name');
 
+-- ── Approved and paid requests keep their record ─────────────
+SELECT is(pg_temp.ask(9, 3, 900, 'r.jpg'), '1', 'a large request');
+SELECT is(pg_temp.edit(1, 9, treasurer), '1', 'the treasurer approves') FROM step;
+CREATE FUNCTION pg_temp.saved() RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' ', treasurer_approved_at, treasurer_approved_by, president_approved_at, president_approved_by, receipt_url)
+  FROM reimbursements WHERE id = 'a3181000-0000-0000-0000-000000000009';
+$$;
+CREATE TEMP TABLE attempt (change text, what text);
+INSERT INTO attempt VALUES
+  ('treasurer_approved_at = NULL', 'clear the treasurer''s approval'),
+  ('treasurer_approved_at = NULL, treasurer_approved_by = NULL', 'clear it with the name'),
+  ('treasurer_approved_at = now() - interval ''1 day''', 'change when it was given'),
+  ('president_approved_at = NULL, president_approved_by = NULL', 'clear the president''s approval'),
+  ('president_approved_by = ''a3180000-0000-0000-0000-000000000006''', 'move it to someone else'),
+  ('receipt_url = NULL', 'take the receipt off'),
+  ('receipt_url = ''other.jpg''', 'swap the receipt'),
+  ('status = ''submitted'', treasurer_approved_at = NULL, president_approved_at = NULL', 'reopen it without its approvals');
+SELECT is(pg_temp.edit(6, 9, 'treasurer_approved_at = NULL'), '42501', 'one approval can''t be cleared while it waits for the other');
+SELECT is(pg_temp.edit(2, 9, president || ', status = ''approved'''), '1', 'the president approves') FROM step;
+CREATE TEMP TABLE kept AS SELECT pg_temp.saved() AS r;
+SELECT is(pg_temp.edit(6, 9, change), '42501', 'approved: an officer can''t ' || what) FROM attempt;
+SELECT is(pg_temp.saved(), r, 'so the approved request is as it was') FROM kept;
+SELECT is(pg_temp.edit(6, 9, 'status = ''paid'', paid_at = now(), receipt_url = NULL'), '42501', 'paying it can''t drop the receipt');
+SELECT is(pg_temp.edit(6, 9, 'status = ''paid'', paid_at = now(), treasurer_approved_at = NULL, president_approved_at = NULL'), '42501', 'or the approvals');
+SELECT is(pg_temp.edit(6, 9, 'status = ''paid'', paid_at = now()'), '1', 'it is paid');
+SELECT is(pg_temp.edit(6, 9, change), '42501', 'paid: an officer can''t ' || what) FROM attempt;
+SELECT is(pg_temp.edit(6, 9, 'status = ''' || s || ''''), '42501', 'a paid request can''t go back to ' || s) FROM unnest(ARRAY['needs_info', 'rejected', 'submitted', 'approved']) AS s;
+SELECT is(pg_temp.saved(), r, 'so the paid request is as it was') FROM kept;
+SELECT is(pg_temp.ask(10, 3, 900, 'r.jpg'), '1', 'another large request');
+SELECT is(pg_temp.edit(1, 10, treasurer), '1', 'approved once') FROM step;
+SELECT is(pg_temp.edit(2, 10, president || ', status = ''approved'''), '1', 'and twice') FROM step;
+SELECT is(pg_temp.edit(1, 10, 'status = ''rejected'', rejection_reason = ''Wrong event'''), '1', 'can still be rejected before it is paid');
+SELECT is(pg_temp.state(10), 'rejected t- p-', 'which clears both approvals');
+
 -- ── A receipt, and never the requester ───────────────────────
 SELECT is(pg_temp.ask(5, 3, 20, NULL), '1', 'a request without a receipt');
 SELECT is(pg_temp.edit(1, 5, treasurer || ', status = ''approved'''), '23514', 'can''t be approved') FROM step;
