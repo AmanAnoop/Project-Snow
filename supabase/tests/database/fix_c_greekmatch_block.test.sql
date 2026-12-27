@@ -1,4 +1,4 @@
--- Blocking ends a match (migration 306). People: 1 blocks 2.
+-- Blocking ends a match (migration 309). People: 1 blocks 2.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
