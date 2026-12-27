@@ -33,6 +33,7 @@ interface FormTemplate {
   fields: FormField[];
   is_required: boolean;
   due_date: string | null;
+  signatures_valid_until?: string | null;
   share_token?: string | null;
   event_id?: string | null;
   created_at: string;
@@ -103,7 +104,7 @@ export default function FormsPage() {
 
   const [newForm, setNewForm] = useState({
     title: "", type: "general", description: "",
-    isRequired: false, dueDate: "",
+    isRequired: false, dueDate: "", signaturesValidUntil: "",
   });
   const [fields, setFields] = useState<FormField[]>([]);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
@@ -153,6 +154,7 @@ export default function FormsPage() {
       description: form.description ?? "",
       isRequired: form.is_required,
       dueDate: form.due_date?.slice(0, 10) ?? "",
+        signaturesValidUntil: form.signatures_valid_until ?? "",
     });
     setFields(form.fields);
     setCreateOpen(true);
@@ -191,6 +193,7 @@ export default function FormsPage() {
         fields: form.fields,
         isRequired: false,
         dueDate: form.due_date?.slice(0, 10) ?? "",
+        signaturesValidUntil: form.signatures_valid_until ?? "",
       }),
     });
     if (!res.ok) {
@@ -241,7 +244,7 @@ export default function FormsPage() {
       type: draft.type,
       description: draft.description ?? "",
       isRequired: false,
-      dueDate: "",
+      dueDate: "", signaturesValidUntil: "",
     });
     setFields(draft.fields);
     setTab("forms");
@@ -258,6 +261,7 @@ export default function FormsPage() {
       fields,
       isRequired: newForm.isRequired,
       dueDate: newForm.dueDate,
+      signaturesValidUntil: newForm.signaturesValidUntil,
       ...(editingFormId ? { id: editingFormId } : {}),
     };
     const res = await fetch("/api/forms", {
@@ -271,7 +275,7 @@ export default function FormsPage() {
     if (data.signedEarlierVersion > 0) setChangedForm({ id: String(data.id), title: String(data.title), signed: Number(data.signedEarlierVersion) });
     setCreateOpen(false);
     setEditingFormId(null);
-    setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "" });
+    setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "", signaturesValidUntil: "" });
     setFields([]);
     load(orgId);
   }
@@ -517,6 +521,7 @@ export default function FormsPage() {
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
               <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={formTypesFor(orgType)} />
               <Input label="Due date (optional)" hint="The public link closes after this day. Members can still submit late." type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
+              <Input label="Signatures count through (optional)" hint="After this day everyone who signed is asked once to sign again. What they signed is kept." type="date" value={newForm.signaturesValidUntil} onChange={(e) => setNewForm({ ...newForm, signaturesValidUntil: e.target.value })} />
               <label className="flex items-center gap-2 cursor-pointer min-h-[44px]">
                 <input type="checkbox" className="rounded" checked={newForm.isRequired} onChange={(e) => setNewForm({ ...newForm, isRequired: e.target.checked })} />
                 <span className="text-sm">Required for all members</span>

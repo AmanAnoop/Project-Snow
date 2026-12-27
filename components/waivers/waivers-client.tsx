@@ -110,7 +110,7 @@ export function WaiversClient() {
               return (
                 <Link key={key} href={`/forms/${form.id}/fill`}>
                   <Button size="sm" className="w-full sm:w-auto justify-start" icon={<FileText size={14} />}>
-                    Complete: {form.title || label}
+                    {myWaivers.some((w) => w.waiver_type === key && w.status === "expired") ? "Expired, sign again" : "Complete"}: {form.title || label}
                   </Button>
                 </Link>
               );
@@ -122,7 +122,7 @@ export function WaiversClient() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Completion rate" value={`${completionRate}%`} deltaType={completionRate === 100 ? "up" : "down"} icon={<CheckCircle2 size={18} />} />
         <StatCard title="Completed" value={completed} icon={<CheckCircle2 size={18} />} />
-        <StatCard title="Missing" value={totalRequired - completed} icon={<AlertTriangle size={18} />} />
+        <StatCard title="Missing or expired" value={totalRequired - completed} icon={<AlertTriangle size={18} />} />
         <StatCard title="Published forms" value={forms.length} icon={<Shield size={18} />} />
       </div>
 
@@ -208,9 +208,10 @@ export function WaiversClient() {
                         const done = waivers.find(
                           (w) => w.member_id === mid && w.waiver_type === k && w.status === "completed",
                         ) as { id: string; source?: string | null; recorded_by_name?: string | null } | undefined;
+                        const expired = !done && waivers.some((w) => w.member_id === mid && w.waiver_type === k && w.status === "expired");
                         return (
                           <td key={k} className="py-2 px-1 text-center">
-                            {!done ? "—" : done.source === "paper" ? (
+                            {expired ? <span className="text-xs font-medium text-red-600">Expired</span> : !done ? "—" : done.source === "paper" ? (
                               <a href={`/api/waivers/paper?org_id=${orgId}&id=${done.id}`} target="_blank" rel="noopener noreferrer" className="text-xs underline" title={waiverSourceLabel(done)} aria-label={`${waiverTypeLabel(k)}: ${waiverSourceLabel(done)}. Open it.`}>
                                 Paper
                               </a>
