@@ -37,22 +37,23 @@ function reset(): FakeDb {
 beforeEach(() => { reset(); });
 
 const rosterEditors: RoleName[] = ["owner", "president", "vice_president", "secretary", "captain", "co_captain", "coach"];
-const medical: RoleName[] = ["owner", "president", "advisor", "captain", "co_captain", "coach", "safety_officer"];
+/** The roles the database has always let write a report. */
+const medical: RoleName[] = ["owner", "president", "captain", "coach", "safety_officer"];
 const membersOnly: RoleName[] = ["general_member", "alumni", "parent", "player"];
 /** Changed by this task: tryout coordinators run tryouts, as decided on the release plan. */
 const tryoutOfficers: RoleName[] = [...rosterEditors, "tryout_coordinator"];
 
 const routes: RouteAccess[] = [
   {
-    name: "read everyone's waivers", roles: ALL_ROLES.filter((r) => !membersOnly.includes(r)), seats: ["view_reports", "edit_roster"],
+    name: "read everyone's waivers", roles: ALL_ROLES.filter((r) => !membersOnly.includes(r)), seats: ["view_reports", "edit_roster", "manage_waivers"],
     call: () => waivers.GET(request("GET", undefined, `?org_id=${ORG}`)),
   },
   {
-    name: "report an injury", roles: medical, seats: ["view_injuries", "manage_injuries"], writes: ["sports_injuries"],
+    name: "report an injury", roles: medical, seats: ["manage_injuries"], writes: ["sports_injuries"],
     call: () => injuries.POST(request("POST", { orgId: ORG, memberId: "theirs", incidentDate: "2026-12-01", bodyArea: "knee", severity: "minor" })),
   },
   {
-    name: "update an injury", roles: medical, seats: ["view_injuries", "manage_injuries"], writes: ["sports_injuries"],
+    name: "update an injury", roles: medical, seats: ["manage_injuries"], writes: ["sports_injuries"],
     call: () => injuries.PATCH(request("PATCH", { id: "inj1", actionTaken: "Ice" })),
   },
   {
@@ -82,35 +83,14 @@ describe("waivers", () => {
     expect(writesTo(db, "sports_waivers")).toEqual([]);
   });
 
-  it("officers who record them today still can, along with everyone who has Manage waivers", async () => {
-    const allowed: RoleName[] = [];
+  it("nobody signs for someone else, not even the people who record paper copies", async () => {
     for (const role of ALL_ROLES) {
       signInAs(reset(), role);
-      if ((await sign("theirs")).status < 400) allowed.push(role);
-      else expect(writesTo(db, "sports_waivers"), role).toEqual([]);
+      const res = await sign("theirs");
+      expect(res.status, role).toBeGreaterThanOrEqual(400);
+      if (res.status === 400) expect((await res.json()).error).toContain("Only the player can sign this waiver.");
+      expect(writesTo(db, "sports_waivers"), role).toEqual([]);
     }
-    expect(allowed.sort()).toEqual([
-      "owner", "president", "vice_president", "treasurer", "secretary", "risk_manager", "captain", "coach",
-      "travel_coordinator", "safety_officer", "campus_rec_admin",
-    ].sort());
-  });
-});
-
-describe("recording someone else's waiver", () => {
-  const record = () => waivers.POST(request("POST", { orgId: ORG, waiverType: "liability", memberId: "theirs" }));
-
-  it("works through a Manage waivers seat", async () => {
-    signInAs(db, "player");
-    expect((await record()).status).toBe(403);
-    db.seats = ["manage_waivers"];
-    expect((await record()).status).toBe(200);
-  });
-
-  it("is refused when access can't be checked", async () => {
-    signInAs(db, "safety_officer");
-    db.failOn.add("rpc.has_permission");
-    expect((await record()).status).toBe(503);
-    expect(db.writes).toEqual([]);
   });
 });
 

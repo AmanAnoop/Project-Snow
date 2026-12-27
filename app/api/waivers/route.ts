@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole, requireAnyPermission, requirePermission } from "@/lib/api-org-role";
-
-/** Roles that record waivers for others today, next to anyone with "Manage waivers". */
-const RECORDING_ROLES = ["owner", "president", "vice_president", "treasurer", "secretary", "risk_manager", "captain", "coach"];
+import { getMemberRole, requireAnyPermission } from "@/lib/api-org-role";
+import { denyWaiverRecording } from "@/lib/waiver-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -14,7 +12,7 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const denied = await requireAnyPermission(supabase, orgId, ["view_reports", "edit_roster"]);
+  const denied = await requireAnyPermission(supabase, orgId, ["view_reports", "edit_roster", "manage_waivers"]);
   if (denied) return denied;
 
   const { data, error } = await supabase
@@ -57,9 +55,11 @@ export async function POST(request: Request) {
       .eq("org_id", orgId)
       .eq("user_id", user.id)
       .maybeSingle();
-    if (!isSelf.data && !RECORDING_ROLES.includes(role)) {
-      const denied = await requirePermission(supabase, orgId, "manage_waivers");
+    if (!isSelf.data) {
+      const denied = await denyWaiverRecording(supabase, orgId, role);
       if (denied) return denied;
+      // Only the player signs. An officer records a paper copy, with its file, through /api/waivers/paper.
+      return NextResponse.json({ error: "Only the player can sign this waiver. To record a paper copy, add a photo or scan of it." }, { status: 400 });
     }
   }
 
