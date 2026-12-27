@@ -27,6 +27,10 @@ INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age) VALUES
   ('d0000000-0000-0000-0000-000000000002', 'dddddddd-0000-0000-0000-00000000000a', 'B', 21),
   ('d0000000-0000-0000-0000-000000000003', 'dddddddd-0000-0000-0000-00000000000a', 'C', 21);
 
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'GMO%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 -- Someone whose organization does not have the module.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
@@ -37,7 +41,7 @@ SELECT throws_ok(
 
 -- A likes B: no match yet.
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id <> 'd0000000-0000-0000-0000-000000000001'), 2::bigint, 'a member with a profile in an enabled organization can browse');
+SELECT is((SELECT count(*) FROM greekmatch_cards()), 2::bigint, 'a member with a profile in an enabled organization can browse');
 SELECT lives_ok($$INSERT INTO greekmatch_interactions (actor_id, target_id, action) VALUES ('d0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002', 'like')$$, 'A likes B');
 SELECT is((SELECT count(*) FROM greekmatch_matches), 0::bigint, 'one like does not make a match');
 SELECT throws_ok(

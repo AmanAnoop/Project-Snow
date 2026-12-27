@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   if (!targetUserId || !action) {
     return NextResponse.json({ error: "targetUserId and action required" }, { status: 400 });
   }
-  if (!["like","super_like","pass","block","report"].includes(action)) {
+  if (!["like","pass","block","report"].includes(action)) {
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
 
   let isMatch = false;
 
-  if (action === "like" || action === "super_like") {
+  if (action === "like") {
     // The database creates the match when both people have liked each
     // other (migration 071); here we only read whether that happened.
     const [a, b] = [user.id, targetUserId].sort();
