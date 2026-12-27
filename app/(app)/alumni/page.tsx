@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Avatar, Badge, Button, Card, CardHeader, EmptyState,
+  Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState,
   Modal, Input, PageHeader, SearchInput, StatCard, Tabs,
 } from "@/components/ui";
 import Papa from "papaparse";
@@ -21,6 +21,7 @@ export default function AlumniPage() {
   const { orgId } = useOrg();
   const [alumni, setAlumni] = useState<AlumniProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("directory");
   const [addOpen, setAddOpen] = useState(false);
@@ -38,8 +39,14 @@ export default function AlumniPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/alumni?org_id=${encodeURIComponent(oid)}`);
-    setAlumni(res.ok ? ((await res.json()) as AlumniProfile[]) : []);
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/alumni?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      setAlumni((await res.json()) as AlumniProfile[]);
+    } catch {
+      setFailed(true);
+    }
     setLoading(false);
   }, []);
 
@@ -161,6 +168,8 @@ export default function AlumniPage() {
         <AlumniCampaignsPanel orgId={orgId} />
       ) : loading ? (
         <div className="grid sm:grid-cols-2 gap-3">{[1,2,3,4].map((i) => <Card key={i} className="h-20 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && alumni.length === 0 ? (
+        <ErrorState title="The alumni didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : (tab === "mentors" ? filtered.filter((a) => a.mentorship_interest) : filtered).length === 0 ? (
         <EmptyState
           icon={<GraduationCap size={24} />}

@@ -6,7 +6,7 @@ import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Clock, Plus, Target,
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
+  Badge, Button, Card, CardHeader, EmptyState, ErrorState, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
 } from "@/components/ui";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { addDaysToKey, formatInZone } from "@/lib/datetime";
@@ -49,6 +49,7 @@ export default function StudyHoursPage() {
   const [form, setForm] = useState({ memberId: "", sessionDate: "", location: "", hours: "2", notes: "" });
   const [week, setWeek] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
+  const [progressFailed, setProgressFailed] = useState(false);
   const [goalInput, setGoalInput] = useState("");
   const [savingGoal, setSavingGoal] = useState(false);
   const [override, setOverride] = useState<{ memberId: string; name: string; goal: string; reason: string } | null>(null);
@@ -97,9 +98,11 @@ export default function StudyHoursPage() {
 
   const loadProgress = useCallback(async (oid: string, weekKey: string | null) => {
     const q = weekKey ? `&week=${weekKey}` : "";
-    const res = await fetch(`/api/study-hours/progress?org_id=${encodeURIComponent(oid)}${q}`);
-    if (!res.ok) {
-      void toastResponseError(res, "Couldn't load weekly progress");
+    setProgressFailed(false);
+    const res = await fetch(`/api/study-hours/progress?org_id=${encodeURIComponent(oid)}${q}`).catch(() => null);
+    if (!res?.ok) {
+      setProgressFailed(true);
+      if (res) void toastResponseError(res, "Couldn't load weekly progress");
       return;
     }
     const data = (await res.json()) as ProgressResponse;
@@ -263,7 +266,9 @@ export default function StudyHoursPage() {
           </div>
         )}
 
-        {!progress ? (
+        {!progress && progressFailed ? (
+          <ErrorState title="Your progress didn't load" onRetry={() => { void (orgId && loadProgress(orgId, week)); }} />
+        ) : !progress ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : myRow ? (
           <div className="space-y-2">
