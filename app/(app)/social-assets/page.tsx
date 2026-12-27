@@ -4,7 +4,7 @@ import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { PageHeader } from "@/components/ui";
 import { SocialAssetsClient } from "@/components/social/social-assets-client";
 
-export const metadata = { title: "Social Asset Library" };
+export const metadata = { title: "Brand files" };
 export const dynamic = "force-dynamic";
 
 export default async function SocialAssetsPage() {
@@ -24,7 +24,7 @@ export default async function SocialAssetsPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Social Asset Library"
+        title="Brand files"
         description="Brand assets, saved captions, and templates — use copies to your social calendar"
       />
       <SocialAssetsClient

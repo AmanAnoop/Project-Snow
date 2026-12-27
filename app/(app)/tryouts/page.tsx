@@ -280,7 +280,7 @@ export default function TryoutsPage() {
           ))}
           <div className="p-3 bg-sports-50 dark:bg-sports-950/20 rounded-lg">
             <p className="text-sm font-semibold text-sports-700">Average score: {(Object.values(evalScores).reduce((a, b) => a + b, 0) / Object.values(evalScores).length).toFixed(1)}/5</p>
-            <ProgressBar value={(Object.values(evalScores).reduce((a, b) => a + b, 0) / Object.values(evalScores).length) * 20} color="blue" className="mt-2" />
+            <ProgressBar ariaLabel="Average score" value={(Object.values(evalScores).reduce((a, b) => a + b, 0) / Object.values(evalScores).length) * 20} color="blue" className="mt-2" />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium">Notes</label>
