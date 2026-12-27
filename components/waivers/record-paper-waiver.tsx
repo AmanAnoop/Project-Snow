@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { FileText } from "lucide-react";
 import toast from "react-hot-toast";
-import { Button, Modal, Select } from "@/components/ui";
+import { Button, Input, Modal, Select } from "@/components/ui";
 import { toastResponseError } from "@/lib/client/mutate";
 import { SPORTS_WAIVER_TYPES } from "@/lib/sports-waiver-types";
 
@@ -14,6 +14,7 @@ export function RecordPaperWaiver({ orgId, players, onRecorded }: { orgId: strin
   const [player, setPlayer] = useState("");
   const [type, setType] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [expiresOn, setExpiresOn] = useState("");
   const [saving, setSaving] = useState(false);
 
   async function save() {
@@ -24,6 +25,7 @@ export function RecordPaperWaiver({ orgId, players, onRecorded }: { orgId: strin
     form.set("member_id", player);
     form.set("waiver_type", type);
     form.set("file", file);
+    if (expiresOn) form.set("expires_on", expiresOn);
     const res = await fetch("/api/waivers/paper", { method: "POST", body: form }).catch(() => new Response(null, { status: 503 }));
     setSaving(false);
     if (!res.ok) {
@@ -35,6 +37,7 @@ export function RecordPaperWaiver({ orgId, players, onRecorded }: { orgId: strin
     setPlayer("");
     setType("");
     setFile(null);
+    setExpiresOn("");
     onRecorded();
   }
 
@@ -56,6 +59,7 @@ export function RecordPaperWaiver({ orgId, players, onRecorded }: { orgId: strin
           <p className="text-sm text-muted-foreground">Use this when a player signed on paper. It is marked as a paper copy with your name, not as the player&apos;s own signature.</p>
           <Select label="Player" value={player} onChange={(e) => setPlayer(e.target.value)} options={[{ value: "", label: "Choose a player" }, ...players.map((p) => ({ value: p.id, label: p.name }))]} />
           <Select label="Waiver" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: "", label: "Choose a waiver" }, ...SPORTS_WAIVER_TYPES.map((t) => ({ value: t.key, label: t.label }))]} />
+          <Input label="Counts through (optional)" type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
           <input ref={fileRef} type="file" aria-label="Photo or scan of the signed copy" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>{file ? file.name : "Add a photo or scan"}</Button>
         </div>

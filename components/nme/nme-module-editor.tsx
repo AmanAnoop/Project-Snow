@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { GripVertical, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Button, Card, CardHeader, Input, Modal, Textarea } from "@/components/ui";
+import { Button, Card, CardHeader, Input, Modal, Textarea, useConfirm } from "@/components/ui";
 import type { QuizQuestion } from "@/components/nme/nme-module-modal";
 
 interface ModuleRow {
@@ -31,6 +31,7 @@ export function NmeModuleEditor({
   modules: ModuleRow[];
   onSaved: () => void;
 }) {
+  const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ModuleRow | null>(null);
   const [form, setForm] = useState({
@@ -127,7 +128,7 @@ export function NmeModuleEditor({
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this module? Member progress will be lost.")) return;
+    if (!(await confirm({ title: "Delete this module?", description: "Everyone's progress in it is lost.", confirmLabel: "Delete module", danger: true }))) return;
     const res = await fetch(`/api/nme/modules?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`, {
       method: "DELETE",
     });
