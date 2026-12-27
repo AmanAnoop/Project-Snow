@@ -123,19 +123,19 @@ SELECT is(pg_temp.reserve(1, ARRAY['owes']), 'null', 'a car on a run gets no sec
 CREATE FUNCTION pg_temp.sees(n int, p_token text DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.ask(n, format('ride_driver_view(''a3420000-0000-0000-0000-000000000001'', %L)', pg_temp.h(p_token))) $$;
 CREATE FUNCTION pg_temp.step(n int, p_rider text, p_step text) RETURNS text LANGUAGE sql AS $$
-  SELECT CASE WHEN length(a) = 36 THEN 'ok' ELSE a END FROM (SELECT pg_temp.ask(n, format('ride_driver_step(''a3420000-0000-0000-0000-000000000001'', NULL, %L, %L)', pg_temp.rid(p_rider), p_step)) AS a) t $$;
+  SELECT CASE WHEN length(a) = 36 THEN 'done' ELSE a END FROM (SELECT pg_temp.ask(n, format('ride_driver_step(''a3420000-0000-0000-0000-000000000001'', NULL, %L, %L)', pg_temp.rid(p_rider), p_step)) AS a) t $$;
 CREATE FUNCTION pg_temp.secrets(p text) RETURNS text LANGUAGE sql AS $$ SELECT coalesce((SELECT string_agg(m[1], ', ' ORDER BY m[1]) FROM regexp_matches(p, 'Secret street (\w+)', 'g') m), 'none') $$;
 SELECT is(pg_temp.sees(2)::jsonb ->> 'stage' || ' ' || pg_temp.secrets(pg_temp.sees(2)), 'to_pickup none', 'on the way to the pickup point the driver sees no address');
 SELECT is(pg_temp.sees(n), 'null', who || ' sees no driver page') FROM (VALUES (1, 'the risk manager'), (3, 'another member'), (5, 'another chapter''s president')) AS p(n, who);
 SELECT is(pg_temp.sees(0), '42501', 'nor does someone signed out');
 SELECT is(pg_temp.step(3, 'guest', 'picked_up'), '42501', 'only the driver moves the run on');
 SELECT is(pg_temp.step(2, 'guest', 'picked_up'), 'P0001', 'nobody is picked up before the car is there');
-SELECT is(pg_temp.step(2, NULL, 'arrived') || pg_temp.step(2, NULL, 'arrived'), 'okok', 'arrived, tapped twice');
+SELECT is(pg_temp.step(2, NULL, 'arrived') || pg_temp.step(2, NULL, 'arrived'), 'donedone', 'arrived, tapped twice');
 SELECT is(pg_temp.step(2, 'guest', 'no_show'), 'P0001', 'five minutes to come out');
-SELECT is(pg_temp.step(2, 'guest', 'picked_up') || pg_temp.step(2, 'big', 'picked_up'), 'okok', 'both get in');
+SELECT is(pg_temp.step(2, 'guest', 'picked_up') || pg_temp.step(2, 'big', 'picked_up'), 'donedone', 'both get in');
 SELECT is(pg_temp.secrets(pg_temp.sees(2)), 'guest', 'now the driver sees the first stop''s address and no other');
 SELECT is(pg_temp.step(2, 'big', 'dropped_off'), 'P0001', 'the stops go in order');
-SELECT is(pg_temp.step(2, 'guest', 'dropped_off') || pg_temp.step(2, 'guest', 'dropped_off'), 'okok', 'the first is home, tapped twice');
+SELECT is(pg_temp.step(2, 'guest', 'dropped_off') || pg_temp.step(2, 'guest', 'dropped_off'), 'donedone', 'the first is home, tapped twice');
 SELECT is((SELECT num_nonnulls(address, lat, lng) FROM ride_requests WHERE id = pg_temp.rid('guest')), 0, 'and their address is gone at once');
 SELECT is(pg_temp.secrets(pg_temp.sees(2)), 'big', 'then the next stop');
 
@@ -152,7 +152,7 @@ SELECT pg_temp.step(2, 'big', 'dropped_off');
 SELECT is(pg_temp.sees(2)::jsonb ->> 'stage', 'waiting', 'after the last stop the car is free');
 SELECT pg_temp.reserve(1, ARRAY['owes', 'friend']), pg_temp.step(2, NULL, 'arrived');
 UPDATE ride_requests SET arrived_at = now() - interval '6 minutes' WHERE status = 'arrived';
-SELECT is(pg_temp.step(2, 'owes', 'no_show'), 'ok', 'after five minutes the seat is given up');
+SELECT is(pg_temp.step(2, 'owes', 'no_show'), 'done', 'after five minutes the seat is given up');
 SELECT is(pg_temp.ask(99, format('ride_rejoin(%L)', pg_temp.h('owes'))), 'waiting', 'and one tap puts them back in line');
 SELECT is((SELECT address FROM ride_requests WHERE id = pg_temp.rid('owes')), 'Secret street owes', 'with the same address');
 SELECT is(pg_temp.ask(99, format('ride_cancel(%L)', pg_temp.h('friend'))), 'cancelled', 'someone waiting by the car cancels');
