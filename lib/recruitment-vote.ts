@@ -4,6 +4,9 @@
  * Rule: a vote passes when yes ÷ (yes + no) is at least the threshold.
  * Abstentions are recorded and shown, but they are not "votes cast", so they
  * neither help nor hurt. A vote where nobody voted yes or no fails.
+ * A tie is exactly half, so it passes only where half is enough.
+ * The database counts at the moment of closing: a ballot is either in the count
+ * or refused, and one from someone no longer eligible by then is left out.
  * Fractions are compared exactly (yes × denominator ≥ numerator × cast).
  */
 

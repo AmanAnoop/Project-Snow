@@ -8,7 +8,7 @@ import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
   Button, Card, EmptyState, ErrorState, Modal,
-  Input, PageHeader, SearchInput, Select, Tabs, ProgressBar,
+  Input, PageHeader, SearchInput, Select, Tabs, useConfirm, ProgressBar,
 } from "@/components/ui";
 import { formatDate, downloadCsv } from "@/lib/utils";
 import type { Document } from "@/types";
@@ -27,6 +27,7 @@ const CATEGORIES = [
 ];
 
 export default function DocumentsPage() {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId, userId } = useOrg();
   const { can, loading: permLoading } = usePermissions();
@@ -169,7 +170,7 @@ export default function DocumentsPage() {
   }
 
   async function deleteDocument(id: string) {
-    if (!confirm("Delete this document?")) return;
+    if (!(await confirm({ title: "Delete this document?", description: "This can't be undone.", confirmLabel: "Delete document", danger: true }))) return;
     const res = await fetch(`/api/documents?${new URLSearchParams({ id })}`, { method: "DELETE" });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

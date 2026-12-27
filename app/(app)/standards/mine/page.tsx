@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui";
+import { MyDecisions } from "@/components/standards/my-decisions";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -42,6 +43,7 @@ export default function MyObligationsPage() {
   return (
     <div className="ds-page-stack max-w-2xl mx-auto">
       <PageHeader title="My obligations" description="What you need to complete. Fines are in your dues under Payments." />
+      {orgId && <MyDecisions orgId={orgId} />}
       {rows === null ? (
         <Skeleton className="h-32 w-full rounded-xl" />
       ) : rows.length === 0 ? (

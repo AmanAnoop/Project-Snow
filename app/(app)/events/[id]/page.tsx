@@ -22,6 +22,7 @@ import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
+import { RideCard } from "@/components/rides/ride-card";
 import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
 import { EventRotatingTicket } from "@/components/events/event-rotating-ticket";
@@ -194,6 +195,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {!isOver && <RideCard eventId={id} />}
           {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
