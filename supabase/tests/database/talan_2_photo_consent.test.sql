@@ -4,8 +4,10 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
 
 CREATE TEMP TABLE person (n int PRIMARY KEY, who text, role text, status text DEFAULT 'active', org text DEFAULT 'a333aaaa');
-INSERT INTO person VALUES (1, 'the uploader', 'general_member'), (2, 'the person', 'general_member'), (3, 'another member', 'general_member'), (4, 'the PR chair', 'pr_chair'),
-  (5, 'the president', 'president'), (6, 'a suspended PR chair', 'pr_chair', 'suspended'), (7, 'another chapter''s PR chair', 'pr_chair', 'active', 'a333bbbb');
+INSERT INTO person (n, who, role) VALUES (1, 'the uploader', 'general_member'), (2, 'the person', 'general_member'), (3, 'another member', 'general_member'), (4, 'the PR chair', 'pr_chair'),
+  (5, 'the president', 'president'), (6, 'a suspended PR chair', 'pr_chair'), (7, 'another chapter''s PR chair', 'pr_chair');
+UPDATE person SET status = 'suspended' WHERE n = 6;
+UPDATE person SET org = 'a333bbbb' WHERE n = 7;
 CREATE FUNCTION pg_temp.uid(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('a3330000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
 CREATE FUNCTION pg_temp.member(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('a3331000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
 CREATE FUNCTION pg_temp.photo(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('a3332000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
