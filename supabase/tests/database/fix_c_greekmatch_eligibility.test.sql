@@ -1,4 +1,4 @@
--- Who may take part in GreekMatch (migration 305).
+-- Who may take part in GreekMatch (migration 308).
 -- People: 1 and 2 members with birth dates, 3 no birth date, 4 will leave.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
