@@ -5,7 +5,7 @@ export const OFFERED_FOR_POSTS = ["approved", "pending", "chapter_only"];
 
 /**
  * A photo nobody may post: an officer marked it, or someone in it asked not to
- * be posted (the database moves those to do_not_post, migration 333).
+ * be posted (the database moves those to do_not_post, migration 334).
  */
 export function isHeldBack(photo: { status?: string | null; do_not_post?: boolean | null }): boolean {
   return photo.do_not_post === true || photo.status === "do_not_post" || photo.status === "removed";

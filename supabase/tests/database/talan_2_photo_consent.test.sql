@@ -1,4 +1,4 @@
--- Who says who is in a photo, who may ask not to be posted, and that such a photo is never approved or opened (migration 333). Run with: supabase test db
+-- Who says who is in a photo, who may ask not to be posted, and that such a photo is never approved or opened (migration 334). Run with: supabase test db
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();

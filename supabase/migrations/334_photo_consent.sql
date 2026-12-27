@@ -1,4 +1,4 @@
--- 333: a person can ask not to be posted, and a photo they are in is never approved.
+-- 334: a person can ask not to be posted, and a photo they are in is never approved.
 --
 --   photo_people    who is in a photo
 --   photo_choices   who asked not to be posted
