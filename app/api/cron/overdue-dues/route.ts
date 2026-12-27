@@ -1,13 +1,13 @@
 import { cronJob } from "@/lib/cron-auth";
-import { pacificToday } from "@/lib/payment-checkout";
 import { dispatchPushForNotification } from "@/lib/push-notifications";
 
 export const GET = cronJob("overdue-dues", async (supabase) => {
-  const today = pacificToday();
+  // One moment for the whole run; the database compares it with each chapter's own day.
+  const now = new Date().toISOString();
   let markedOverdue = 0;
   let notified = 0;
   for (;;) {
-    const { data, error } = await supabase.rpc("mark_overdue_dues_batch", { p_today: today }).single();
+    const { data, error } = await supabase.rpc("mark_overdue_charges", { p_now: now }).single();
     if (error) throw error;
     const batch = data as { marked: number; recipients: Array<{ userId: string }> };
     markedOverdue += batch.marked;

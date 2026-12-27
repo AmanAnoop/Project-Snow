@@ -1,3 +1,5 @@
+import type { Permission } from "@/lib/permissions";
+
 /**
  * Who has to sign a form, who has, and whether it is overdue.
  *
@@ -13,6 +15,9 @@
  */
 
 import { isPastDateKey } from "@/lib/datetime";
+
+/** Any one of these, from a role or a seat, manages forms: who has signed, reminders and exports. */
+export const FORM_MANAGERS = ["manage_forms", "manage_org_settings", "manage_documents"] as const satisfies readonly [Permission, ...Permission[]];
 
 export type FormAudience = "event" | "chapter" | "none";
 
@@ -90,6 +95,18 @@ export function formSigners(input: {
   const notSigned = audienceIds.filter((id) => !signedIds.has(id)).map(entry);
   const byName = (a: SignerEntry, b: SignerEntry) => a.name.localeCompare(b.name);
   return { audience, signed: signed.sort(byName), notSigned: notSigned.sort(byName) };
+}
+
+/** What sending reminders came to, for the officer who pressed the button. `owing` counts everyone who still has a form to fill in. */
+export function reminderOutcome(n: { owing: number; reminded: number; noAccount: number }): { failed: number; message: string } {
+  const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
+  const failed = n.owing - n.reminded - n.noAccount;
+  if (n.owing === 0) return { failed, message: "Everyone has filled in their forms." };
+  const waiting = [
+    failed ? `${people(failed)} couldn't be reminded. Try again.` : "",
+    n.noAccount ? `${people(n.noAccount)} still ${n.noAccount === 1 ? "owes" : "owe"} a form but ${n.noAccount === 1 ? "has" : "have"} no account yet.` : "",
+  ].filter(Boolean);
+  return { failed, message: [n.reminded ? `Reminded ${people(n.reminded)}.` : failed ? "No reminders were sent." : "", ...waiting].filter(Boolean).join(" ") };
 }
 
 /** The due date has passed in the chapter's zone (the whole day is over). */
