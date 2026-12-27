@@ -7,6 +7,7 @@ import { getMemberRole } from "@/lib/api-org-role";
 import {
   canUploadPhotos,
   getOrgPhotoPermissions,
+  PHOTO_RULES_UNKNOWN,
   initialInstagramReady,
   initialPhotoStatus,
 } from "@/lib/photo-permissions";
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
 
   const role = await getMemberRole(supabase, user.id, String(orgId));
   const perms = await getOrgPhotoPermissions(supabase, String(orgId));
+  if (!perms) return NextResponse.json({ error: PHOTO_RULES_UNKNOWN }, { status: 503 });
   const mayUpload = role ? await canUploadPhotos(supabase, String(orgId), perms) : false;
   if (mayUpload === null) return NextResponse.json({ error: "Couldn't check your access. Try again." }, { status: 503 });
   if (!mayUpload) {

@@ -15,20 +15,37 @@ export const DEFAULT_PHOTO_PERMISSIONS: PhotoPermissions = {
   officer_only_albums: false,
 };
 
+/**
+ * The chapter's photo rules. A chapter that never set any has the defaults.
+ * Null when they aren't known: the read failed, the chapter wasn't found, or
+ * the saved upload rule isn't one of ours. Callers answer "try again" and never
+ * use the defaults, which let every member upload.
+ */
 export async function getOrgPhotoPermissions(
   supabase: SupabaseClient,
   orgId: string,
-): Promise<PhotoPermissions> {
-  const { data } = await supabase
+): Promise<PhotoPermissions | null> {
+  const { data, error } = await supabase
     .from("organizations")
     .select("settings")
     .eq("id", orgId)
     .maybeSingle();
+  if (error || !data) {
+    console.error("[photos] could not read the chapter's photo rules", error?.code ?? "no chapter");
+    return null;
+  }
 
-  const settings = (data?.settings ?? {}) as Record<string, unknown>;
-  const saved = (settings.photo_permissions ?? {}) as Partial<PhotoPermissions>;
-  return { ...DEFAULT_PHOTO_PERMISSIONS, ...saved };
+  const saved = ((data.settings ?? {}) as { photo_permissions?: Partial<PhotoPermissions> | null }).photo_permissions ?? {};
+  const rules = { ...DEFAULT_PHOTO_PERMISSIONS, ...saved };
+  if (!Object.hasOwn(UPLOAD_PERMISSIONS, String(rules.who_can_upload))) {
+    console.error("[photos] unknown upload rule for a chapter");
+    return null;
+  }
+  return rules;
 }
+
+/** The answer when the chapter's photo rules aren't known. */
+export const PHOTO_RULES_UNKNOWN = "We couldn't check your chapter's photo rules. Try again.";
 
 /** Which permissions let someone add photos, for each setting. Null means every member may. */
 const UPLOAD_PERMISSIONS: Record<PhotoPermissions["who_can_upload"], Permission[] | null> = {

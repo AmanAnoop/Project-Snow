@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
-import { canUploadPhotos, getOrgPhotoPermissions } from "@/lib/photo-permissions";
+import { canUploadPhotos, getOrgPhotoPermissions, PHOTO_RULES_UNKNOWN } from "@/lib/photo-permissions";
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
 
   const role = await getMemberRole(supabase, user.id, orgId);
   const perms = await getOrgPhotoPermissions(supabase, orgId);
+  if (!perms) return NextResponse.json({ error: PHOTO_RULES_UNKNOWN }, { status: 503 });
   const mayUpload = role ? await canUploadPhotos(supabase, String(orgId), perms) : false;
   if (mayUpload === null) return NextResponse.json({ error: "Couldn't check your access. Try again." }, { status: 503 });
   if (!mayUpload) {
