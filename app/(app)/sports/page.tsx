@@ -11,6 +11,7 @@ import { DashboardPageShell } from "@/components/dashboard/dashboard-page-shell"
 import { ProductHomeShortcuts } from "@/components/dashboard/product-home-shortcuts";
 import { MemberSnapshot } from "@/components/dashboard/member-snapshot";
 import { TeamReadinessBadge } from "@/components/dashboard/team-readiness-badge";
+import { loadDuesTotalsIfAllowed } from "@/lib/finance-totals";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
   AlertTriangle, Calendar, CheckCircle2, DollarSign,
@@ -84,7 +85,7 @@ export default async function SportsPage() {
                 return (
                   <div key={type} className="flex items-center justify-between gap-2 text-sm">
                     <span className="text-muted-foreground">{waiverTypeLabel(type)}</span>
-                    <Badge label={done ? "Complete" : "Needed"} color={done ? "green" : "yellow"} />
+                    <Badge label={done ? "Complete" : row?.status === "expired" ? "Expired" : "Needed"} color={done ? "green" : row?.status === "expired" ? "red" : "yellow"} />
                   </div>
                 );
               })}
@@ -141,9 +142,9 @@ export default async function SportsPage() {
   }
 
   const seesInjuries = (await supabase.rpc("has_permission", { p_org_id: orgId, p_permission: "view_injuries" })).data === true;
-  const [membersRes, paymentsRes, waiversRes, tripsRes, injuriesRes, tryoutsRes, equipmentRes] = await Promise.all([
+  const [membersRes, dues, waiversRes, tripsRes, injuriesRes, tryoutsRes, equipmentRes] = await Promise.all([
     supabase.from("member_profiles").select("id, full_name, membership_status, is_unavailable, payment_status").eq("org_id", orgId),
-    supabase.from("payments").select("amount, paid_amount, status").eq("org_id", orgId),
+    loadDuesTotalsIfAllowed(supabase, orgId),
     supabase.from("sports_waivers").select("id, status, waiver_type").eq("org_id", orgId),
     supabase.from("sports_travel_trips").select("id, title, destination, departure_date, status").eq("org_id", orgId).gte("departure_date", today).order("departure_date").limit(3),
     supabase.from("sports_injuries").select("id, body_area, severity, is_cleared, member_profiles(full_name)").eq("org_id", orgId).eq("is_cleared", false),
@@ -152,7 +153,6 @@ export default async function SportsPage() {
   ]);
 
   const members = membersRes.data ?? [];
-  const payments = paymentsRes.data ?? [];
   const waivers = waiversRes.data ?? [];
   const trips = tripsRes.data ?? [];
   const injuries = injuriesRes.data ?? [];
@@ -161,11 +161,9 @@ export default async function SportsPage() {
 
   const activePlayers = members.filter((m) => m.membership_status === "active" || m.membership_status === "new_member");
   const unavailablePlayers = members.filter((m) => m.is_unavailable);
-  const totalExpected = payments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = payments.reduce((s, p) => s + Number(p.paid_amount), 0);
-  const collectionRate = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
+  const collectionRate = dues ? dues.collectionRate ?? 0 : null;
   const completedWaivers = waivers.filter((w) => w.status === "completed").length;
-  const missingWaivers = waivers.filter((w) => w.status === "missing").length;
+  const missingWaivers = waivers.filter((w) => w.status !== "completed").length;
   const waiverRate = waivers.length > 0 ? Math.round((completedWaivers / waivers.length) * 100) : 0;
 
   const campusNote = university
@@ -198,7 +196,7 @@ export default async function SportsPage() {
       {(missingWaivers > 0 || unavailablePlayers.length > 0) && (
         <div className="space-y-2">
           {missingWaivers > 0 && (
-            <Alert type="warning" title={`${missingWaivers} waivers missing`} description={`${missingWaivers} players haven't completed required waivers.`} />
+            <Alert type="warning" title={`${missingWaivers} waivers missing or expired`} description={`${missingWaivers} players haven't completed required waivers.`} />
           )}
           {unavailablePlayers.length > 0 && (
             <Alert type="error" title={`${unavailablePlayers.length} player${unavailablePlayers.length > 1 ? "s" : ""} unavailable`} />
@@ -208,7 +206,7 @@ export default async function SportsPage() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Roster size" value={members.length} delta={`${activePlayers.length} active`} icon={<Users size={18} />} />
-        <StatCard title="Dues collected" value={`${collectionRate}%`} delta={formatCurrency(totalCollected)} deltaType={collectionRate >= 75 ? "up" : "down"} icon={<DollarSign size={18} />} />
+        {dues && <StatCard title="Dues collected" value={`${collectionRate}%`} delta={formatCurrency(dues.collected)} deltaType={(collectionRate ?? 0) >= 75 ? "up" : "down"} icon={<DollarSign size={18} />} />}
         <StatCard title="Waivers complete" value={`${waiverRate}%`} delta={`${missingWaivers} missing`} deltaType={missingWaivers === 0 ? "up" : "down"} icon={<CheckCircle2 size={18} />} />
         <StatCard title="Unavailable players" value={unavailablePlayers.length} deltaType={unavailablePlayers.length > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
       </div>

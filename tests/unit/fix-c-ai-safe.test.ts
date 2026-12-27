@@ -10,7 +10,13 @@ const { complete, vision } = vi.hoisted(() => ({
 }));
 const logged = (client: "user" | "service") => {
   const c = fakeClient(db, client);
-  return { ...c, from: (table: string) => { reads.push(`${client}:${table}`); return c.from(table); } };
+  return {
+    ...c,
+    from: (table: string) => { reads.push(`${client}:${table}`); return c.from(table); },
+    // The database's rule for who sees the chapter's payments.
+    rpc: async (fn: string, args: Parameters<typeof c.rpc>[1]) =>
+      fn === "org_finance_summary" ? { data: null, error: { code: "PGRST202" } } : fn === "can_view_org_payments" ? { data: ["treasurer", "president"].includes(String(db.tables.org_members[0].role)), error: null } : c.rpc(fn, args),
+  };
 };
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => logged("user"), createServiceClient: async () => logged("service") }));
 vi.mock("@/lib/ai-quota", () => ({ reserveAiQuota: async () => true }));
@@ -57,14 +63,14 @@ describe("what the assistant is given", () => {
   it("gives chapter totals to someone who may view payments", async () => {
     seed(true, "treasurer");
     await ask(body(ORG));
-    expect(sent()).toContain('"outstandingBalance":4321');
+    expect(sent()).toContain('"outstandingDues":"$4321.00 owed by 1 members"');
   });
 
   it("leaves the totals out when they can't all be read", async () => {
     seed(true, "treasurer");
     db.failOn.add("payments.select");
     await ask(body(ORG));
-    expect(sent()).not.toContain("outstandingBalance");
+    expect(sent()).not.toContain("outstandingDues");
   });
 
   it.each(["treasurer", "president"])("never reads private records, even for the %s", async (role) => {

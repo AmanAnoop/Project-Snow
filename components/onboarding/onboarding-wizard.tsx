@@ -307,6 +307,7 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
               <button
                 type="button"
                 onClick={signOutAndSwitch}
+                className="ds-tap"
                 style={{ color: "var(--color-org-primary)", background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer", textDecoration: "underline" }}
               >
                 Use a different account

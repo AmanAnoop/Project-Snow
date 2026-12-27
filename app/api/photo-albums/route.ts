@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { insertRowWithOptionalColumns, PHOTO_ALBUM_OPTIONAL_COLUMNS } from "@/lib/db-optional-columns";
-import { getOrgPhotoPermissions } from "@/lib/photo-permissions";
+import { getOrgPhotoPermissions, PHOTO_RULES_UNKNOWN } from "@/lib/photo-permissions";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -42,6 +42,7 @@ export async function POST(request: Request) {
   }
 
   const perms = await getOrgPhotoPermissions(supabase, orgId);
+  if (!perms) return NextResponse.json({ error: PHOTO_RULES_UNKNOWN }, { status: 503 });
 
   const { data, error } = await insertRowWithOptionalColumns(
     supabase,

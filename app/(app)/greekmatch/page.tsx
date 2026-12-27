@@ -22,7 +22,7 @@ interface GmProfile {
   interests: string[];
   show_org_name: boolean;
   org_name?: string;
-  matchScore?: number;
+  matchScore?: number | null;
 }
 
 export default function GreekMatchPage() {
@@ -313,10 +313,10 @@ export default function GreekMatchPage() {
                   <div>
                     <h2 className="text-2xl font-bold leading-tight">
                       {currentProfile.display_name}
-                      {(currentProfile as GmProfile & { matchScore?: number }).matchScore != null && (
-                        <Badge label={`${(currentProfile as GmProfile & { matchScore?: number }).matchScore}% match`} color="green" />
-                      )}
                       {currentProfile.age && <span className="text-xl font-normal ml-2">{currentProfile.age}</span>}
+                      {(currentProfile as GmProfile).matchScore != null && (
+                        <Badge label={`${(currentProfile as GmProfile).matchScore}% match`} color="green" className="ml-2 align-middle" />
+                      )}
                     </h2>
                     {currentProfile.major && (
                       <p className="text-white/80 text-sm">{currentProfile.major}</p>

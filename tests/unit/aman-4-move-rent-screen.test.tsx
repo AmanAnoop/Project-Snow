@@ -6,11 +6,14 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 vi.mock("@/hooks/use-org", () => ({
   useOrg: () => ({ orgId: ORG, role: "treasurer", orgTimeZone: "America/Chicago" }),
 }));
+const mayDo = vi.hoisted(() => (permission: string) => ["manage_housing", "handle_repairs"].includes(permission));
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: mayDo, loading: false, role: "treasurer" }) }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: toast }));
 
 import { HousingClient } from "@/components/housing/housing-client";
+import { ConfirmProvider } from "@/components/ui";
 
 const housing = {
   today: "2027-03-16",
@@ -49,7 +52,7 @@ beforeEach(() => {
 afterEach(() => { serverRents = null; cleanup(); vi.unstubAllGlobals(); toast.success.mockReset(); toast.error.mockReset(); });
 
 async function openAssignForRoom102() {
-  render(<HousingClient />);
+  render(<ConfirmProvider><HousingClient /></ConfirmProvider>);
   await screen.findByText(/#102|102/);
   const assignButtons = await screen.findAllByRole("button", { name: "Assign" });
   fireEvent.click(assignButtons[1]);
