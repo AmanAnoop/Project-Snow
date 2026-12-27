@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { createNotification } from "@/lib/notifications";
+import { dbError, logError } from "@/lib/api/errors";
 import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
 
 /** Who may see and decide hardship requests (besides the requester). Matches the RLS in migration 075. */
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "hardship.GET" });
 
   const enriched = await Promise.all(
     (data ?? []).map(async (row) => {
@@ -140,7 +141,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "hardship.POST" });
 
   // No task is created: tasks are visible to the whole chapter. The request
   // shows up for the treasurer and president under Payments → Hardship, and
@@ -194,7 +195,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "hardship.PATCH" });
 
   // An approved amount changes exactly one charge: the one named in the
   // request, or the member's only open charge. With several open charges and
@@ -228,7 +229,7 @@ export async function PATCH(request: Request) {
           ...(adjusted <= paid ? { status: "paid", paid_at: new Date().toISOString() } : {}),
         })
         .eq("id", target.id);
-      if (adjustErr) return NextResponse.json({ error: adjustErr.message }, { status: 500 });
+      if (adjustErr) return dbError(adjustErr, { where: "hardship.PATCH" });
       adjustedPaymentId = String(target.id);
     } else if (open.length > 1) {
       adjustmentNote = "This member has more than one open charge, so no amount was changed. Adjust the right charge in Payments.";
@@ -260,7 +261,10 @@ export async function PATCH(request: Request) {
           .insert({ payment_id: charge.id, installments: schedule.length, installment_amount: schedule[0].amount, schedule })
           .select("id")
           .single();
-        if (planErr) adjustmentNote = `Approved, but the payment plan couldn't be created: ${planErr.message}`;
+        if (planErr) {
+          logError("hardship.PATCH.plan", planErr);
+          adjustmentNote = "Approved, but the payment plan couldn't be created. Add it from the charge on Dues.";
+        }
         paymentPlanId = (plan?.id as string | undefined) ?? null;
       }
     } else if (open.length > 1) {
