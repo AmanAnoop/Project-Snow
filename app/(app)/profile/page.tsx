@@ -62,7 +62,6 @@ export default function ProfilePage() {
     showOrgName: true,
     showFullName: false,
     sameOrgOk: false,
-    geoRadius: "25",
     minAge: "18",
     maxAge: "30",
   });
@@ -157,7 +156,6 @@ export default function ProfilePage() {
           showOrgName: Boolean(gmRes.data.show_org_name ?? true),
           showFullName: Boolean(gmRes.data.show_full_name ?? false),
           sameOrgOk: Boolean(gmRes.data.same_org_ok ?? false),
-          geoRadius: "25",
           minAge: String(gmRes.data.min_age ?? "18"),
           maxAge: String(gmRes.data.max_age ?? "30"),
           ...birth,

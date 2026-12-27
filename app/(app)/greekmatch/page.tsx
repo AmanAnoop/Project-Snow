@@ -20,7 +20,6 @@ interface GmProfile {
   major: string | null;
   graduation_year: number | null;
   interests: string[];
-  gender: string | null;
   show_org_name: boolean;
   org_name?: string;
   matchScore?: number;
@@ -44,6 +43,9 @@ export default function GreekMatchPage() {
   const cardRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const [drag, setDrag] = useState({ x: 0, rotation: 0 });
+
+  /** Each round is one page of people not yet answered. */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     async function init() {
@@ -69,10 +71,19 @@ export default function GreekMatchPage() {
       }
       setCandidates((data.candidates ?? []) as GmProfile[]);
       setSeenCount(data.seenCount ?? 0);
+      setCurrent(0);
       setLoading(false);
     }
     init();
-  }, [supabase]);
+  }, [supabase, round]);
+
+  // At the end of a page, ask for the next one before saying there is nobody left.
+  useEffect(() => {
+    if (loading || !candidates.length || current < candidates.length) return;
+    setLoading(true);
+    setCandidates([]);
+    setRound((r) => r + 1);
+  }, [loading, candidates.length, current]);
 
   const currentProfile = candidates[current];
 
@@ -150,7 +161,8 @@ export default function GreekMatchPage() {
     }
   }
 
-  if (loading) {
+  // Between pages there is no card to show, and it is not yet the end.
+  if (loading || (candidates.length > 0 && current >= candidates.length)) {
     return (
       <div className="max-w-sm mx-auto px-4 py-8 space-y-4" aria-busy="true">
         <Skeleton style={{ height: 40, width: "100%", borderRadius: 8 }} />

@@ -18,7 +18,6 @@ export interface GreekMatchFormData {
   showOrgName: boolean;
   showFullName: boolean;
   sameOrgOk: boolean;
-  geoRadius: string;
   minAge: string;
   maxAge: string;
 }

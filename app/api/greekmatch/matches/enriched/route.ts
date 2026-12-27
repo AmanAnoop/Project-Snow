@@ -24,23 +24,10 @@ export async function GET() {
     m.user_a_id === user.id ? String(m.user_b_id) : String(m.user_a_id),
   );
 
-  const { data: profiles } = await supabase
-    .from("greekmatch_profiles")
-    .select("user_id, display_name, photos, organizations(name)")
-    .in("user_id", otherIds);
-
+  const { data: cards } = await supabase.rpc("greekmatch_cards", { p_ids: otherIds, p_limit: 100 });
   const profileMap = new Map(
-    (profiles ?? []).map((p) => {
-      const org = p.organizations as { name?: string } | null;
-      return [
-        String(p.user_id),
-        {
-          display_name: p.display_name,
-          photos: p.photos,
-          org_name: org?.name ?? null,
-        },
-      ];
-    }),
+    ((cards ?? []) as Array<{ user_id: string; display_name: string; photos: string[] | null; org_name: string | null }>)
+      .map((card) => [card.user_id, card]),
   );
 
   const matchIds = matchRows.map((m) => m.id);

@@ -37,7 +37,7 @@ SELECT throws_ok(
 
 -- A likes B: no match yet.
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
-SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id <> 'd0000000-0000-0000-0000-000000000001'), 2::bigint, 'a member with a profile in an enabled organization can browse');
+SELECT is((SELECT count(*) FROM greekmatch_cards()), 2::bigint, 'a member with a profile in an enabled organization can browse');
 SELECT lives_ok($$INSERT INTO greekmatch_interactions (actor_id, target_id, action) VALUES ('d0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002', 'like')$$, 'A likes B');
 SELECT is((SELECT count(*) FROM greekmatch_matches), 0::bigint, 'one like does not make a match');
 SELECT throws_ok(
