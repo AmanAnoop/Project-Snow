@@ -121,7 +121,7 @@ export function PnmEventsTab({ orgId, pnms }: PnmEventsTabProps) {
         </Link>
       </div>
       {events.length === 0 ? (
-        <EmptyState title="No upcoming events" description="Create an invite-only recruitment event to manage PNM invites." />
+        <EmptyState title="No upcoming events" description="Create an invite-only recruitment event to manage recruit invites." />
       ) : (
         <div className="ds-page-stack" style={{ gap: 12 }}>
           {events.map((e) => (
@@ -145,7 +145,7 @@ export function PnmEventsTab({ orgId, pnms }: PnmEventsTabProps) {
       <Modal
         open={Boolean(manageEventId)}
         onClose={() => { setManageEventId(null); setNotifySms(false); }}
-        title="Manage PNM invites"
+        title="Manage recruit invites"
         size="lg"
         footer={
           <>
@@ -157,7 +157,7 @@ export function PnmEventsTab({ orgId, pnms }: PnmEventsTabProps) {
         <div className="grid md:grid-cols-2 gap-4" style={{ minHeight: 280 }}>
           <div>
             <p className="type-label" style={{ marginBottom: 8 }}>
-              Invited PNMs {invites.length > 0 && `(${goingCount} going · ${pendingCount} pending)`}
+              Invited recruits {invites.length > 0 && `(${goingCount} going · ${pendingCount} pending)`}
             </p>
             <div className="ds-page-stack" style={{ gap: 8, maxHeight: 240, overflowY: "auto" }}>
               {selectedPnmIds.length === 0 ? (
@@ -192,7 +192,7 @@ export function PnmEventsTab({ orgId, pnms }: PnmEventsTabProps) {
             </div>
           </div>
           <div>
-            <p className="type-label" style={{ marginBottom: 8 }}>All PNMs</p>
+            <p className="type-label" style={{ marginBottom: 8 }}>All recruits</p>
             <div className="ds-page-stack" style={{ gap: 4, maxHeight: 200, overflowY: "auto" }}>
               {pnms.map((p) => (
                 <label key={p.id} className="type-small" style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36 }}>
@@ -217,7 +217,7 @@ export function PnmEventsTab({ orgId, pnms }: PnmEventsTabProps) {
               />
               <span className="flex items-center gap-1">
                 <Link2 size={13} />
-                Text RSVP link to newly invited PNMs (opted-in only)
+                Text RSVP link to newly invited recruits (opted-in only)
               </span>
             </label>
           </div>

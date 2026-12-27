@@ -23,6 +23,8 @@ export const STATUS_ICON: Record<TaskStatus, React.ReactNode> = {
   cancelled: <Circle size={16} className="text-muted-foreground opacity-40" />,
 };
 
+export const STATUS_WORD: Record<TaskStatus, string> = { todo: "to do", in_progress: "in progress", done: "done", cancelled: "cancelled" };
+
 interface TaskCardProps {
   task: Task & { assignees?: Array<{ assignee_name?: string | null }>; position_title?: string | null };
   onStatusChange: (id: string, status: TaskStatus) => void;
@@ -35,6 +37,7 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
   const { orgTimeZone } = useOrg();
   const isOverdue = task.status !== "done" && task.status !== "cancelled" && isPastDateKey(task.due_date, orgTimeZone);
   const taskType = taskTypeFromTags(task.tags);
+  const next: TaskStatus = task.status === "done" ? "todo" : task.status === "todo" ? "in_progress" : "done";
 
   return (
     <div
@@ -44,24 +47,23 @@ export function TaskCard({ task, onStatusChange, onEdit, onSelect }: TaskCardPro
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2 flex-1 min-w-0">
           <button
+            type="button"
+            aria-label={`${task.title}: ${STATUS_WORD[task.status]}. Mark as ${STATUS_WORD[next]}`}
             onClick={(e) => {
               e.stopPropagation();
-              onStatusChange(
-                task.id,
-                task.status === "done" ? "todo" : task.status === "todo" ? "in_progress" : "done",
-              );
+              onStatusChange(task.id, next);
             }}
-            className="flex-shrink-0 mt-0.5"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full -my-3 -ml-3 -mr-2 hover:bg-bg-subtle"
           >
             {STATUS_ICON[task.status]}
           </button>
-          <p className={`text-sm font-medium leading-snug break-words min-w-0 ${task.status === "done" ? "line-through text-muted-foreground" : "text-foreground"}`}>
+          <button type="button" onClick={(e) => { e.stopPropagation(); onSelect?.(task); }} className={`-my-2 min-h-11 min-w-0 flex-1 break-words py-2 text-left text-sm font-medium leading-snug ${task.status === "done" ? "line-through text-muted-foreground" : "text-foreground"}`}>
             {task.title}
-          </p>
+          </button>
         </div>
-        <button aria-label="Edit task"
+        <button type="button" aria-label={`Edit ${task.title}`}
           onClick={(e) => { e.stopPropagation(); onEdit(task); }}
-          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground flex-shrink-0"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full -my-3 -mr-3 text-muted-foreground hover:bg-bg-subtle hover:text-foreground [@media(pointer:fine)]:opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
         >
           <MoreHorizontal size={14} />
         </button>

@@ -19,8 +19,8 @@ import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import {
   Badge, Button, Card
-, EmptyState, Input,
-  Modal, PageHeader, Select, StatCard, Tabs,
+, EmptyState, ErrorState, Input,
+  Modal, PageHeader, Select, StatCard, Tabs, useConfirm
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 
@@ -33,6 +33,7 @@ interface FormTemplate {
   fields: FormField[];
   is_required: boolean;
   due_date: string | null;
+  signatures_valid_until?: string | null;
   share_token?: string | null;
   event_id?: string | null;
   created_at: string;
@@ -86,6 +87,7 @@ const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }
 ];
 
 export default function FormsPage() {
+  const confirm = useConfirm();
   const { orgId, orgType, orgTimeZone } = useOrg();
   const { can } = usePermissions();
   const isOfficer = can("manage_org_settings") || can("manage_documents");
@@ -93,6 +95,7 @@ export default function FormsPage() {
   const [signerCounts, setSignerCounts] = useState<Record<string, { signed: number; notSigned: number; overdue: boolean }>>({});
   const [forms, setForms] = useState<FormTemplate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("forms");
   const [menuFormId, setMenuFormId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -102,7 +105,7 @@ export default function FormsPage() {
 
   const [newForm, setNewForm] = useState({
     title: "", type: "general", description: "",
-    isRequired: false, dueDate: "",
+    isRequired: false, dueDate: "", signaturesValidUntil: "",
   });
   const [fields, setFields] = useState<FormField[]>([]);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
@@ -111,10 +114,16 @@ export default function FormsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/forms?org_id=${encodeURIComponent(oid)}`);
-    if (res.ok) {
-      setForms((await res.json()) as FormTemplate[]);
+    setFailed(false);
+    const res = await fetch(`/api/forms?org_id=${encodeURIComponent(oid)}`).catch(() => null);
+    const list = res?.ok ? ((await res.json().catch(() => null)) as FormTemplate[] | null) : null;
+    if (!list) {
+      setFailed(true);
+      setLoading(false);
+      toast.error("The forms didn't load. Try again.");
+      return;
     }
+    setForms(list);
     const sigRes = await fetch(`/api/forms/signers?org_id=${encodeURIComponent(oid)}`);
     if (sigRes.ok) setSignerCounts(((await sigRes.json()) as { forms?: typeof signerCounts }).forms ?? {});
     const respRes = await fetch(`/api/forms/responses?org_id=${encodeURIComponent(oid)}`);
@@ -146,6 +155,7 @@ export default function FormsPage() {
       description: form.description ?? "",
       isRequired: form.is_required,
       dueDate: form.due_date?.slice(0, 10) ?? "",
+        signaturesValidUntil: form.signatures_valid_until ?? "",
     });
     setFields(form.fields);
     setCreateOpen(true);
@@ -184,6 +194,7 @@ export default function FormsPage() {
         fields: form.fields,
         isRequired: false,
         dueDate: form.due_date?.slice(0, 10) ?? "",
+        signaturesValidUntil: form.signatures_valid_until ?? "",
       }),
     });
     if (!res.ok) {
@@ -234,7 +245,7 @@ export default function FormsPage() {
       type: draft.type,
       description: draft.description ?? "",
       isRequired: false,
-      dueDate: "",
+      dueDate: "", signaturesValidUntil: "",
     });
     setFields(draft.fields);
     setTab("forms");
@@ -251,6 +262,7 @@ export default function FormsPage() {
       fields,
       isRequired: newForm.isRequired,
       dueDate: newForm.dueDate,
+      signaturesValidUntil: newForm.signaturesValidUntil,
       ...(editingFormId ? { id: editingFormId } : {}),
     };
     const res = await fetch("/api/forms", {
@@ -264,7 +276,7 @@ export default function FormsPage() {
     if (data.signedEarlierVersion > 0) setChangedForm({ id: String(data.id), title: String(data.title), signed: Number(data.signedEarlierVersion) });
     setCreateOpen(false);
     setEditingFormId(null);
-    setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "" });
+    setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "", signaturesValidUntil: "" });
     setFields([]);
     load(orgId);
   }
@@ -289,7 +301,7 @@ export default function FormsPage() {
   }
 
   async function deleteForm(id: string) {
-    if (!confirm("Delete this form?")) return;
+    if (!(await confirm({ title: "Delete this form?", description: "This can't be undone.", confirmLabel: "Delete form", danger: true }))) return;
     const res = await fetch(`/api/forms?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -344,7 +356,9 @@ export default function FormsPage() {
       {tab === "forms" && (
         loading ? (
           <div className="space-y-2">{[1,2,3].map((i) => <Card key={i} className="h-14 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
-        ) : forms.length === 0 ? (
+        ) : failed && forms.length === 0 ? (
+        <ErrorState title="The forms didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
+      ) : forms.length === 0 ? (
           <EmptyState
             icon={<ClipboardList size={24} />}
             title="No forms yet"
@@ -388,17 +402,18 @@ export default function FormsPage() {
                     </p>
                   </div>
                   <div className="flex gap-1 flex-shrink-0 items-center relative">
-                    <Link href={`/forms/${form.id}/fill`} className="p-1.5 rounded-md hover:bg-greek-50 text-greek-600 text-xs font-medium" title="Fill form">
+                    <Link href={`/forms/${form.id}/fill`} className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-medium text-foreground underline underline-offset-4 hover:bg-bg-subtle" aria-label={`Fill ${form.title}`}>
                       Fill
                     </Link>
-                    <button onClick={() => openEditForm(form)} className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground" title="Edit form" aria-label={`Edit ${form.title}`}>
+                    <button onClick={() => openEditForm(form)} type="button" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground" title="Edit form" aria-label={`Edit ${form.title}`}>
                       <Pencil size={14} />
                     </button>
                     <button
                       type="button"
                       onClick={() => setMenuFormId(menuFormId === form.id ? null : form.id)}
-                      className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground"
-                      aria-label="More actions"
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                      aria-label={`More for ${form.title}`}
+                      aria-expanded={menuFormId === form.id}
                     >
                       <MoreHorizontal size={14} />
                     </button>
@@ -507,6 +522,7 @@ export default function FormsPage() {
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
               <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={formTypesFor(orgType)} />
               <Input label="Due date (optional)" hint="The public link closes after this day. Members can still submit late." type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
+              <Input label="Signatures count through (optional)" hint="After this day everyone who signed is asked once to sign again. What they signed is kept." type="date" value={newForm.signaturesValidUntil} onChange={(e) => setNewForm({ ...newForm, signaturesValidUntil: e.target.value })} />
               <label className="flex items-center gap-2 cursor-pointer min-h-[44px]">
                 <input type="checkbox" className="rounded" checked={newForm.isRequired} onChange={(e) => setNewForm({ ...newForm, isRequired: e.target.checked })} />
                 <span className="text-sm">Required for all members</span>

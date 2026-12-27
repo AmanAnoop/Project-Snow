@@ -9,6 +9,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: toast }));
 
 import { HousingClient } from "@/components/housing/housing-client";
+import { ConfirmProvider } from "@/components/ui";
 
 let answer: Record<string, unknown>;
 let toastsWhenAnswered = -1;
@@ -30,7 +31,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); toast.success.mockReset(); toast.error.mockReset(); });
 
 async function sendRequest(withPhoto: boolean) {
-  render(<HousingClient />);
+  render(<ConfirmProvider><HousingClient /></ConfirmProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Submit maintenance request" }));
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getAllByRole("textbox")[0], { target: { value: "Leak under the sink" } });
