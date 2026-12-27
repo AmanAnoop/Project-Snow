@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { CreditCard, Heart } from "lucide-react";
 import toast from "react-hot-toast";
@@ -14,10 +14,29 @@ export default function PublicDonatePage() {
   const searchParams = useSearchParams();
   const slug = params.slug as string;
   const supabase = createClient();
-  const [campaign, setCampaign] = useState<Record<string, unknown> | null>(null);
+  // Each answer is kept with the address it was asked for, so a late one for
+  // another campaign is never shown or given to.
+  const [found, setFound] = useState<{ slug: string; campaign: Record<string, unknown> | null } | null>(null);
+  const loading = found?.slug !== slug;
+  const campaign = loading ? null : found.campaign;
+  const currentSlug = useRef(slug);
+  currentSlug.current = slug;
   const [form, setForm] = useState({ amount: "", donorName: "", donorEmail: "", message: "", isAnonymous: false });
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  /** Null until the server says whether this chapter takes card gifts. */
+  const [cards, setCards] = useState<{ slug: string; on: boolean } | null>(null);
+  // Only an answer for this campaign counts.
+  const cardsOn = cards?.slug === slug ? cards.on : null;
+
+  useEffect(() => {
+    let current = true;
+    setCards(null);
+    fetch(`/donate/${encodeURIComponent(slug)}/card-status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status) => { if (current) setCards({ slug, on: status?.canPay === true }); })
+      .catch(() => { if (current) setCards({ slug, on: false }); });
+    return () => { current = false; };
+  }, [slug]);
 
   useEffect(() => {
     if (searchParams.get("success") === "1") {
@@ -29,6 +48,8 @@ export default function PublicDonatePage() {
   }, [searchParams]);
 
   useEffect(() => {
+    let current = true;
+    setFound(null);
     async function load() {
       const { data } = await supabase
         .from("philanthropy_campaigns")
@@ -36,10 +57,10 @@ export default function PublicDonatePage() {
         .eq("public_page_slug", slug)
         .eq("is_active", true)
         .maybeSingle();
-      setCampaign(data);
-      setLoading(false);
+      if (current) setFound({ slug, campaign: data });
     }
     load();
+    return () => { current = false; };
   }, [supabase, slug]);
 
   async function donateWithCard() {
@@ -59,6 +80,7 @@ export default function PublicDonatePage() {
     });
     setSubmitting(false);
     const data = await res.json();
+    if (currentSlug.current !== slug) return;
     if (!res.ok) {
       toast.error(data.error ?? "Checkout failed");
       return;
@@ -83,12 +105,13 @@ export default function PublicDonatePage() {
     });
     setSubmitting(false);
     const data = await res.json();
+    if (currentSlug.current !== slug) return;
     if (!res.ok) {
       toast.error(data.error ?? "Donation failed");
       return;
     }
     toast.success("Thank you for your donation!");
-    setCampaign({ ...campaign, raised_amount: data.raisedAmount });
+    setFound({ slug, campaign: { ...campaign, raised_amount: data.raisedAmount } });
     setForm({ amount: "", donorName: "", donorEmail: "", message: "", isAnonymous: false });
   }
 
@@ -141,14 +164,19 @@ export default function PublicDonatePage() {
             <input type="checkbox" checked={form.isAnonymous} onChange={(e) => setForm({ ...form, isAnonymous: e.target.checked })} />
             Donate anonymously
           </label>
-          <Button className="w-full" icon={<CreditCard size={14} />} loading={submitting} onClick={donateWithCard}>
-            Pay with card
-          </Button>
+          {cardsOn && (
+            <Button className="w-full" icon={<CreditCard size={14} />} loading={submitting} onClick={donateWithCard}>
+              Pay with card
+            </Button>
+          )}
+          {cardsOn === false && (
+            <p className="text-sm text-muted-foreground" role="status">Card payments are off for this chapter right now.</p>
+          )}
           <Button className="w-full" variant="secondary" icon={<Heart size={14} />} loading={submitting} onClick={recordManualDonation}>
             Record cash / check (manual)
           </Button>
           <p className="text-xs text-muted-foreground text-center">
-            Card payments are processed securely via Stripe. Manual entries are for offline gifts logged by the chapter.
+            {cardsOn && "Card payments are processed securely via Stripe. "}Manual entries are for offline gifts logged by the chapter.
           </p>
         </Card>
         )}

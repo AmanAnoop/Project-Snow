@@ -27,6 +27,10 @@ export interface FakeDb {
   failOn: Set<string>;
   /** Tables whose rows the signed-in person can't see or change. */
   hidden?: string[];
+  /** Tables the signed-in person can read but not change. */
+  readOnly?: string[];
+  /** One unique index per table: the columns that together may appear once. Rows missing one of them don't count. */
+  unique?: Record<string, string[]>;
   /** Permissions the signed-in person holds through a seat today. */
   seats?: Permission[];
 }
@@ -53,7 +57,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       return query;
     };
 
-    function run(): { data: Row[] | null; error: { message: string } | null; count?: number } {
+    function run(): { data: Row[] | null; error: { message: string; code?: string } | null; count?: number } {
       if (op !== "select") {
         db.writes.push({ client, table, op, values });
       }
@@ -61,10 +65,15 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       const rows = (db.tables[table] ??= []);
       if (op === "insert" || op === "upsert") {
         const added = [values].flat().map((v) => ({ id: `new-${(nextId += 1)}`, ...v }));
+        const index = db.unique?.[table];
+        const taken = index && op === "insert" && added.some((row: Row) =>
+          index.every((column) => row[column] != null) && rows.some((old) => index.every((column) => old[column] === row[column])));
+        if (taken) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
         rows.push(...added);
         return { data: added, error: null };
       }
-      const hidden = client === "user" && (db.hidden ?? []).includes(table);
+      const kept = op === "select" ? db.hidden : [...(db.hidden ?? []), ...(db.readOnly ?? [])];
+      const hidden = client === "user" && (kept ?? []).includes(table);
       const matched = hidden ? [] : rows.filter((row) => tests.every((test) => test(row)));
       if (op === "delete") db.tables[table] = rows.filter((row) => !matched.includes(row));
       if (op === "update") matched.forEach((row) => Object.assign(row, values));
@@ -89,7 +98,11 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       delete: write("delete"),
       eq: (c: string, v: unknown) => where(c, (x) => x === v),
       neq: (c: string, v: unknown) => where(c, (x) => x !== v),
+      lt: (c: string, v: string) => where(c, (x) => x != null && String(x) < v),
+      gte: (c: string, v: string) => where(c, (x) => x != null && String(x) >= v),
+      lte: (c: string, v: string) => where(c, (x) => x != null && String(x) <= v),
       in: (c: string, v: unknown[]) => where(c, (x) => v.includes(x)),
+      is: (c: string, v: boolean | null) => where(c, (x) => (v === null ? x == null : x === v)),
       not: (c: string, _op: "in" | "is", list: string | null) =>
         where(c, (x) => (list === null ? x != null : !list.replace(/[()]/g, "").split(",").includes(String(x)))),
       or: () => query,
@@ -108,8 +121,15 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     if (db.failOn.has("rpc.post_housing_rent")) return { data: null, error: { message: "db failure" } };
     const held = (db.tables.housing_rent_months ??= []);
     const written: Row[] = [];
+    let changed = 0;
     for (const c of args.p_charges ?? []) {
       const months = c.months as string[];
+      // Migration 296: the stay and the room's price must still be what the plan saw.
+      const seen = c.seen as Row | null | undefined;
+      const stay = (db.tables.housing_assignments ?? []).find((a) => a.id === c.assignment_id);
+      const price = (stay?.housing_rooms as Row | undefined)?.monthly_rent ?? null;
+      if (seen && (!stay || seen.room_rent !== price
+        || ["room_id", "move_in", "move_out", "rent_amount", "rent_period"].some((key) => seen[key] !== stay[key]))) { changed += 1; continue; }
       if (held.some((h) => h.member_id === c.member_id && months.includes(String(h.month)))) continue;
       const payment: Row = {
         id: `new-${(nextId += 1)}`, org_id: args.p_org_id, member_id: c.member_id, payment_item_id: args.p_item_id,
@@ -122,7 +142,22 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       written.push(payment);
     }
     if (written.length > 0) db.writes.push({ client, table: "payments", op: "insert", values: written });
-    return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length }, error: null };
+    return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length - changed, changed }, error: null };
+  }
+
+  // return_team_equipment(), as migration 305 defines it: both tables change or neither does.
+  function returnEquipment(args: { p_org_id?: string; p_assignment_ids?: string[]; p_condition?: string }) {
+    if (db.failOn.has("rpc.return_team_equipment")) return { data: null, error: { message: "db failure" } };
+    const ours = (id: unknown) => (db.tables.sports_equipment ?? []).find((e) => e.id === id && e.org_id === args.p_org_id);
+    const found = (db.tables.sports_equipment_assignments ?? []).filter((a) => (args.p_assignment_ids ?? []).includes(String(a.id)) && ours(a.equipment_id));
+    const open = found.filter((a) => !a.returned_at);
+    for (const a of open) {
+      Object.assign(a, { returned_at: "2027-01-01", condition: args.p_condition });
+      const item = ours(a.equipment_id)!;
+      item.quantity_available = Number(item.quantity_available) + 1;
+    }
+    if (open.length > 0) db.writes.push({ client, table: "sports_equipment_assignments", op: "update", values: { returned_at: "2027-01-01" } });
+    return { data: { found: found.length, returned: open.length }, error: null };
   }
 
   // has_permission(), as migration 101 defines it: the caller's role in
@@ -130,6 +165,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
   // suspended members.
   async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[] }) {
     if (fn === "post_housing_rent") return postRent(args);
+    if (fn === "return_team_equipment") return returnEquipment(args);
     if (fn !== "has_permission") return { data: null, error: { message: `unknown function ${fn}` } };
     if (db.failOn.has("rpc.has_permission")) return { data: null, error: { message: "db failure" } };
     const member = (db.tables.org_members ?? []).find((m) =>

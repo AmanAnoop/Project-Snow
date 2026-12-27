@@ -1,22 +1,8 @@
 import { NextResponse } from "next/server";
 import { moduleOff } from "@/app/api/interchapter/module-off";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function GET() {
   const supabase = await createClient();
@@ -31,7 +17,7 @@ export async function GET() {
     .order("upvotes", { ascending: false })
     .limit(30);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.ideas.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -51,10 +37,8 @@ export async function POST(request: Request) {
   const off = await moduleOff([orgId], "interchapter");
   if (off) return off;
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_events");
+  if (denied) return denied;
 
   const { data: prof } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
 
@@ -72,7 +56,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.ideas.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -98,6 +82,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.ideas.PATCH" });
   return NextResponse.json(data);
 }
