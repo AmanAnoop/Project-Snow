@@ -14,7 +14,7 @@ export async function GET(
 
   const { data: photo } = await supabase
     .from("photos")
-    .select("id, org_id, storage_path, url, caption, media_type, status, do_not_post")
+    .select("id, org_id, storage_path, url, caption, media_type, status, do_not_post, held_for_person")
     .eq("id", photoId)
     .single();
 
