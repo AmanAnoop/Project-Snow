@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
+import { refusalFor, uploadType } from "@/lib/upload-rules";
 import { canUploadPhotos, getOrgPhotoPermissions } from "@/lib/photo-permissions";
-
-const MAX_BYTES = 12 * 1024 * 1024;
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -38,13 +37,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Your chapter restricts photo uploads to officers or the PR team" }, { status: 403 });
   }
 
-  const mime = file.type || "image/jpeg";
-  if (!ALLOWED.has(mime)) {
-    return NextResponse.json({ error: "Unsupported image type" }, { status: 400 });
-  }
-  if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "Image must be under 12 MB" }, { status: 400 });
-  }
+  const refusal = refusalFor(file, "photo");
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+  const mime = uploadType(file, "photo")!;
 
   const name = file instanceof File ? file.name : "upload.jpg";
   const path = `${orgId}/${user.id}/${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
@@ -55,7 +50,7 @@ export async function POST(request: Request) {
     upsert: false,
   });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "photos.upload", fallback: "The photo wasn't uploaded. Try again." });
 
   return NextResponse.json({ storagePath: stored.path, bucket: "photos" }, { status: 201 });
 }

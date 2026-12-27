@@ -14,8 +14,10 @@ import {
   Modal,
   Select,
   Tabs,
-  Textarea,
+  Textarea, ProgressBar,
 } from "@/components/ui";
+import { sendWithProgress } from "@/lib/client/upload";
+import { refusalFor } from "@/lib/upload-rules";
 
 interface SocialAsset {
   id: string;
@@ -70,6 +72,8 @@ export function SocialAssetsClient({ orgId, org }: { orgId: string; org: OrgBran
   const [assets, setAssets] = useState<SocialAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [form, setForm] = useState({ title: "", assetType: "template", content: "", fileUrl: "" });
   const [uploading, setUploading] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -95,13 +99,13 @@ export function SocialAssetsClient({ orgId, org }: { orgId: string; org: OrgBran
         const fd = new FormData();
         fd.append("file", pendingFile);
         fd.append("org_id", orgId);
-        const uploadRes = await fetch("/api/social-assets/upload", { method: "POST", body: fd });
-        const uploadData = await uploadRes.json();
-        if (!uploadRes.ok) {
-          toast.error(uploadData.error ?? "Upload failed");
+        setPercent(0);
+        const uploaded = await sendWithProgress<{ fileUrl: string }>("/api/social-assets/upload", fd, setPercent);
+        if (!uploaded.ok) {
+          setFileProblem(uploaded.error);
           return;
         }
-        fileUrl = uploadData.fileUrl as string;
+        fileUrl = uploaded.data.fileUrl;
       }
 
       const res = await fetch("/api/social-assets", {
@@ -325,13 +329,20 @@ export function SocialAssetsClient({ orgId, org }: { orgId: string; org: OrgBran
             <label className="text-sm font-medium">File (optional)</label>
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+              accept="image/jpeg,image/png,application/pdf"
               className="text-sm"
-              onChange={(e) => setPendingFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                const refusal = file && refusalFor(file, "brandFile");
+                setFileProblem(refusal && file ? `${file.name}: ${refusal}` : null);
+                setPendingFile(refusal ? null : file);
+              }}
             />
             {pendingFile && (
               <p className="text-xs text-muted-foreground">{pendingFile.name} ({Math.round(pendingFile.size / 1024)} KB)</p>
             )}
+            {uploading && pendingFile && <ProgressBar value={percent} ariaLabel={pendingFile.name} />}
+            {fileProblem && <p role="alert" className="text-xs font-medium text-error">{fileProblem}</p>}
           </div>
         </div>
       </Modal>

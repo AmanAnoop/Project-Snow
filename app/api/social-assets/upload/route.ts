@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { refusalFor, uploadType } from "@/lib/upload-rules";
 
-const MAX_BYTES = 15 * 1024 * 1024;
-const ALLOWED = new Set([
-  "image/jpeg", "image/png", "image/webp", "image/gif",
-  "application/pdf",
-]);
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -31,13 +27,9 @@ export async function POST(request: Request) {
 
   if (!member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const mime = file.type || "application/octet-stream";
-  if (!ALLOWED.has(mime)) {
-    return NextResponse.json({ error: "Unsupported file type — use JPG, PNG, GIF, WebP, or PDF" }, { status: 400 });
-  }
-  if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "File must be under 15 MB" }, { status: 400 });
-  }
+  const refusal = refusalFor(file, "brandFile");
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+  const mime = uploadType(file, "brandFile")!;
 
   const name = file instanceof File ? file.name : "asset.bin";
   const path = `${orgId}/${user.id}/${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
