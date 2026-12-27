@@ -30,6 +30,16 @@ SELECT extensions.dblink_exec('a342_one', 'COMMIT');
 SELECT is((SELECT r FROM extensions.dblink_get_result('a342_two') AS t(r text)), NULL, 'and then finds the rider taken');
 SELECT * FROM extensions.dblink_get_result('a342_two') AS t(r text);
 SELECT is((SELECT count(*) FROM ride_runs WHERE event_id = 'a3420000-0000-0000-0000-000000000099'), 1::bigint, 'one car goes');
+-- Someone asks for themselves while a helper asks with the same number, at the same moment.
+SELECT extensions.dblink_exec('a342_one', 'BEGIN');
+SELECT isnt((SELECT r FROM extensions.dblink('a342_one', $$SELECT public.ride_request('a3420000-0000-0000-0000-000000000099', NULL, NULL, repeat('1', 64), 'Pat', '+15550100077', false, 1, '2 Main', 30.1, -96.1)::text$$) AS t(r text)), NULL, 'the first ask goes through');
+SELECT extensions.dblink_send_query('a342_two', $$SELECT public.ride_request('a3420000-0000-0000-0000-000000000099', NULL, NULL, repeat('2', 64), 'Kim', '+15550100077', true, 1, '3 Main', 30.1, -96.1)::text$$);
+SELECT pg_sleep(0.5);
+SELECT is(extensions.dblink_is_busy('a342_two'), 1, 'the helper''s waits for it');
+SELECT extensions.dblink_exec('a342_one', 'COMMIT');
+SELECT throws_ok($$SELECT * FROM extensions.dblink_get_result('a342_two') AS t(r text)$$, 'P0001', NULL, 'and is then told about the open ride');
+SELECT * FROM extensions.dblink_get_result('a342_two', false) AS t(r text);
+SELECT is((SELECT count(*) FROM ride_requests WHERE phone = '+15550100077'), 1::bigint, 'one ride for the phone');
 SELECT extensions.dblink_exec('a342_one', sql) FROM cleanup;
 SELECT is((SELECT count(*) FROM ride_requests), 0::bigint, 'the committed rows are gone');
 SELECT extensions.dblink_disconnect(c) FROM unnest(ARRAY['a342_one', 'a342_two']) AS c;
@@ -93,11 +103,18 @@ SELECT is(pg_temp.asks('guest', '+15550100010', 1, NULL, true), 'asked', 'so doe
 SELECT is(pg_temp.asks('guest', '+15550100010', 1, NULL, true), 'asked', 'asking again after a lost answer');
 SELECT is((SELECT count(*) FROM ride_requests), 2::bigint, 'finds the same ride');
 SELECT is(pg_temp.asks('other phone', '+15550100010'), 'P0001', 'one open ride for each number');
-SELECT is(pg_temp.asks('friend', '+15550100010', 1, NULL, false, true), 'asked', 'but a friend can ask for someone whose phone died');
+SELECT is(pg_temp.asks('friend', '+15550100010', 1, NULL, false, true), 'P0001', 'also when a helper gives it');
+SELECT is(pg_temp.asks('friend', NULL, 1, NULL, false, true), 'asked', 'but a friend can ask for someone without a phone');
+SELECT is(pg_temp.asks('second friend', NULL, 1, NULL, false, true), 'asked', 'and for one more');
+SELECT is(pg_temp.asks('no number', NULL), 'P0001', 'someone asking for themselves gives a number');
+SELECT is(pg_temp.asks('guest', '+15550100010', 1, NULL, true, false, 30.62), 'RD409', 'the same key with another place is refused by name, never taken as the first');
+SELECT is(pg_temp.asks('guest', '+15550100010', 2, NULL, true), 'RD409', 'or with more people');
+SELECT is((SELECT group_size || ' ' || lat FROM ride_requests WHERE rider_name = 'Rider guest'), '1 30.61', 'and the first stays as it was');
+DELETE FROM ride_requests WHERE rider_name = 'Rider second friend';
 SELECT is(pg_temp.asks('big', '+15550100011', 2, NULL, true), 'asked', 'a link counts people, not requests');
 SELECT is(pg_temp.asks('late', '+15550100012', 1, NULL, true), 'P0001', 'and stops at its limit');
 SELECT is(pg_temp.asks('late', '+15550100012'), 'asked', 'after which the code still works');
-SELECT is(length(pg_temp.ask(99, format('ride_request(''a3420000-0000-0000-0000-000000000001'', NULL, NULL, %L, ''No map'', NULL, false, 1, ''Typed by hand'', NULL, NULL)', pg_temp.h('no map')))), 36, 'an address the map couldn''t find still gets a ride, without a phone too');
+SELECT is(length(pg_temp.ask(99, format('ride_request(''a3420000-0000-0000-0000-000000000001'', NULL, NULL, %L, ''No map'', ''+15550100015'', false, 1, ''Typed by hand'', NULL, NULL)', pg_temp.h('no map')))), 36, 'an address the map couldn''t find still gets a ride');
 SELECT is(pg_temp.ask(n, format('ride_request(''a3420000-0000-0000-0000-000000000001'', NULL, NULL, %L, ''x'', NULL, false, 1, ''x'', 30, -96)', pg_temp.h('direct'))), '42501', 'only the server records a request: not person ' || n) FROM unnest(ARRAY[0, 1, 3]) AS n;
 
 -- ── Nobody reads the tables ──────────────────────────────────
@@ -144,7 +161,7 @@ CREATE FUNCTION pg_temp.status(p_token text) RETURNS jsonb LANGUAGE sql AS $$ SE
 SELECT is(pg_temp.status('big') -> 'driver' ->> 'name' || ' ' || (pg_temp.status('big') -> 'driver' ->> 'phone'), 'Dee +15550100020', 'someone in the car sees their driver');
 SELECT is(pg_temp.status('owes') -> 'driver', 'null'::jsonb, 'someone waiting sees no driver');
 SELECT is(pg_temp.status('guest') -> 'driver', 'null'::jsonb, 'nor does someone who is home');
-SELECT ok(pg_temp.status(t)::text !~ ('(Secret street|Rider (?!' || t || '))') AND pg_temp.status(t)::text !~ '\+155501000(06|1)', t || ' gets nobody''s address, phone or name but their own') FROM unnest(ARRAY['owes', 'guest', 'big', 'friend']) AS t;
+SELECT ok(pg_temp.status(t)::text !~ ('(Secret street|Rider) (?!' || t || ')') AND pg_temp.status(t)::text !~ '\+155501000(06|1)', t || ' gets nobody''s address, phone or name but their own') FROM unnest(ARRAY['owes', 'guest', 'big', 'friend']) AS t;
 SELECT is(pg_temp.status('nobody'), NULL, 'a made-up token gets nothing');
 
 -- ── No-show, back in line, cancelling ────────────────────────
