@@ -54,7 +54,7 @@ function SocialPageContent() {
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [generatedCaption, setGeneratedCaption] = useState("");
   const [generatingCaption, setGeneratingCaption] = useState(false);
-  const uploads = useUploads({ kind: "photo", send: sendPhoto });
+  const uploads = useUploads<{ orgId: string; albumId: string }>({ kind: "photo", send: sendPhoto });
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [peopleOf, setPeopleOf] = useState<Photo | null>(null);
@@ -134,25 +134,34 @@ function SocialPageContent() {
     toast.success(`Photo marked as ${status.replace("_", " ")}`);
   }
 
-  async function sendPhoto(file: File, onProgress: (percent: number) => void) {
-    if (!orgId || !selectedAlbum) throw new Error("Open an album first.");
+  // An upload can finish after another album was opened. Only the album it went to is loaded again.
+  const openAlbum = useRef<{ id: string | null; reload: () => Promise<void> }>({ id: null, reload: album.reload });
+  openAlbum.current = { id: selectedAlbum?.id ?? null, reload: album.reload };
+  function reloadIfOpen(albumId: string) {
+    if (openAlbum.current.id === albumId) void openAlbum.current.reload();
+  }
+
+  // Goes by where the photo was picked, never by what is open now.
+  async function sendPhoto(file: File, { orgId: photoOrg, albumId }: { orgId: string; albumId: string }, onProgress: (percent: number) => void) {
     const body = new FormData();
     body.append("file", file);
-    body.append("org_id", orgId);
+    body.append("org_id", photoOrg);
     const stored = await sendWithProgress<{ storagePath: string }>("/api/photos/upload", body, onProgress);
     if (!stored.ok) throw new Error(stored.error);
-    const saved = await mutate("/api/photos", { body: { orgId, albumId: selectedAlbum.id, storagePath: stored.data.storagePath } }, { silent: true, failure: "The photo wasn't saved. Try again." });
+    const saved = await mutate("/api/photos", { body: { orgId: photoOrg, albumId, storagePath: stored.data.storagePath } }, { silent: true, failure: "The photo wasn't saved. Try again." });
     if (!saved.ok) throw new Error(saved.error);
   }
 
   async function uploadPhotos(files: FileList) {
     if (!orgId || !selectedAlbum) return;
-    const { saved } = await uploads.add(Array.from(files));
-    if (saved > 0) void album.reload();
+    const target = { orgId, albumId: selectedAlbum.id };
+    const { saved } = await uploads.add(Array.from(files), target, selectedAlbum.title);
+    if (saved > 0) reloadIfOpen(target.albumId);
   }
 
   async function retryPhoto(id: string) {
-    if (await uploads.retry(id)) void album.reload();
+    const went = await uploads.retry(id);
+    if (went) reloadIfOpen(went.albumId);
   }
 
   async function exportContentPack() {

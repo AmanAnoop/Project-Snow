@@ -14,7 +14,7 @@ export function UploadList({ items, onRetry, onClear }: { items: UploadItem[]; o
         {items.map((item) => (
           <li key={item.id} className="text-sm">
             <div className="flex min-h-9 items-center justify-between gap-3">
-              <span className="min-w-0 truncate">{item.name}</span>
+              <span className="min-w-0 truncate">{item.name} <span className="text-muted-foreground">to {item.place}</span></span>
               {item.state === "saved" && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check size={14} aria-hidden /> Saved</span>}
               {item.state === "waiting" && <span className="shrink-0 text-xs text-muted-foreground">Waiting</span>}
               {item.state === "failed" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onRetry(item.id)} aria-label={`Try again: ${item.name}`}>Try again</Button>}
