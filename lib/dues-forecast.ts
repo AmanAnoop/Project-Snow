@@ -1,3 +1,5 @@
+import { VOID_PAYMENT_STATUSES, type LedgerSummary } from "@/lib/finance-ledger";
+
 export interface PaymentSummary {
   id: string;
   amount: number;
@@ -27,15 +29,14 @@ export interface DuesForecast {
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function computeDuesForecast(payments: PaymentSummary[]): DuesForecast {
-  const duesPayments = payments.filter((p) => !p.category || p.category === "dues" || p.category === "fees");
-
-  const totalExpected = duesPayments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = duesPayments.reduce((s, p) => s + Number(p.paid_amount), 0);
-  const totalOutstanding = Math.max(0, totalExpected - totalCollected);
-  const collectionRate = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
-  const overdueCount = duesPayments.filter((p) => p.status === "overdue").length;
-  const pendingCount = duesPayments.filter((p) => ["pending", "partial"].includes(p.status)).length;
+/**
+ * The totals are the chapter's own (loadDuesTotals), so this page and Dues can't
+ * disagree. Only the months are worked out here, from the same charges: one
+ * that was waived, refunded or cancelled counts for nothing.
+ */
+export function computeDuesForecast(payments: PaymentSummary[], totals: LedgerSummary): DuesForecast {
+  const duesPayments = payments.filter((p) => !(VOID_PAYMENT_STATUSES as readonly string[]).includes(p.status));
+  const pendingCount = Math.max(0, duesPayments.filter((p) => Number(p.paid_amount) < Number(p.amount)).length - totals.overdueCharges);
 
   const now = new Date();
   const months: DuesForecastMonth[] = [];
@@ -43,17 +44,16 @@ export function computeDuesForecast(payments: PaymentSummary[]): DuesForecast {
   for (let i = 0; i < 6; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
     const label = `${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`;
-    const monthStart = new Date(d.getFullYear(), d.getMonth(), 1);
-    const monthEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
     const inMonth = duesPayments.filter((p) => {
       if (!p.due_date) return i === 0;
-      const due = new Date(p.due_date);
-      return due >= monthStart && due <= monthEnd;
+      // A due date is a day, not a moment, so it is compared as written.
+      return p.due_date.slice(0, 7) === month;
     });
 
     const expected = inMonth.reduce((s, p) => s + Number(p.amount), 0);
-    const collected = inMonth.reduce((s, p) => s + Number(p.paid_amount), 0);
+    const collected = inMonth.reduce((s, p) => s + Math.min(Number(p.paid_amount), Number(p.amount)), 0);
     const outstanding = Math.max(0, expected - collected);
 
     months.push({
@@ -66,26 +66,12 @@ export function computeDuesForecast(payments: PaymentSummary[]): DuesForecast {
   }
 
   return {
-    totalExpected: Math.round(totalExpected * 100) / 100,
-    totalCollected: Math.round(totalCollected * 100) / 100,
-    totalOutstanding: Math.round(totalOutstanding * 100) / 100,
-    collectionRate,
-    overdueCount,
+    totalExpected: totals.charged,
+    totalCollected: totals.collected,
+    totalOutstanding: totals.outstanding,
+    collectionRate: totals.collectionRate ?? 0,
+    overdueCount: totals.overdueCharges,
     pendingCount,
     months,
   };
-}
-
-export interface BudgetSyncResult {
-  updated: boolean;
-  duesLineId?: string;
-  previousActual?: number;
-  newActual: number;
-}
-
-/** Sync collected dues from payments into the budget's "Dues income" line actual. */
-export function computeDuesSyncActual(payments: PaymentSummary[]): number {
-  return payments
-    .filter((p) => !p.category || p.category === "dues" || p.category === "fees")
-    .reduce((s, p) => s + Number(p.paid_amount), 0);
 }

@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Button, EmptyState } from "@/components/ui";
+import { Button, EmptyState, ErrorState } from "@/components/ui";
 import { CashFlowForecastPanel } from "@/components/budget/cash-flow-forecast";
 import { DuesForecastPanel } from "@/components/budget/dues-forecast-panel";
 import { computeCashFlowForecast } from "@/lib/cash-flow-forecast";
 import { computeDuesForecast, type PaymentSummary } from "@/lib/dues-forecast";
+import type { LedgerSummary } from "@/lib/finance-ledger";
 import { activeBudgets, normalizeBudgetList, type BudgetRecord } from "@/lib/budget-api";
 
 interface FinanceForecastsSectionProps {
@@ -25,14 +26,19 @@ export function FinanceForecastsSection({
   const [loading, setLoading] = useState(true);
   const [budget, setBudget] = useState<BudgetRecord | null>(null);
   const [payments, setPayments] = useState<PaymentSummary[]>([]);
+  const [totals, setTotals] = useState<LedgerSummary | null>(null);
   const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [budgetRes, paymentsRes] = await Promise.all([
+    const [budgetRes, paymentsRes, duesRes] = await Promise.all([
       fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`),
       fetch(`/api/payments?org_id=${encodeURIComponent(orgId)}`),
+      fetch(`/api/finance/summary?org_id=${encodeURIComponent(orgId)}`),
     ]);
+    const shared = duesRes.ok ? ((await duesRes.json()) as { summary: LedgerSummary; scope: "chapter" | "own" }) : null;
+    // One person's own dues are never shown as the chapter's.
+    setTotals(paymentsRes.ok && shared?.scope === "chapter" ? shared.summary : null);
     if (budgetRes.ok) {
       const list = normalizeBudgetList(await budgetRes.json());
       setBudget(activeBudgets(list)[0] ?? null);
@@ -106,7 +112,7 @@ export function FinanceForecastsSection({
 
   const lines = budget.budget_lines ?? [];
   const cashFlow = computeCashFlowForecast(lines);
-  const dues = computeDuesForecast(payments);
+  const dues = totals && computeDuesForecast(payments, totals);
 
   return (
     <div className="space-y-8">
@@ -122,7 +128,8 @@ export function FinanceForecastsSection({
         </div>
       )}
       <CashFlowForecastPanel forecast={cashFlow} />
-      <DuesForecastPanel forecast={dues} onSyncToBudget={syncBudget} syncing={syncing} />
+      {dues ? <DuesForecastPanel forecast={dues} onSyncToBudget={syncBudget} syncing={syncing} />
+        : <ErrorState title="The dues totals didn't load" description="Nothing is shown, because part of a total would be wrong." onRetry={() => void load()} />}
     </div>
   );
 }

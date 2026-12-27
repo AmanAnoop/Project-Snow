@@ -1,3 +1,4 @@
+import { loadOneMemberDues } from "@/lib/finance-totals";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -11,7 +12,7 @@ import {
   Briefcase, Calendar, ChevronLeft, GraduationCap,
   Heart, Mail, MapPin, Phone, Shield, Star, Users,
 } from "lucide-react";
-import { formatDate, getStatusColor } from "@/lib/utils";
+import { formatCurrency, formatDate, getStatusColor } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/permissions";
 import type { MemberProfile, Payment } from "@/types";
 import {
@@ -38,9 +39,9 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   // Phone, birthday, emergency contacts and notes come from
   // member_private_details: the member themselves and officers only
   // (migration 210).
-  const [memberRes, paymentsRes, rsvpsRes, privateRes, officerRes] = await Promise.all([
+  const [memberRes, money, rsvpsRes, privateRes, officerRes] = await Promise.all([
     supabase.from("member_profiles").select(MEMBER_PUBLIC_COLUMNS).eq("id", id).maybeSingle(),
-    supabase.from("payments").select("amount, paid_amount, status, due_date, created_at").eq("member_id", id).order("due_date", { ascending: false }).limit(10),
+    canSeeSensitive ? loadOneMemberDues(supabase, viewerMembership.orgId, id).then((dues) => ({ dues, failed: false }), () => ({ dues: null, failed: true })) : { dues: null, failed: false },
     supabase.from("event_rsvps").select("id, status, checked_in, events(title, starts_at, type)").eq("member_id", id).order("created_at", { ascending: false }).limit(10),
     supabase.rpc("member_private_details", { p_org_id: viewerMembership.orgId, p_member_ids: [id] }),
     supabase.rpc("is_org_officer", { p_org_id: viewerMembership.orgId }),
@@ -57,11 +58,10 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
     bio?: string; pronouns?: string; interests?: string[];
     instagram_url?: string; linkedin_url?: string; profile_visibility?: string;
   };
-  const payments = (paymentsRes.data ?? []) as Payment[];
   const rsvps = (rsvpsRes.data ?? []) as Array<Record<string, unknown>>;
 
-  const paid = payments.filter((p) => p.status === "paid").reduce((s, p) => s + Number(p.amount), 0);
-  const outstanding = payments.filter((p) => ["pending","overdue"].includes(p.status)).reduce((s, p) => s + (Number(p.amount) - Number(p.paid_amount)), 0);
+  const paid = money.dues?.paid ?? 0;
+  const outstanding = money.dues?.outstanding ?? 0;
   const attendanceCount = rsvps.filter((r) => r.checked_in).length;
   const rsvpCount = rsvps.filter((r) => r.status === "going").length;
 
@@ -179,8 +179,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
             <CardHeader title="Payment summary" icon={<Shield size={16} />} />
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Paid</p><p className="text-sm font-bold text-green-600">${paid.toFixed(0)}</p></div>
-                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Outstanding</p><p className={`text-sm font-bold ${outstanding > 0 ? "text-red-500" : "text-muted-foreground"}`}>${outstanding.toFixed(0)}</p></div>
+                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Paid</p><p className="text-sm font-bold text-green-600">{money.failed ? "—" : formatCurrency(paid)}</p></div>
+                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Outstanding</p><p className={`text-sm font-bold ${outstanding > 0 ? "text-red-500" : "text-muted-foreground"}`}>{money.failed ? "—" : formatCurrency(outstanding)}</p></div>
               </div>
               <Badge label={member.payment_status} color={member.payment_status === "current" ? "green" : "red"} />
             </div>

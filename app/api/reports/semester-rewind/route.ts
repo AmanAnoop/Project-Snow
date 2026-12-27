@@ -1,7 +1,19 @@
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadDuesTotals, loadMoneyLedger } from "@/lib/finance-totals";
+import { formatCurrency } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { collectPages } from "@/lib/cron-auth";
+
+/** The numbers Dues and the budget show. Null for someone who may only see their own charges. Throws when a read fails. */
+async function loadDuesTotalsForReport(supabase: SupabaseClient, orgId: string) {
+  const access = await supabase.rpc("can_view_org_payments", { p_org_id: orgId });
+  if (access.error) throw access.error;
+  if (access.data !== true) return null;
+  const [dues, ledger] = await Promise.all([loadDuesTotals(supabase, orgId), loadMoneyLedger(supabase, orgId)]);
+  return { outstanding: dues.outstanding, received: ledger.totalCollected };
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -21,10 +33,9 @@ export async function GET(request: Request) {
       .eq("org_id", orgId).in("status", ["submitted", "needs_info"]);
     if (!financeAccess) reimbursementQuery.eq("submitted_by", user.id);
 
-    const [org, payments, reimbs, events, rsvps, pnm, tasks, expenses, members, photos] = await Promise.all([
+    const [org, money, reimbs, events, rsvps, pnm, tasks, expenses, members, photos] = await Promise.all([
       supabase.from("organizations").select("name, type").eq("id", orgId).single(),
-      collectPages((first, last) => supabase.from("payments").select("amount, paid_amount, status")
-        .eq("org_id", orgId).order("id").range(first, last)),
+      loadDuesTotalsForReport(supabase, orgId),
       reimbursementQuery,
       supabase.from("events").select("id", { count: "exact", head: true }).eq("org_id", orgId).neq("status", "cancelled"),
       supabase.from("event_rsvps").select("id, events!inner(org_id)", { count: "exact", head: true })
@@ -43,17 +54,14 @@ export async function GET(request: Request) {
     ]);
     if (org.error || reimbs.error || events.error || rsvps.error || photos.error) throw new Error();
 
-    const unpaid = payments
-      .filter((payment) => ["pending", "partial", "overdue"].includes(payment.status))
-      .reduce((sum, payment) => sum + Math.max(0, Number(payment.amount) - Number(payment.paid_amount)), 0);
     const tasksDone = tasks.filter((task) => task.status === "done").length;
     const avgAttendance = members.length
       ? Math.round(members.reduce((sum, member) => sum + Number(member.attendance_rate ?? 0), 0) / members.length)
       : 0;
     const summary = {
-      totalRevenue: payments.reduce((sum, payment) => sum + Number(payment.paid_amount ?? 0), 0),
+      totalRevenue: money?.received ?? null,
       totalExpenses: financeAccess ? expenses.reduce((sum, line) => sum + Number(line.actual ?? 0), 0) : null,
-      unpaidBalances: unpaid,
+      unpaidBalances: money?.outstanding ?? null,
       avgAttendance,
       pnmConversion: pnm.length ? Math.round(pnm.filter((lead) => lead.status === "accepted").length / pnm.length * 100) : null,
       taskCompletion: tasks.length ? Math.round(tasksDone / tasks.length * 100) : 100,
@@ -63,9 +71,9 @@ export async function GET(request: Request) {
       totalCheckIns: rsvps.count ?? 0,
     };
     const rows = [{
-      "Total Revenue": summary.totalRevenue,
+      "Total Revenue": summary.totalRevenue ?? "N/A",
       "Total Expenses": summary.totalExpenses ?? "N/A",
-      "Unpaid Balances": summary.unpaidBalances,
+      "Unpaid Balances": summary.unpaidBalances ?? "N/A",
       "Avg Attendance %": summary.avgAttendance,
       "Events Hosted": summary.eventsHosted,
       "Task Completion %": summary.taskCompletion,
@@ -83,7 +91,7 @@ export async function GET(request: Request) {
       summary,
       attendanceTrend: avgAttendance >= 75 ? "Strong" : avgAttendance >= 50 ? "Moderate" : "Needs improvement",
       recommendations: [
-        unpaid > 0 ? `Collect ${unpaid.toFixed(0)} in outstanding dues before next semester.` : "Dues collection is on track.",
+        ...(money ? [money.outstanding > 0 ? `Collect ${formatCurrency(money.outstanding)} in outstanding dues before next semester.` : "Dues collection is on track."] : []),
         avgAttendance < 75 ? "Focus on attendance incentives and required event reminders." : "Attendance is healthy.",
         tasksDone < tasks.length * 0.8 ? "Close open officer tasks before officer transition." : "Officer tasks largely complete.",
         "Review vendor notes and transition binders for incoming officers.",

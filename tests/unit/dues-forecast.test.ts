@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computeDuesForecast, computeDuesSyncActual, type PaymentSummary } from "@/lib/dues-forecast";
+import { computeDuesForecast as forecastWith, type PaymentSummary } from "@/lib/dues-forecast";
+import { computeLedger } from "@/lib/finance-ledger";
+
+/** With the chapter's own totals for the same charges, as the pages pass them. */
+const computeDuesForecast = (payments: PaymentSummary[]) => forecastWith(payments, computeLedger(payments.map((x) => ({ ...x, member_id: x.id }))).summary);
 
 const p = (o: Partial<PaymentSummary>): PaymentSummary => ({
   id: Math.random().toString(36).slice(2),
@@ -32,14 +36,15 @@ describe("computeDuesForecast", () => {
     expect(f.pendingCount).toBe(1);
   });
 
-  it("ignores non-dues categories", () => {
-    const f = computeDuesForecast([p({ amount: 600 }), p({ amount: 50, category: "merch" })]);
-    expect(f.totalExpected).toBe(600);
+  it("counts every charge, as Dues does, and none that was waived, refunded or cancelled", () => {
+    const f = computeDuesForecast([p({ amount: 600 }), p({ amount: 50, category: "merch" }), p({ category: null }), p({ status: "waived", amount: 999 }), p({ status: "refunded", amount: 999, paid_amount: 999 })]);
+    expect(f.totalExpected).toBe(750);
+    expect(f.months[0].expected).toBe(750);
+    expect(f.pendingCount).toBe(3);
   });
 
-  it("counts uncategorised and fee payments as dues", () => {
-    const f = computeDuesForecast([p({ category: null }), p({ category: "fees" })]);
-    expect(f.totalExpected).toBe(200);
+  it("puts a due date on the first of a month in that month, whatever the time zone", () => {
+    expect(computeDuesForecast([p({ amount: 70, due_date: "2026-11-01" })]).months.map((m) => m.expected)).toEqual([0, 70, 0, 0, 0, 0]);
   });
 
   it("returns a zero rate, not NaN, with no payments", () => {
@@ -66,18 +71,5 @@ describe("computeDuesForecast", () => {
   it("avoids floating point drift in totals", () => {
     const f = computeDuesForecast([p({ amount: 0.1 }), p({ amount: 0.2 })]);
     expect(f.totalExpected).toBe(0.3);
-  });
-});
-
-describe("computeDuesSyncActual (dues income written to the budget)", () => {
-  it("sums collected dues and fees only", () => {
-    expect(
-      computeDuesSyncActual([
-        p({ paid_amount: 600 }),
-        p({ paid_amount: 25, category: "fees" }),
-        p({ paid_amount: 40, category: "merch" }),
-        p({ paid_amount: 10, category: null }),
-      ]),
-    ).toBe(635);
   });
 });
