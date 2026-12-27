@@ -56,5 +56,19 @@ SELECT is(pg_temp.shown(), 'P2,P8', 'chapter mates appear once both allow it');
 SELECT lives_ok($$INSERT INTO greekmatch_messages (match_id, sender_id, body) SELECT id, auth.uid(), 'hi' FROM greekmatch_matches$$,
   'an existing match is not cut off by the choices');
 
+-- Cards by id: a match, whatever the choices now say, and nobody else.
+CREATE FUNCTION pg_temp.by_id(n int) RETURNS bigint LANGUAGE sql AS $$
+  SELECT count(*) FROM public.greekmatch_cards(ARRAY[('c3120000-0000-0000-0000-00000000000' || n)::uuid]);
+$$;
+SELECT is(pg_temp.by_id(6), 1::bigint, 'a match outside your choices is still shown');
+SELECT is(pg_temp.by_id(5), 0::bigint, 'someone who does not fit, and is no match, is not');
+SELECT is(pg_temp.by_id(3), 0::bigint, 'nor someone on another campus');
+SELECT is(pg_temp.by_id(2), 0::bigint, 'nor someone who fits but is no match yet');
+RESET ROLE;
+INSERT INTO greekmatch_matches (user_a_id, user_b_id) VALUES ('c3120000-0000-0000-0000-000000000001', 'c3120000-0000-0000-0000-000000000003');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.by_id(3), 1::bigint, 'a match on another campus is shown by id');
+SELECT is(pg_temp.shown(), 'P2,P8', 'and still not offered to browse');
+
 SELECT * FROM finish();
 ROLLBACK;

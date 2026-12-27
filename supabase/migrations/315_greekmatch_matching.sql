@@ -47,16 +47,22 @@ RETURNS TABLE (user_id uuid, display_name text, age int, bio text, photos text[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT p.user_id,
     CASE WHEN p.show_full_name THEN coalesce(nullif(btrim(account.full_name), ''), p.display_name) ELSE p.display_name END,
-    p.age, p.bio, p.photos, p.major, p.graduation_year, p.interests,
+    date_part('year', age(current_date, born.birth_date))::int, p.bio, p.photos, p.major, p.graduation_year, p.interests,
     coalesce(p.show_org_name, false),
     CASE WHEN p.show_org_name THEN o.name END
   FROM public.greekmatch_profiles p
   JOIN public.organizations o ON o.id = p.org_id
   LEFT JOIN public.profiles account ON account.id = p.user_id
+  LEFT JOIN public.greekmatch_birthdates born ON born.user_id = p.user_id
   WHERE CASE WHEN p_ids IS NULL
       THEN public.greekmatch_suits(p.user_id) AND NOT EXISTS (SELECT 1 FROM public.greekmatch_interactions i
         WHERE i.actor_id = (SELECT auth.uid()) AND i.target_id = p.user_id)
-      ELSE p.user_id = ANY (p_ids) AND public.greekmatch_can_see(p.user_id) END
+      -- A match keeps its card across campuses and changed choices.
+      ELSE p.user_id = ANY (p_ids) AND public.greekmatch_can_see(p.user_id) AND EXISTS (
+        SELECT 1 FROM public.greekmatch_matches m
+        WHERE NOT m.user_a_unmatched AND NOT m.user_b_unmatched
+          AND m.user_a_id = least(p.user_id, (SELECT auth.uid()))
+          AND m.user_b_id = greatest(p.user_id, (SELECT auth.uid()))) END
   ORDER BY p.opted_in_at, p.user_id
   LIMIT greatest(1, least(coalesce(p_limit, 40), 100));
 $$;
