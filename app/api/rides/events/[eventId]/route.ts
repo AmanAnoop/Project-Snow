@@ -1,0 +1,40 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { jsonError, orgRoute } from "@/lib/api/org-route";
+import { normalizePhone } from "@/lib/phone";
+import { eventRoute, withLinks } from "@/lib/rides/officer";
+import { codeForEvent, hashRideSecret } from "@/lib/rides/tokens";
+
+/** The night, for an officer. `rides` is null until rides are turned on for the event. */
+export const GET = orgRoute(eventRoute, async ({ supabase, params }) => {
+  const { data, error } = await supabase.rpc("ride_board", { p_event_id: params.eventId });
+  if (error) throw error;
+  return NextResponse.json({ rides: data ? withLinks(params.eventId, data) : null }, { headers: { "Cache-Control": "no-store" } });
+});
+
+/** Turns rides on for the event, or changes the pickup point and who to call. */
+export const PUT = orgRoute(
+  {
+    ...eventRoute,
+    body: z.object({
+      address: z.string().trim().min(3).max(300), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
+      officerPhone: z.string().trim().max(40).nullish(), newCode: z.boolean().default(false),
+    }),
+  },
+  async ({ supabase, params: { eventId }, body }) => {
+    const phone = body.officerPhone ? normalizePhone(body.officerPhone) : null;
+    if (body.officerPhone && !phone) return jsonError("Enter the officer's phone number with its area code.", 400);
+    const now = await supabase.rpc("ride_board", { p_event_id: eventId });
+    if (now.error) throw now.error;
+    const version = ((now.data as { code_version?: number } | null)?.code_version ?? 0) + (body.newCode || !now.data ? 1 : 0);
+    // Two events tonight could get the same code. The next one is free.
+    for (let next = version; next < version + 5; next += 1) {
+      const { error } = await supabase.rpc("ride_open_event", {
+        p_event_id: eventId, p_address: body.address, p_lat: body.lat, p_lng: body.lng, p_officer_phone: phone, p_code_hash: hashRideSecret(codeForEvent(eventId, next)), p_code_version: next,
+      });
+      if (!error) return NextResponse.json({ saved: true });
+      if (error.code !== "23505") throw error;
+    }
+    return jsonError("Couldn't make a code. Try again.", 503);
+  },
+);
