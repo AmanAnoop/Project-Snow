@@ -24,6 +24,7 @@ const CHOICE_LABEL: Record<BallotChoice, string> = { yes: "Yes", no: "No", absta
 
 export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
   const [votes, setVotes] = useState<BidVoteView[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [isLead, setIsLead] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -32,9 +33,11 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
   const [threshold, setThreshold] = useState("2/3");
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/pnm/bid-votes?org_id=${encodeURIComponent(orgId)}`);
+    const res = await fetch(`/api/pnm/bid-votes?org_id=${encodeURIComponent(orgId)}`).catch(() => new Response(null, { status: 503 }));
+    // A failed load isn't "no votes".
+    setFailed(!res.ok);
     if (!res.ok) {
-      setVotes([]);
+      setVotes((shown) => shown ?? []);
       return;
     }
     const data = (await res.json()) as { votes: BidVoteView[]; isLead: boolean; unavailable?: boolean };
@@ -88,6 +91,15 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
 
   if (votes === null) return <Skeleton className="h-32 w-full" />;
 
+  if (failed && votes.length === 0) {
+    return (
+      <Card padding="sm">
+        <p role="alert" className="text-sm mb-3">Couldn&apos;t load the bid votes.</p>
+        <Button size="sm" variant="secondary" onClick={() => { void load(); }}>Try again</Button>
+      </Card>
+    );
+  }
+
   const open = votes.filter((v) => v.status === "open");
   const past = votes.filter((v) => v.status !== "open");
 
@@ -98,7 +110,7 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
           Each eligible member votes once: yes, no or abstain. Your vote is private to you.
           {isLead
             ? " You can see the counts because you run recruitment. A vote passes when the yes share of yes + no votes reaches the threshold; abstentions don't count either way."
-            : " Results are seen only by the recruitment chair, president and owner."}
+            : " Results are seen only by the people who manage recruitment."}
         </p>
       </Card>
 
