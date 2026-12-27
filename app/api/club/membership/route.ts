@@ -1,8 +1,40 @@
 import { NextResponse } from "next/server";
-import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
+import { dbError, logError } from "@/lib/api/errors";
+import { notify } from "@/lib/notifications";
+import { sendOneEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/invite-links";
+
+const DECISIONS: Record<string, string> = {
+  accepted: "Your application was accepted.",
+  declined: "Your application was not accepted.",
+  waitlisted: "You're on the waiting list.",
+};
+
+/** An alert that can't be sent never undoes the saved application. */
+async function tellOfficers(orgId: string, addedBy: string) {
+  try {
+    await notify({
+      orgId,
+      to: { permission: "edit_roster" },
+      excludeUserIds: [addedBy],
+      type: "general",
+      title: "New membership application",
+      link: "/club/membership",
+    });
+  } catch (e) {
+    logError("club.membership.notify", e);
+  }
+}
+
+/** By email: an applicant has no account here yet. */
+async function tellApplicant(email: unknown, club: string, words: string): Promise<boolean> {
+  if (typeof email !== "string" || !email.includes("@")) return false;
+  const html = `<p style="font-family:sans-serif;font-size:14px;">${escapeHtml(club)}: ${escapeHtml(words)}</p>`;
+  return (await sendOneEmail(email, `Your application to ${club}`, html)).ok;
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -74,6 +106,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return dbError(error, { where: "club.membership.POST" });
+  await tellOfficers(orgId, user.id);
   return NextResponse.json(data);
 }
 
@@ -87,18 +120,28 @@ export async function PATCH(request: Request) {
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("organizations(type)")
+    .select("organizations(type, name)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .not("status", "in", "(removed,pending_invite,suspended)")
     .single();
 
-  const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (getProductId(orgType) !== "club") {
+  const organization = ((m?.organizations as unknown) ?? {}) as { type?: string; name?: string };
+  if (getProductId(String(organization.type ?? "")) !== "club") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const denied = await requirePermission(supabase, orgId, "edit_roster");
   if (denied) return denied;
+
+  // What it was, so a decision is announced once.
+  const { data: before, error: readError } = await supabase
+    .from("club_membership_applications")
+    .select("status")
+    .eq("id", id)
+    .eq("org_id", orgId)
+    .maybeSingle();
+  if (readError) return dbError(readError, { where: "club.membership.PATCH.read" });
+  if (!before) return NextResponse.json({ error: "We couldn't find that application." }, { status: 404 });
 
   const { data, error } = await supabase
     .from("club_membership_applications")
@@ -109,5 +152,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return dbError(error, { where: "club.membership.PATCH" });
-  return NextResponse.json(data);
+  const words = DECISIONS[String(status)];
+  if (!words || before.status === status) return NextResponse.json(data);
+  return NextResponse.json({ ...data, applicantTold: await tellApplicant(data.email, organization.name ?? "the club", words) });
 }

@@ -68,9 +68,11 @@ export default function ClubMembershipPage() {
       body: JSON.stringify({ id, orgId, status }),
     });
     if (res.ok) {
-      toast.success("Status updated");
+      const { applicantTold } = await res.json();
+      if (applicantTold === false) toast("Saved. We couldn't email the applicant, so let them know yourself.");
+      else toast.success(applicantTold ? "Saved and the applicant was emailed" : "Status updated");
       load(orgId);
-    }
+    } else void toastResponseError(res, "Failed to update");
   }
 
   if (!loading && orgType && !isClubOrg(orgType)) {
