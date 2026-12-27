@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { GripVertical, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Button, Card, CardHeader, Input, Modal, Textarea } from "@/components/ui";
+import { Button, Card, CardHeader, Input, Modal, Textarea, useConfirm } from "@/components/ui";
 import type { QuizQuestion } from "@/components/nme/nme-module-modal";
 
 interface ModuleRow {
@@ -13,6 +13,8 @@ interface ModuleRow {
   content: string | null;
   is_required: boolean;
   order_index: number;
+  is_hidden?: boolean;
+  required_when_shown?: boolean | null;
   quiz_questions?: QuizQuestion[];
 }
 
@@ -31,6 +33,7 @@ export function NmeModuleEditor({
   modules: ModuleRow[];
   onSaved: () => void;
 }) {
+  const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ModuleRow | null>(null);
   const [form, setForm] = useState({
@@ -61,7 +64,8 @@ export function NmeModuleEditor({
       title: mod.title,
       description: mod.description ?? "",
       content: mod.content ?? "",
-      isRequired: mod.is_required,
+      // A hidden lesson counts as optional; show the choice that applies when it is shown.
+      isRequired: mod.is_hidden ? (mod.required_when_shown ?? mod.is_required) : mod.is_required,
       orderIndex: mod.order_index,
       quizQuestions: (mod.quiz_questions ?? []).map((q) => ({
         question: q.question,
@@ -126,8 +130,24 @@ export function NmeModuleEditor({
     onSaved();
   }
 
+  async function change(body: Record<string, unknown>) {
+    const res = await fetch("/api/nme/modules", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, ...body }),
+    });
+    if (!res.ok) toast.error((await res.json().catch(() => ({}))).error ?? "That didn't save. Try again.");
+    onSaved();
+  }
+
+  function move(index: number, by: -1 | 1) {
+    const order = modules.map((m) => m.id);
+    [order[index], order[index + by]] = [order[index + by], order[index]];
+    void change({ order });
+  }
+
   async function remove(id: string) {
-    if (!confirm("Delete this module? Member progress will be lost.")) return;
+    if (!(await confirm({ title: "Delete this module?", description: "Everyone's progress in it is lost.", confirmLabel: "Delete module", danger: true }))) return;
     const res = await fetch(`/api/nme/modules?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`, {
       method: "DELETE",
     });
@@ -149,18 +169,26 @@ export function NmeModuleEditor({
         <p className="text-sm text-muted-foreground">No modules yet. Seed defaults or add your own.</p>
       ) : (
         <div className="space-y-2">
-          {modules.map((mod) => (
-            <div key={mod.id} className="flex items-center gap-3 p-3 rounded-lg border border-border">
-              <GripVertical size={14} className="text-muted-foreground flex-shrink-0" />
-              <div className="flex-1 min-w-0">
+          {modules.map((mod, index) => (
+            <div key={mod.id} className="flex flex-wrap items-center gap-2 p-3 rounded-lg border border-border">
+              <div className="flex-1 min-w-[11rem]">
                 <p className="font-medium text-sm">{mod.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  {mod.is_required ? "Required" : "Optional"} · Order {mod.order_index + 1}
+                  {mod.is_hidden ? `Hidden from members · ${mod.required_when_shown ? "required" : "optional"} when shown` : mod.is_required ? "Required" : "Optional"}
                   {(mod.quiz_questions?.length ?? 0) > 0 ? ` · ${mod.quiz_questions!.length} quiz Q` : ""}
                 </p>
               </div>
+              <button aria-label={`Move ${mod.title} up`} type="button" disabled={index === 0} onClick={() => move(index, -1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                <ArrowUp size={16} />
+              </button>
+              <button aria-label={`Move ${mod.title} down`} type="button" disabled={index === modules.length - 1} onClick={() => move(index, 1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
+                <ArrowDown size={16} />
+              </button>
+              <Button size="sm" variant="secondary" onClick={() => change({ id: mod.id, isHidden: !mod.is_hidden })}>
+                {mod.is_hidden ? "Show" : "Hide"}
+              </Button>
               <Button size="sm" variant="secondary" onClick={() => openEdit(mod)}>Edit</Button>
-              <button aria-label="Delete module" type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-1">
+              <button aria-label="Delete module" type="button" onClick={() => remove(mod.id)} className="text-muted-foreground hover:text-red-500 p-2">
                 <Trash2 size={14} />
               </button>
             </div>

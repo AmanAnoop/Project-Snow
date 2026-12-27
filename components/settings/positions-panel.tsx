@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Plus, UserMinus } from "lucide-react";
 import {
-  Badge, Button, EmptyState, ErrorState, Input, Modal, Section, Select, Skeleton, Textarea,
+  Badge, Button, EmptyState, ErrorState, Input, Modal, Section, Select, Skeleton, Textarea, useConfirm
 } from "@/components/ui";
 import { mutate } from "@/lib/client/mutate";
 import { formatInZone } from "@/lib/datetime";
@@ -24,6 +24,7 @@ interface RosterOption {
  * seats here. Advisors can fill ordinary seats.
  */
 export function PositionsPanel({ isAdmin }: { isAdmin: boolean }) {
+  const confirm = useConfirm();
   const { orgId, orgTimeZone, role, userId } = useOrg();
   const { can } = usePermissions();
   const canEdit = isAdmin && POSITION_EDITOR_ROLES.includes(role);
@@ -142,7 +143,7 @@ export function PositionsPanel({ isAdmin }: { isAdmin: boolean }) {
 
   async function endTerm(position: PositionWithHolders, holderId: string, name: string) {
     if (!orgId) return;
-    if (!confirm(`End ${name}'s term as ${position.title} today?`)) return;
+    if (!(await confirm({ title: `End ${name}'s term as ${position.title}?`, description: "They lose what the position lets them do, starting today.", confirmLabel: "End term", danger: true }))) return;
     const r = await mutate("/api/positions/holders", {
       method: "DELETE",
       body: { orgId, holderId },
