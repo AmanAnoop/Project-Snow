@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// `broken` names the table whose write fails.
 const state = vi.hoisted(() => ({ broken: "", orgId: "o1" as string | null, writes: [] as string[] }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -47,5 +48,21 @@ describe("a report from someone with no chapter", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/chapter/i);
     expect(state.writes).toEqual([]);
+  });
+});
+
+describe.each(["report", "block"])("a %s that is saved when the second write fails", (action) => {
+  it("is reported as sent, so nobody sends it twice", async () => {
+    state.broken = "greekmatch_interactions";
+    const res = await send(action);
+    expect(res.status).toBe(200);
+    expect(state.writes).toEqual([action === "report" ? "audit_logs" : "greekmatch_blocks"]);
+  });
+});
+
+describe("a like that can't be saved", () => {
+  it("is still an error", async () => {
+    state.broken = "greekmatch_interactions";
+    expect((await send("like")).status).toBe(500);
   });
 });

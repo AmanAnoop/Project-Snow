@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
-import { dbError } from "@/lib/api/errors";
+import { dbError, logError } from "@/lib/api/errors";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -46,7 +46,13 @@ export async function POST(request: Request) {
     .from("greekmatch_interactions")
     .upsert({ actor_id: user.id, target_id: targetUserId, action }, { onConflict: "actor_id,target_id" });
 
-  if (interactionError) return dbError(interactionError, { where: "greekmatch.interaction", fallback: "That didn't go through. Please try again." });
+  if (interactionError) {
+    // A block or report is already saved: saying it failed would get it sent twice.
+    if (action !== "block" && action !== "report") {
+      return dbError(interactionError, { where: "greekmatch.interaction", fallback: "That didn't go through. Please try again." });
+    }
+    logError("greekmatch.interaction", interactionError);
+  }
 
   let isMatch = false;
 
