@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
       mock.touched.push(table);
       const result = { data: mock.tables[table] ?? [], error: null };
       const query = {
-        select: () => query, eq: () => query, in: () => query, order: () => query,
+        select: () => query, eq: () => query, not: () => query, in: () => query, order: () => query,
         single: async () => ({ data: result.data[0] ?? null, error: null }),
         then: (done: (value: typeof result) => unknown) => Promise.resolve(result).then(done),
       };
