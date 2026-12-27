@@ -20,7 +20,7 @@ interface PaymentPlanRow {
   payment_id: string;
   installments: number;
   installment_amount: number;
-  schedule: Array<{ installment: number; due_date: string; amount: number; status: string }>;
+  schedule: Array<{ installment: number; due_date: string | null; amount: number; status: string }>;
   created_at: string;
   payments: PaymentWithMember | null;
 }
@@ -137,7 +137,7 @@ export default function PaymentPlansPage() {
                 <div className="space-y-1.5">
                   {schedule.map((s) => (
                     <div key={s.installment} className="flex items-center justify-between text-sm py-1 border-b border-border last:border-0">
-                      <span className="text-muted-foreground">Installment {s.installment} · {formatDate(s.due_date)}</span>
+                      <span className="text-muted-foreground">Installment {s.installment}{s.due_date ? ` · ${formatDate(s.due_date)}` : ""}</span>
                       <span className="font-medium">{formatCurrency(s.amount)}</span>
                     </div>
                   ))}

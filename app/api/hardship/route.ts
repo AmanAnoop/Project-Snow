@@ -2,48 +2,22 @@ import { NextResponse } from "next/server";
 import { todayInZone } from "@/lib/datetime";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createClient } from "@/lib/supabase/server";
-import { getMemberRole, requirePermission } from "@/lib/api-org-role";
+import { requirePermission } from "@/lib/api-org-role";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { createNotification } from "@/lib/notifications";
+import { createNotification, notify } from "@/lib/notifications";
 import { dbError, logError } from "@/lib/api/errors";
 import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
 
-/** Who may see and decide hardship requests (besides the requester). Matches the RLS in migration 075. */
-const HARDSHIP_REVIEWER_ROLES = ["owner", "president", "treasurer"];
-
-/** The finance permission, and one of the roles above: the vice president has only the first. */
-async function requireHardshipReviewer(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
-  const denied = await requirePermission(supabase, orgId, "manage_payments");
-  if (denied) return denied;
-  const role = await getMemberRole(supabase, userId, orgId);
-  if (role && HARDSHIP_REVIEWER_ROLES.includes(role)) return null;
-  return NextResponse.json({ error: "Treasurer or president access required" }, { status: 403 });
-}
-
-async function notifyHardshipReviewers(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  orgId: string,
-  requestId: string,
-) {
-  const { data: reviewers } = await supabase
-    .from("org_members")
-    .select("user_id")
-    .eq("org_id", orgId)
-    .in("role", HARDSHIP_REVIEWER_ROLES)
-    .neq("status", "removed");
-  const userIds = [...new Set((reviewers ?? []).map((r) => r.user_id).filter(Boolean) as string[])];
-  await Promise.all(
-    userIds.map((userId) =>
-      createNotification(supabase, {
-        userId,
-        orgId,
-        type: "hardship_request",
-        title: "New dues assistance request",
-        body: "Open Payments → Hardship requests to review it.",
-        link: `/payments/hardship?request=${requestId}`,
-      }),
-    ),
-  );
+/** Tells the people who decide, and nobody else. Migration 360 has the same rule. */
+async function notifyHardshipReviewers(orgId: string, requestId: string) {
+  await notify({
+    orgId,
+    to: { permission: "review_dues_help" },
+    type: "hardship_request",
+    title: "New dues assistance request",
+    body: "Open Payments → Hardship requests to review it.",
+    link: `/payments/hardship?request=${requestId}`,
+  });
 }
 
 export async function GET(request: Request) {
@@ -55,7 +29,7 @@ export async function GET(request: Request) {
   const orgId = searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const denied = await requireHardshipReviewer(supabase, user.id, orgId);
+  const denied = await requirePermission(supabase, orgId, "review_dues_help");
   if (denied) return denied;
 
   const { data, error } = await supabase
@@ -146,7 +120,7 @@ export async function POST(request: Request) {
   // No task is created: tasks are visible to the whole chapter. The request
   // shows up for the treasurer and president under Payments → Hardship, and
   // they get a private notification.
-  await notifyHardshipReviewers(supabase, orgId, requestRow.id);
+  await notifyHardshipReviewers(String(orgId), requestRow.id);
 
 
   await supabase.from("audit_logs").insert({
@@ -172,7 +146,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  const denied = await requireHardshipReviewer(supabase, user.id, String(orgId));
+  const denied = await requirePermission(supabase, String(orgId), "review_dues_help");
   if (denied) return denied;
 
   const { data: existing } = await supabase

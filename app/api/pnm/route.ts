@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { closeoutOn } from "@/lib/recruitment-closeout";
 import { isOfficerConsentSource } from "@/lib/pnm-text-consent";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,6 +21,10 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Closed-out recruits leave the active list while the chapter has closeout on.
+  if (data?.some((l) => l.archived_at) && (await closeoutOn(orgId))) {
+    return NextResponse.json(data.filter((l) => !l.archived_at));
+  }
   return NextResponse.json(data);
 }
 
