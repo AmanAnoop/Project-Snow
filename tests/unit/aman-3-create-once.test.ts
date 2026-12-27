@@ -29,12 +29,6 @@ it("the same task sent twice is one task, and one notification", async () => {
   expect(db.tables.tasks).toHaveLength(1);
   expect(told).toHaveBeenCalledTimes(1);
 });
-it("a second try finishes a task that stopped before its people were saved", async () => {
-  db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: "Ben Cole", assigned_to: "u2" }];
-  expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] })).status).toBe(201);
-  expect(db.tables.tasks).toHaveLength(1);
-  expect(db.tables.task_assignees).toHaveLength(1);
-});
 it("a key that belongs to someone else's task shows nothing of it", async () => {
   db.tables.tasks = [{ id: KEY, org_id: "other-org", created_by: "u9", title: "Private" }];
   const res = await post(addTask, { orgId: ORG, clientKey: KEY, title: "Mine" });
@@ -65,11 +59,6 @@ it("a retry with another person is told what was saved, and nobody new is notifi
   expect(db.tables.tasks).toHaveLength(1);
   expect(db.tables.task_assignees).toHaveLength(1);
   expect(told).toHaveBeenCalledTimes(1);
-});
-it("a try that stopped halfway isn't finished with someone else's name", async () => {
-  db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: "Ana Reyes", assigned_to: "u1" }];
-  expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] })).status).toBe(409);
-  expect(db.tables.task_assignees ?? []).toEqual([]);
 });
 it("a retried poll with other choices, another question or another event is told what was saved", async () => {
   db.tables.events.push({ id: "e2", org_id: ORG });
@@ -102,14 +91,6 @@ it.each([["b1", "b2"], ["b1", "b3"], ["n1", "n2"], ["b1", "n1"]])("a retry that 
   expect(savedIds()).toEqual([first]);
   expect(told).not.toHaveBeenCalled();
 });
-it("a halfway task is not finished when it can't be told which people it was for", async () => {
-  twins();
-  for (const [ids, name, to] of [[["b1", "b2"], "Ben Cole +1 more", "ub1"], [["n2"], "Ben Cole", null]] as const) {
-    db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: name, assigned_to: to }];
-    expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: [...ids] })).status).toBe(409);
-  }
-  expect(savedIds()).toEqual([]);
-});
 it("someone from another chapter, or nobody we know, is never assigned", async () => {
   db.tables.member_profiles.push({ id: "x1", org_id: "other-org", user_id: "ux", full_name: "Ben Cole" });
   for (const id of ["x1", "gone"]) expect((await post(addTask, { orgId: ORG, title: "Book the DJ", assigneeMemberIds: ["m2", id] })).status).toBe(400);
@@ -124,7 +105,7 @@ it("adds nothing and tells nobody when the people can't be saved, and the next t
   const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] };
   db.failOn.add("task_assignees.insert");
   expect((await post(addTask, task)).status).toBe(500);
-  expect([db.tables.tasks, told.mock.calls.length]).toEqual([[], 0]);
+  expect([db.tables.tasks ?? [], told.mock.calls.length]).toEqual([[], 0]);
   db.failOn.clear();
   expect((await post(addTask, task)).status).toBe(201);
   expect(savedIds()).toEqual(["m2"]);
@@ -135,11 +116,37 @@ it("a retry isn't called the same when who it is for can't be read", async () =>
   db.failOn.add("task_assignees.select");
   expect((await post(addTask, task)).status).toBe(500);
 });
-it("changing who a task is for keeps the exact person, and says so when it can't be saved", async () => {
+it("changing who a task is for keeps the exact person", async () => {
   twins();
   await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["b1"] });
   expect((await post(editTask, { id: KEY, assigneeMemberIds: ["b3"] })).status).toBe(200);
-  expect(savedIds()).toEqual(["b3"]);
+  expect([savedIds(), db.tables.tasks[0].assigned_to]).toEqual([["b3"], "ub3"]);
+});
+it("a change that fails leaves the task and the people who were on it", async () => {
+  twins();
+  await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["b1", "b2"] });
+  const before = structuredClone([db.tables.tasks, db.tables.task_assignees]);
   db.failOn.add("task_assignees.insert");
-  expect((await post(editTask, { id: KEY, assigneeMemberIds: ["b1"] })).status).toBe(500);
+  for (const change of [{ assigneeMemberIds: ["b3"] }, { assigneeMemberIds: [] }, { assigneeNames: ["Ben Stone"] }, { title: "Book a band", assigneeMemberIds: ["b3"] }]) {
+    expect((await post(editTask, { id: KEY, ...change })).status).toBe(500);
+    expect([db.tables.tasks, db.tables.task_assignees]).toEqual(before);
+  }
+});
+it("changing only the title leaves the people alone", async () => {
+  await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] });
+  expect((await post(editTask, { id: KEY, title: "Book a band" })).status).toBe(200);
+  expect([savedIds(), db.tables.tasks[0]]).toMatchObject([["m2"], { title: "Book a band", assignee_name: "Ben Cole", assigned_to: "u2" }]);
+});
+it("two overlapping tries are one task with its people, whichever lands first, and each person hears once", async () => {
+  twins();
+  const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["b1", "b3"] };
+  const both = await Promise.all([post(addTask, task), post(addTask, task)]);
+  expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+  expect([db.tables.tasks.length, savedIds()]).toEqual([1, ["b1", "b3"]]);
+  expect(told).toHaveBeenCalledTimes(2);
+  // The same key for someone else at the same moment never replaces or removes what was saved.
+  const [ok, other] = await Promise.all([post(addTask, { ...task, clientKey: OTHER }), post(addTask, { ...task, clientKey: OTHER, assigneeMemberIds: ["b2"] })]);
+  expect([ok.status, other.status].sort()).toEqual([201, 409]);
+  expect(db.tables.tasks).toHaveLength(2);
+  expect(db.writes.filter((w) => w.op === "delete")).toEqual([]);
 });

@@ -35,19 +35,14 @@ export async function insertTaskRow(
   return result;
 }
 
-export async function updateTaskRow(
-  supabase: SupabaseClient,
-  taskId: string,
-  updates: Record<string, unknown>,
-) {
-  let result = await supabase.from("tasks").update(updates).eq("id", taskId).select().single();
-  if (result.error && isOptionalColumnError(result.error.message)) {
-    result = await supabase
-      .from("tasks")
-      .update(stripOptionalColumns(updates))
-      .eq("id", taskId)
-      .select()
-      .single();
-  }
-  return result;
+type Person = { user_id: string | null; member_id: string | null; assignee_name: string };
+
+/** Adds a task and its people together, or neither (migration 362). A key used before answers 23505. */
+export async function createTask(supabase: SupabaseClient, task: Record<string, unknown>, people: Person[]) {
+  return supabase.rpc("create_task", { p_task: task, p_people: people });
+}
+
+/** Changes a task, and its people when they are given, together or not at all. */
+export async function changeTask(supabase: SupabaseClient, taskId: string, changes: Record<string, unknown>, people: Person[] | null) {
+  return supabase.rpc("change_task", { p_task_id: taskId, p_changes: changes, p_people: people });
 }

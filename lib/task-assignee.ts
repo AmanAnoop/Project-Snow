@@ -66,38 +66,16 @@ export async function resolveMembers(supabase: SupabaseClient, orgId: string, me
   });
 }
 
-/** Saves who a task is for. Throws when any part can't be saved. */
-export async function syncTaskAssignees(
-  supabase: SupabaseClient,
-  taskId: string,
-  assignees: ResolvedAssignee[],
-) {
-  const cleared = await supabase.from("task_assignees").delete().eq("task_id", taskId);
-  if (cleared.error) throw cleared.error;
+/** Who a task is for, as the database saves it (migration 362). */
+export function peopleOf(assignees: ResolvedAssignee[]) {
+  return assignees.filter((a) => a.userId || a.memberId).map((a) => ({ user_id: a.userId, member_id: a.memberId, assignee_name: a.assigneeName }));
+}
 
-  const rows = assignees
-    // A member who hasn't signed up yet is kept by their roster entry.
-    .filter((a) => a.userId || a.memberId)
-    .map((a) => ({
-      task_id: taskId,
-      user_id: a.userId,
-      member_id: a.memberId,
-      assignee_name: a.assigneeName,
-    }));
-
-  if (rows.length) {
-    const saved = await supabase.from("task_assignees").insert(rows);
-    if (saved.error) throw saved.error;
-  }
-
-  const primary = assignees[0];
-  if (primary) {
-    const named = await supabase.from("tasks").update({
-      assignee_name: assignees.length > 1
-        ? `${primary.assigneeName} +${assignees.length - 1} more`
-        : primary.assigneeName,
-      assigned_to: primary.userId,
-    }).eq("id", taskId);
-    if (named.error) throw named.error;
-  }
+/** What the task itself says about who it is for: the first person, and how many more. */
+export function namedOn(assignees: ResolvedAssignee[]) {
+  const first = assignees[0];
+  return {
+    assignee_name: first ? (assignees.length > 1 ? `${first.assigneeName} +${assignees.length - 1} more` : first.assigneeName) : null,
+    assigned_to: first?.userId ?? null,
+  };
 }

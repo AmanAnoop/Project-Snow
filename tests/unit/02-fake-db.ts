@@ -160,10 +160,28 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     return { data: { found: found.length, returned: open.length }, error: null };
   }
 
+  // create_task() and change_task(), as migration 362 defines them: the task and its people are saved together or not at all.
+  function saveTask(args: { p_task?: Row; p_task_id?: string; p_changes?: Row; p_people?: Row[] | null }, creating: boolean) {
+    if (db.failOn.has(creating ? "rpc.create_task" : "rpc.change_task") || db.failOn.has("task_assignees.insert")) return { data: null, error: { message: "db failure" } };
+    const tasks = (db.tables.tasks ??= []);
+    if (creating && tasks.some((t) => t.id === args.p_task!.id)) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+    const kept = creating ? null : tasks.find((t) => t.id === args.p_task_id && !(client === "user" && [...(db.hidden ?? []), ...(db.readOnly ?? [])].includes("tasks")));
+    if (!creating && !kept) return { data: null, error: { code: "P0001", message: "This task can't be changed. It may have been removed." } };
+    const task: Row = kept ?? { id: `new-${(nextId += 1)}`, ...args.p_task };
+    if (kept) Object.assign(kept, args.p_changes); else tasks.push(task);
+    db.writes.push({ client, table: "tasks", op: creating ? "insert" : "update", values: creating ? task : args.p_changes! });
+    if (args.p_people) {
+      db.tables.task_assignees = [...(db.tables.task_assignees ?? []).filter((a) => a.task_id !== task.id), ...args.p_people.map((p) => ({ task_id: task.id, ...p }))];
+      db.writes.push({ client, table: "task_assignees", op: "insert", values: args.p_people });
+    }
+    return { data: { ...task }, error: null };
+  }
+
   // has_permission(), as migration 101 defines it: the caller's role in
   // the org plus their seats (`db.seats`), skipping removed, invited and
   // suspended members.
-  async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[] }) {
+  async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[]; p_task?: Row; p_task_id?: string; p_changes?: Row; p_people?: Row[] | null }) {
+    if (fn === "create_task" || fn === "change_task") return saveTask(args, fn === "create_task");
     if (fn === "post_housing_rent") return postRent(args);
     if (fn === "return_team_equipment") return returnEquipment(args);
     if (fn !== "has_permission") return { data: null, error: { message: `unknown function ${fn}` } };
