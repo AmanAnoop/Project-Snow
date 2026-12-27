@@ -33,6 +33,7 @@ import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
 import { fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { ReimbursementThread } from "@/components/reimbursements/reimbursement-thread";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -541,6 +542,18 @@ export default function ReimbursementsPage() {
               <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
             {quick && <ReimbursementTracker r={selected} />}
+            {quick && orgId && (
+              <ReimbursementThread
+                key={selected.id}
+                requestId={selected.id}
+                status={selected.status}
+                isRequester={isMine}
+                onAnswered={(now) => {
+                  if (now) toast.success("Answer sent");
+                  load(orgId);
+                }}
+              />
+            )}
 
             <div className="p-3 rounded-lg border border-border space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Approvals</p>
@@ -617,7 +630,8 @@ export default function ReimbursementsPage() {
                 onChange={(e) => setRejectNotes(e.target.value)}
               />
             )}
-            {selected.rejection_reason && (
+            {/* With the thread, a question shows there; only the reason for a refusal shows here. */}
+            {selected.rejection_reason && (!quick || selected.status === "rejected") && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 text-sm text-red-700">
                 {selected.rejection_reason}
               </div>
