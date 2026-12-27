@@ -33,9 +33,12 @@ SET LOCAL ROLE authenticated;
 DO $$ BEGIN PERFORM pg_temp.sign_in(1); END $$;
 SELECT throws_ok($$SELECT pg_temp.close(false)$$, '42501', NULL, 'refused while the chapter switch is off');
 RESET ROLE;
+-- Only the platform may change a chapter's switches, so act as it: no one signed in.
+SELECT set_config('request.jwt.claims', '', true);
 UPDATE organizations SET settings = '{"platform_modules": {"recruitment_closeout": true}}' WHERE id = 'a368aaaa-0000-0000-0000-000000000000';
 UPDATE platform_settings SET value = value || '{"recruitment_closeout": false}' WHERE key = 'feature_flags';
 SET LOCAL ROLE authenticated;
+DO $$ BEGIN PERFORM pg_temp.sign_in(1); END $$;
 SELECT throws_ok($$SELECT pg_temp.close(false)$$, '42501', NULL, 'and while the platform switch is off');
 RESET ROLE;
 UPDATE platform_settings SET value = value || '{"recruitment_closeout": true}' WHERE key = 'feature_flags';
