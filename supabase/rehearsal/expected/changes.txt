@@ -1,0 +1,4 @@
+added | public.housing_rent_checks |  | 6
+added | public.housing_rent_months |  | 33
+changed | public.payments | updated_at | 12
+changed | public.standards_cases | updated_at | 1
