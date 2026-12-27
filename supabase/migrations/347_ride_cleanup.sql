@@ -1,4 +1,4 @@
--- Safe Rides: private details go on time (#276). Add-only, safe to run twice. Needs 346.
+-- Safe Rides: private details go on time (#276). Add-only, safe to run twice. Needs 345.
 
 -- What stays of a night after 30 days: numbers.
 CREATE TABLE IF NOT EXISTS public.ride_totals (
