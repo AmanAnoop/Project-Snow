@@ -185,7 +185,7 @@ export function TripSeatingPanel({
                           {canManage && (
                             <button
                               type="button"
-                              className="type-small"
+                              className="ds-tap type-small"
                               style={{ marginLeft: 8, color: "var(--color-org-primary)", background: "none", border: 0, cursor: "pointer" }}
                               disabled={busy}
                               onClick={() => post({ action: "assign_rider", memberId: id, driverId: null })}
@@ -204,7 +204,7 @@ export function TripSeatingPanel({
         )}
 
         {canManage && (
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 2fr auto", gap: 8, marginTop: 16, alignItems: "end" }}>
+          <div className="mt-4 grid items-end gap-2 sm:grid-cols-[2fr_1fr_2fr_auto]">
             <Select
               label="New driver"
               value={newDriver.memberId}

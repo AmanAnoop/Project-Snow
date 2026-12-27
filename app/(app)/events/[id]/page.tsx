@@ -22,6 +22,7 @@ import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
+import { EventTripCars } from "@/components/events/event-trip-cars";
 import { RideCard } from "@/components/rides/ride-card";
 import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
@@ -37,10 +38,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/onboarding");
 
-  const [eventRes, rsvpRes, albumRes] = await Promise.all([
+  const [eventRes, rsvpRes, albumRes, tripRes] = await Promise.all([
     supabase.from("events").select("*").eq("id", id).single(),
     supabase.from("event_rsvps").select("id, status, member_id, guest_name, checked_in").eq("event_id", id),
     supabase.from("photo_albums").select("id").eq("event_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    // The trip for this event, if this person may see it.
+    supabase.from("greek_travel_trips").select("id, org_id").eq("event_id", id).order("created_at").limit(1).maybeSingle(),
   ]);
 
   if (eventRes.error || !eventRes.data) notFound();
@@ -196,6 +199,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             </div>
           </section>
           {!isOver && <RideCard eventId={id} />}
+          {!isOver && tripRes.data && String(tripRes.data.org_id) === membership.orgId && <EventTripCars tripId={String(tripRes.data.id)} orgId={membership.orgId} />}
           {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
