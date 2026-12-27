@@ -28,7 +28,7 @@ export const GET = cronJob("forms-due", async (supabase) => {
       const responses = await collectPages((first, last) => supabase.from("form_responses")
         .select("form_id, member_id, forms!inner(org_id, is_required)")
         .eq("forms.org_id", org.id).eq("forms.is_required", true)
-        .in("member_id", batch.map(({ id }) => id)).order("id").range(first, last));
+        .in("member_id", batch.map(({ id }) => id)).is("superseded_at", null).order("id").range(first, last));
       const submitted = new Set(responses.map(({ member_id, form_id }) => `${member_id}:${form_id}`));
       for (const member of batch) {
         const missing = forms.filter((form) => !submitted.has(`${member.id}:${form.id}`));

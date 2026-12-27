@@ -14,6 +14,8 @@ interface FormTemplate {
   description: string | null;
   fields: PublicFormField[];
   due_date: string | null;
+  /** Sent back with the answers, so they always belong to the words shown here. */
+  revision?: string;
 }
 
 export default function PublicFormPage() {
@@ -63,6 +65,7 @@ export default function PublicFormPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           token,
+          formRevision: form.revision,
           submitterName: name,
           submitterEmail: email,
           responses: answers,
@@ -79,7 +82,13 @@ export default function PublicFormPage() {
       return;
     }
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error ?? "Your answers weren't sent. Try again.");
+      const data = (await res.json().catch(() => ({}))) as { error?: string; changed?: boolean };
+      toast.error(data.error ?? "Your answers weren't sent. Try again.");
+      if (data.changed) {
+        // Nothing stays ticked or signed: it was for other words.
+        setAnswers({});
+        await load();
+      }
       return;
     }
     setSubmitted(true);
