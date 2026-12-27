@@ -13,6 +13,8 @@ interface Data {
   org: { id: string; name: string };
   modules: Record<string, unknown>;
   platform: Record<string, boolean>;
+  /** Why a finished feature can't be turned on right now. */
+  notNow?: Record<string, string>;
   history: Array<{ id: string; at: string; by: string; changes: Record<string, unknown> }>;
 }
 const FLAGS_PAGE = "/platform-admin?tab=flags";
@@ -63,6 +65,7 @@ export function ChapterFeatures({ orgId }: { orgId: string }) {
               // Something not ready counts as on only when someone really turned it on, never by default.
               const chosen = f.state === "blocked" ? data.modules[f.key] === true && OPT_IN_MODULES.includes(f.key) : isChosen(f.key, data.modules);
               const platformOff = data.platform[f.key] === false;
+              const notNow = data.notNow?.[f.key];
               return (
                 <li key={f.key} className="space-y-2 py-4">
                   <div className="flex items-start justify-between gap-4">
@@ -74,8 +77,8 @@ export function ChapterFeatures({ orgId }: { orgId: string }) {
                     </div>
                     {f.state === "ready" ? (
                       <button
-                        type="button" role="switch" aria-checked={chosen} aria-label={`${f.name} for ${data.org.name}`} onClick={() => ask({ feature: f, on: !chosen })}
-                        className="flex h-11 w-16 shrink-0 items-center justify-center rounded-full"
+                        type="button" role="switch" disabled={Boolean(notNow) && !chosen} aria-describedby={notNow ? `${f.key}-not-now` : undefined} aria-checked={chosen} aria-label={`${f.name} for ${data.org.name}`} onClick={() => ask({ feature: f, on: !chosen })}
+                        className="flex h-11 w-16 shrink-0 items-center justify-center rounded-full disabled:opacity-50"
                       >
                         <span aria-hidden className={`flex h-7 w-12 items-center rounded-full border p-0.5 transition-colors duration-fast ${chosen ? "justify-end border-ink bg-ink" : "justify-start border-[var(--color-text-tertiary)] bg-bg-subtle"}`}>
                           <span className={`size-5 rounded-full ${chosen ? "bg-ink-foreground" : "bg-[var(--color-text-tertiary)]"}`} />
@@ -84,6 +87,7 @@ export function ChapterFeatures({ orgId }: { orgId: string }) {
                     ) : chosen && f.state === "blocked" && <Button variant="secondary" className="min-h-11" onClick={() => ask({ feature: f, on: false })}>Turn off</Button>}
                   </div>
                   {f.state === "blocked" ? <p className="text-sm text-muted">{f.why}</p> : <Notices feature={f} />}
+                  {notNow && <p id={`${f.key}-not-now`} className="text-sm font-medium">{chosen ? `It is on for this chapter, but look at this: ${notNow}` : notNow}</p>}
                   {f.state === "ready" && <p className="text-sm text-muted">Platform switch: {platformOff ? <>off. <Link className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4" href={FLAGS_PAGE}>Open Feature flags</Link></> : "on"}</p>}
                 </li>
               );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getStoredFeatureFlags, saveFeatureFlags } from "@/lib/platform-feature-flags";
+import { rideCleanupProblem } from "@/lib/rides/cleanup-check";
 import { requirePlatformAdmin } from "@/lib/platform-admin-auth";
 
 export async function GET() {
@@ -24,6 +25,11 @@ export async function PATCH(request: Request) {
   }
 
   const service = await createServiceClient();
+  // Only turning it on is checked, so saving another switch still works while it is on.
+  if ((flags as Record<string, unknown>).safe_rides === true && (await getStoredFeatureFlags(service)).safe_rides !== true) {
+    const problem = await rideCleanupProblem(service);
+    if (problem) return NextResponse.json({ error: problem }, { status: 409 });
+  }
   const result = await saveFeatureFlags(service, flags as Record<string, boolean>);
   if (result.error) return NextResponse.json({ error: result.error }, { status: 500 });
 
