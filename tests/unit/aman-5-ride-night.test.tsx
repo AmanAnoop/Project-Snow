@@ -78,7 +78,7 @@ describe("where the car is", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "I'm here" })); });
     expect(steps()).toEqual(["arrived"]);
   });
-  it.each([[5, "just now"], [42, "40 seconds ago"], [170, "3 minutes ago"]])("%s seconds is %s", (seconds, words) => {
+  it.each([[5, "just now"], [42, "40 seconds ago"], [58, "1 minute ago"], [170, "3 minutes ago"]])("%s seconds is %s", (seconds, words) => {
     expect(lastSeen(new Date(1_000_000_000_000 - seconds * 1000).toISOString(), 1_000_000_000_000)).toBe(words);
   });
   it("shows the words without a map", async () => {

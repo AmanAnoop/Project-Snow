@@ -87,7 +87,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
             {asking.map((d) => (
               <li key={d.id} className="flex min-h-14 flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <span><span className="font-medium">{d.name}</span> <span className="text-muted">{d.car}, {d.seats} seats{d.outside ? `, from ${d.from ?? "outside the chapter"}` : ""}</span></span>
-                <span className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => act("drivers", d.id, "end")}>No</Button><Button size="sm" loading={busy === `approve ${d.id}`} onClick={() => act("drivers", d.id, "approve")}>Approve {d.name}</Button></span>
+                <span className="flex gap-2"><Button className="min-h-11" variant="ghost" onClick={() => act("drivers", d.id, "end")}>No</Button><Button className="min-h-11" loading={busy === `approve ${d.id}`} onClick={() => act("drivers", d.id, "approve")}>Approve {d.name}</Button></span>
               </li>
             ))}
           </ul>
@@ -100,7 +100,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
           {[...waiting, ...missed].map((r) => (
             <li key={r.id} className="flex min-h-14 items-center justify-between gap-2 py-2 text-sm">
               <span><span className="font-medium">{who(r)}</span> <span className="text-muted">{r.status === "no_show" ? "missed their car" : `${minutes(r.requested_at)} min`}{r.front && r.front_reason ? `, first: ${r.front_reason}` : ""}</span></span>
-              <ActionMenu label="More" variant="secondary" items={[
+              <ActionMenu label="More" variant="secondary" className="min-h-11" items={[
                 ...(r.status === "waiting" ? [{ label: "Move to the front", onClick: () => { setReason(""); setFront(r); } }] : []),
                 { label: "Take off the line", onClick: () => { void act("requests", r.id, "cancel"); } },
               ]} />
@@ -124,14 +124,14 @@ export function RideBoard({ eventId }: { eventId: string }) {
                   <span><span className="font-medium">{d.name}</span> <span className="text-muted">{d.car}, {d.seats} seats, {stuck ? "has a problem" : riders.length ? IN_CAR[riders[0].status].toLowerCase() : d.on_duty ? "free" : "on a break"}{spot >= 0 && `. On the map: ${String.fromCharCode(65 + spot)}, last seen ${lastSeen(board.places[spot].seen_at)}`}</span></span>
                   <span className="flex items-center gap-1">
                     {d.phone && <a className="inline-flex min-h-11 items-center px-2 font-medium underline underline-offset-4" href={`tel:${d.phone}`}>Call</a>}
-                    <ActionMenu label="More" variant="secondary" items={[{ label: "Stop this driver", onClick: () => { void act("drivers", d.id, "end"); } }]} />
+                    <ActionMenu label="More" variant="secondary" className="min-h-11" items={[{ label: "Stop this driver", onClick: () => { void act("drivers", d.id, "end"); } }]} />
                   </span>
                 </div>
                 {stuck && <p className="font-medium text-error">{d.name} can&apos;t keep driving. Call them.</p>}
                 {riders.map((r) => (
                   <div key={r.id} className="flex min-h-11 items-center justify-between gap-2 pl-3 text-muted">
                     <span>{who(r)}</span>
-                    {r.status === "picked_up" ? <Button size="sm" variant="ghost" onClick={() => act("requests", r.id, "home")}>{r.name} got home</Button> : null}
+                    {r.status === "picked_up" ? <Button className="min-h-11" variant="ghost" onClick={() => act("requests", r.id, "home")}>{r.name} got home</Button> : null}
                   </div>
                 ))}
               </li>
@@ -153,7 +153,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
       <Modal open={front !== null} onClose={() => setFront(null)} title={`Move ${front?.name ?? ""} to the front?`}
         footer={<Button disabled={!reason.trim()} loading={busy !== null} onClick={async () => { if (front && await act("requests", front.id, "front", { reason: reason.trim() })) setFront(null); }}>Move to the front</Button>}>
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">{["Feels unsafe", "Feels sick", "Alone"].map((r) => <Button key={r} size="sm" variant="secondary" onClick={() => setReason(r)}>{r}</Button>)}</div>
+          <div className="flex flex-wrap gap-2">{["Feels unsafe", "Feels sick", "Alone"].map((r) => <Button key={r} className="min-h-11" variant="secondary" onClick={() => setReason(r)}>{r}</Button>)}</div>
           <Input label="Why" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} hint="Kept with your name. Riders don't see it." />
         </div>
       </Modal>

@@ -37,6 +37,7 @@ import { POST as carMap } from "@/app/api/rides/events/[eventId]/cars/route";
 import { POST as setDriver } from "@/app/api/rides/events/[eventId]/drivers/route";
 import { POST as setRequest } from "@/app/api/rides/events/[eventId]/requests/route";
 import { POST as officerPlaces } from "@/app/api/rides/events/[eventId]/places/route";
+import { GET as summary } from "@/app/api/rides/events/[eventId]/summary/route";
 import { POST as drive } from "@/app/api/rides/events/[eventId]/drive/route";
 import { GET as nights } from "@/app/api/rides/route";
 import { metadata } from "@/app/ride/layout";
@@ -229,6 +230,19 @@ describe("signed out, with a link", () => {
   it.each([["no key", { link: TOKEN, action: "view" }], ["a weak key", { driver: "x", link: TOKEN, action: "view" }], ["someone else's event", { driver: RIDE, link: TOKEN, action: "teleport", eventId: EVENT }]])("refuses %s", async (_what, body) => {
     expect((await outsideDrive(send(body))).status).toBe(400);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("an event's summary", () => {
+  const get = async () => { const res = await summary(new Request("https://t.test/api"), ctx); return [res.status, await res.json()]; };
+  it("is for active members, with the switch on", async () => {
+    db.userId = "u1"; signInAs(db, "general_member", "active", ORG, on);
+    answers.ride_summary = { on: true, drivers: 1, arranged: true, manage: false };
+    expect(await get()).toEqual([200, answers.ride_summary]);
+    for (const [status, settings] of [["active", { settings: {} }], ["suspended", on]] as const) {
+      reset(); db.userId = "u1"; signInAs(db, "general_member", status, ORG, settings);
+      expect((await get())[0]).toBe(403);
+    }
   });
 });
 
