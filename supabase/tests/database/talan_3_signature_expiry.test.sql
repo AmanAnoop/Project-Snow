@@ -74,6 +74,20 @@ SELECT is(pg_temp.signs(2), '11', 'signing after the last day');
 SELECT is(split_part(pg_temp.state(2), ' done', 1), 'completed no end', 'counts, with no end date yet');
 SELECT is(pg_temp.run(1), 0, 'and isn''t ended by the old one');
 
+-- ── 9 pm on the last day, in Chicago ─────────────────────────
+INSERT INTO member_profiles (id, org_id, user_id, full_name, email) VALUES ('a3361000-0000-0000-0000-000000000004', 'a336bbbb-0000-0000-0000-000000000000', 'a3360000-0000-0000-0000-000000000004', 'Chicago', 'c@p336.test');
+CREATE TEMP TABLE last_day AS SELECT (now() AT TIME ZONE 'America/Chicago')::date - 1 AS d;
+GRANT SELECT ON last_day TO authenticated;
+INSERT INTO forms (id, org_id, title, type, fields, signatures_valid_until) SELECT 'a3362000-0000-0000-0000-000000000003', 'a336bbbb-0000-0000-0000-000000000000', 'Travel', 'travel_authorization', '[]', d FROM last_day;
+SELECT is(pg_temp.act(4, 'INSERT INTO form_responses (form_id, member_id, responses, signature, submitted_at) SELECT ''a3362000-0000-0000-0000-000000000003'', ''a3361000-0000-0000-0000-000000000004'', ''{}'', ''data:image/png;base64,x'', (d + time ''21:00'') AT TIME ZONE ''America/Chicago'' FROM last_day')
+  || pg_temp.act(4, 'INSERT INTO sports_waivers (org_id, member_id, waiver_type, status, signed_at, document_url) VALUES (''a336bbbb-0000-0000-0000-000000000000'', ''a3361000-0000-0000-0000-000000000004'', ''travel_authorization'', ''completed'', now(), ''/forms/a3362000-0000-0000-0000-000000000003/fill'')'), '11', 'signed at 9 pm on the last day');
+SELECT is((SELECT (w.expires_at AT TIME ZONE 'UTC')::date FROM sports_waivers w WHERE w.waiver_type = 'travel_authorization'), (SELECT d FROM last_day), 'it ends that day, though it was already the next day in UTC');
+SELECT is(has_signed_travel_authorization('a336bbbb-0000-0000-0000-000000000000', 'a3361000-0000-0000-0000-000000000004', d + 5), false, 'and doesn''t cover a later trip, before the job has run') FROM last_day;
+SELECT is((SELECT status::text FROM sports_waivers WHERE waiver_type = 'travel_authorization'), 'completed', 'which it hasn''t');
+SELECT is(pg_temp.act(4, 'UPDATE forms SET signatures_valid_until = current_date + 90 WHERE id = ''a3362000-0000-0000-0000-000000000003'''), '1', 'moving the form''s last day later');
+SELECT is((SELECT (w.expires_at AT TIME ZONE 'UTC')::date FROM sports_waivers w WHERE w.waiver_type = 'travel_authorization'), (SELECT d FROM last_day), 'doesn''t bring back one that ended');
+SELECT is(expire_signatures('a336bbbb-0000-0000-0000-000000000000', d + 1), 1, 'then the job asks them to sign again, once') FROM last_day;
+
 SELECT ok(pg_temp.act(n, 'SELECT expire_signatures(''a336aaaa-0000-0000-0000-000000000000'', current_date + 99)') = '42501' AND pg_temp.act(n, 'SELECT 1 FROM signature_renewals') = '42501', 'only the server ends signatures and reads who to ask: not person ' || n) FROM unnest(ARRAY[0, 1, 2, 4]) AS n;
 
 SELECT * FROM finish();

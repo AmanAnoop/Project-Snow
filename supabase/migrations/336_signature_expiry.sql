@@ -29,35 +29,15 @@ REVOKE ALL ON public.signature_renewals FROM PUBLIC, anon, authenticated;
 GRANT SELECT, UPDATE ON public.signature_renewals TO service_role;
 COMMENT ON TABLE public.signature_renewals IS 'Server only: the waiver job writes and reads it.';
 
--- The rule from 329, and the form's end date for a waiver the player signed on it.
-CREATE OR REPLACE FUNCTION public.sports_waivers_own_end_date()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE
-  v_until date;
-  v_signed timestamptz;
-BEGIN
-  -- The server, and an officer changing the form's end date (below).
-  IF (SELECT auth.uid()) IS NULL OR pg_trigger_depth() > 1 OR NOT public.is_own_member_profile(NEW.member_id, NEW.org_id) THEN RETURN NEW; END IF;
-
-  SELECT f.signatures_valid_until, r.submitted_at INTO v_until, v_signed
-  FROM public.form_responses r JOIN public.forms f ON f.id = r.form_id
-  WHERE f.org_id = NEW.org_id AND f.type = NEW.waiver_type AND r.member_id = NEW.member_id
-    AND r.superseded_at IS NULL AND btrim(coalesce(r.signature, '')) <> ''
-  ORDER BY r.submitted_at DESC NULLS LAST LIMIT 1;
-
-  IF TG_OP = 'UPDATE' AND OLD.status = 'expired' AND NEW.status = 'completed' AND v_signed IS NULL THEN
-    RAISE EXCEPTION 'This waiver expired. Open its form and sign it again.' USING ERRCODE = '42501';
-  END IF;
-  -- Signed on the form since the last record of it: it ends when the form says.
-  IF NEW.status = 'completed' AND v_signed IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.status <> 'completed' OR OLD.signed_at IS NULL OR v_signed > OLD.signed_at) THEN
-    NEW.expires_at := CASE WHEN v_until >= (v_signed AT TIME ZONE 'UTC')::date THEN v_until::timestamp AT TIME ZONE 'UTC' END;
-  ELSE
-    NEW.expires_at := CASE WHEN TG_OP = 'UPDATE' THEN OLD.expires_at END;
-  END IF;
-  RETURN NEW;
-END;
+-- When a waiver signed with this answer ends, for the rule in 329. Days are the
+-- chapter's own: 9 pm in Chicago on the last day is still the last day.
+CREATE OR REPLACE FUNCTION public.waiver_end_for_answer(p_response_id uuid)
+RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT CASE WHEN f.signatures_valid_until >= (r.submitted_at AT TIME ZONE coalesce(o.timezone, 'America/Chicago'))::date
+    THEN f.signatures_valid_until::timestamp AT TIME ZONE 'UTC' END
+  FROM public.form_responses r JOIN public.forms f ON f.id = r.form_id JOIN public.organizations o ON o.id = f.org_id WHERE r.id = p_response_id;
 $$;
-REVOKE ALL ON FUNCTION public.sports_waivers_own_end_date() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.waiver_end_for_answer(uuid) FROM PUBLIC, anon, authenticated;
 
 -- A new end date on the form moves the waivers people signed on it.
 CREATE OR REPLACE FUNCTION public.forms_move_waiver_end_dates()
@@ -65,7 +45,9 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   UPDATE public.sports_waivers w SET expires_at = NEW.signatures_valid_until::timestamp AT TIME ZONE 'UTC'
   WHERE w.org_id = NEW.org_id AND w.waiver_type = NEW.type AND w.status = 'completed'
-    AND w.document_url = '/forms/' || NEW.id || '/fill';
+    AND w.document_url = '/forms/' || NEW.id || '/fill'
+    -- One that already ended needs a new signature, not a later date.
+    AND (w.expires_at IS NULL OR (w.expires_at AT TIME ZONE 'UTC')::date >= public.org_today(NEW.org_id));
   RETURN NULL;
 END;
 $$;
