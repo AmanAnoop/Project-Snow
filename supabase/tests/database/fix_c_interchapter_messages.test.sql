@@ -1,4 +1,4 @@
--- Messages between two chapters (migration 334).
+-- Messages between two chapters (migration 339).
 -- People: 1 A social chair, 2 B social chair, 3 A member, 4 B member, 5 C owner.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
