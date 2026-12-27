@@ -11,7 +11,7 @@ import { searchRideAddresses } from "@/lib/rides/places";
  * whole party can share one address on the internet, so the limit is roomy.
  */
 export const POST = publicRoute(
-  { name: "ride-places", limit: { limit: 300, windowMs: 60_000 }, body: z.object({ ...rideDoor, q: z.string().max(200) }).refine(oneDoor) },
+  { name: "ride-places", limit: { limit: 1500, windowMs: 60_000 }, body: z.object({ ...rideDoor, q: z.string().max(200) }).refine(oneDoor) },
   async ({ request, body }) => {
     const opened = await openRideEvent(request, body);
     if (opened instanceof Response) return opened;
