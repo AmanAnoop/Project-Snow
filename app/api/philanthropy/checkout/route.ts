@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createPhilanthropyCheckout } from "@/lib/stripe";
+import { dbError } from "@/lib/api/errors";
+import { createPhilanthropyCheckout, DonationRefusedError } from "@/lib/stripe";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isStripeConfigured } from "@/lib/integrations";
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ url: session.url });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Checkout failed";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    if (err instanceof DonationRefusedError) return NextResponse.json({ error: err.reason }, { status: 409 });
+    return dbError(err, { where: "philanthropy.checkout", fallback: "The payment page didn't open. Nothing was charged. Try again." });
   }
 }

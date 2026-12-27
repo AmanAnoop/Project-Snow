@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { requireFinanceOfficer, getServiceDb, ensureSemesterBudgetFromFinance } from "@/lib/finance-api";
 import { loadCardPaymentStatus } from "@/lib/payments/switch";
 
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "finance.setup.POST" });
 
   if (complete && totalBudgetTarget != null) {
     const service = await getServiceDb();
