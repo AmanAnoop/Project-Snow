@@ -12,6 +12,7 @@ import { ProfileHeader } from "@/components/profile/profile-header";
 import { ProfileForm } from "@/components/profile/profile-form";
 import { PrivacySettings } from "@/components/profile/privacy-settings";
 import { GreekMatchSettings, type GreekMatchFormData } from "@/components/profile/greekmatch-settings";
+import { deleteProfile, setPaused } from "@/components/profile/greekmatch-actions";
 import { GreekMatchPhotos } from "@/components/profile/greekmatch-photos";
 import { AccountSettings } from "@/components/account/account-settings";
 
@@ -54,6 +55,7 @@ export default function ProfilePage() {
 
   const [gmSection, setGmSection] = useState<GreekMatchFormData>({
     optedIn: false,
+    paused: false,
     displayName: "",
     birthDate: "",
     birthDateSaved: false,
@@ -146,6 +148,7 @@ export default function ProfilePage() {
         setGmOrgId(String(gmRes.data.org_id ?? "") || null);
         setGmSection({
           optedIn: true,
+          paused: Boolean(gmRes.data.paused) || gmRes.data.is_active === false,
           displayName: String(gmRes.data.display_name ?? ""),
           birthDate: "",
           birthDateSaved: false,
@@ -273,8 +276,6 @@ export default function ProfilePage() {
       same_org_ok: gmSection.sameOrgOk,
       min_age: parseInt(gmSection.minAge),
       max_age: parseInt(gmSection.maxAge),
-      is_active: true,
-      paused: false,
     };
 
     if (!gmSection.birthDateSaved) {
@@ -287,20 +288,26 @@ export default function ProfilePage() {
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     setGmSection((prev) => ({ ...prev, optedIn: true }));
-    toast.success("GreekMatch profile saved! You can now discover matches.");
+    toast.success(gmSection.paused ? "Saved. You're still paused." : "GreekMatch profile saved! You can now discover matches.");
   }
 
-  async function pauseGreekMatch() {
+  async function pauseGreekMatch(paused = true) {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ paused: true }).eq("user_id", userId);
-    toast.success("GreekMatch paused. You won't appear in discovery.");
+    const failure = await setPaused(supabase, userId, paused);
+    if (failure) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, paused }));
+    toast.success(paused ? "GreekMatch paused. You won't appear in discovery." : "You're back in discovery.");
   }
 
-  async function optOutGreekMatch() {
+  async function deleteGreekMatch() {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ is_active: false }).eq("user_id", userId);
-    setGmSection((prev) => ({ ...prev, optedIn: false }));
-    toast.success("You've been removed from GreekMatch.");
+    const failure = await deleteProfile(supabase, userId);
+    if (failure?.startsWith("Couldn't")) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [] }));
+    setGmPhotos([]);
+    setGmOrgId(null);
+    if (failure) toast.error(failure);
+    else toast.success("Your GreekMatch profile is deleted.");
   }
 
   function toggleInterest(interest: string) {
@@ -394,8 +401,9 @@ export default function ProfilePage() {
             onChange={(updates) => setGmSection({ ...gmSection, ...updates })}
             onToggleInterest={toggleGmInterest}
             onSave={saveGreekMatch}
-            onPause={pauseGreekMatch}
-            onOptOut={optOutGreekMatch}
+            onPause={() => pauseGreekMatch(true)}
+            onResume={() => pauseGreekMatch(false)}
+            onDelete={deleteGreekMatch}
           />
         </div>
       )}
