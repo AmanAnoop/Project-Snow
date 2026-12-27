@@ -6,6 +6,8 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 vi.mock("@/hooks/use-org", () => ({
   useOrg: () => ({ orgId: ORG, role: "treasurer", orgTimeZone: "America/Chicago" }),
 }));
+const mayDo = vi.hoisted(() => (permission: string) => ["manage_housing", "handle_repairs"].includes(permission));
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: mayDo, loading: false, role: "treasurer" }) }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: toast }));

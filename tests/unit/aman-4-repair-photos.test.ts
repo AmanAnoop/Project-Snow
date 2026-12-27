@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { can, type Permission, type RoleName } from "@/lib/permissions";
 import { repairPhotoPath } from "@/lib/housing-charges";
 
 type Row = Record<string, unknown>;
@@ -18,6 +19,10 @@ function fakeSupabase() {
   const me = () => (tables.org_members ?? []).find((m) => m.user_id === signedIn);
   return {
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
+    rpc: async (_fn: string, args: { p_org_id: string; p_permission: Permission }) => {
+      const m = me();
+      return { data: Boolean(m && m.org_id === args.p_org_id && m.status === "active" && can(m.role as RoleName, args.p_permission)), error: null };
+    },
     storage: {
       from: (bucket: string) => ({
         upload: async (path: string) => { uploads.push({ bucket, path }); return { data: { path }, error: null }; },
@@ -54,7 +59,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => fakeSupabase(),
   createServiceClient: async () => fakeSupabase(),
 }));
-vi.mock("@/lib/notifications", () => ({ createNotification: async () => {} }));
+vi.mock("@/lib/notifications", () => ({ createNotification: async () => {}, resolveNotifyRecipients: async () => [] }));
 
 import { GET as openPhoto, POST as uploadPhoto } from "@/app/api/housing/maintenance/photo/route";
 import { POST as fileRequest } from "@/app/api/housing/maintenance/route";
