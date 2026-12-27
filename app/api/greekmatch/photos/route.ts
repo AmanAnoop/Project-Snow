@@ -1,30 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { photoDisplayUrl } from "@/lib/photo-access";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { dbError, logError } from "@/lib/api/errors";
+import { cleanImage, MAX_PHOTO_BYTES, ownPhotoPaths, signPhotos } from "@/app/api/greekmatch/photo-files";
 
 const MAX = 6;
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-async function resolveStoredPhotos(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  raw: unknown,
-): Promise<{ paths: string[]; display: string[] }> {
-  if (!Array.isArray(raw)) return { paths: [], display: [] };
-  const paths: string[] = [];
-  const display: string[] = [];
-  for (const p of raw) {
-    const s = String(p);
-    if (s.startsWith("http")) {
-      paths.push(s);
-      display.push(s);
-      continue;
-    }
-    paths.push(s);
-    const url = await photoDisplayUrl(supabase, { storage_path: s });
-    display.push(url ?? s);
-  }
-  return { paths, display };
-}
 
 /** Resolve display URLs for profile photo editor */
 export async function GET() {
@@ -40,8 +20,7 @@ export async function GET() {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  const { display } = await resolveStoredPhotos(supabase, profile?.photos);
-  return NextResponse.json({ photos: display });
+  return NextResponse.json({ photos: await signPhotos(user.id, profile?.photos) });
 }
 
 export async function POST(request: Request) {
@@ -57,44 +36,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "file required" }, { status: 400 });
   }
 
-  const mime = file.type || "image/jpeg";
-  if (!ALLOWED.has(mime)) {
-    return NextResponse.json({ error: "Use JPEG, PNG, or WebP" }, { status: 400 });
+  if (file.size > MAX_PHOTO_BYTES) {
+    return NextResponse.json({ error: "That photo is over 4 MB. Choose a smaller one." }, { status: 413 });
   }
+  // The contents say what it is, not the name or type the browser sent.
+  const clean = cleanImage(Buffer.from(await file.arrayBuffer()));
+  if (!clean) return NextResponse.json({ error: "Use a JPEG, PNG or WebP photo." }, { status: 400 });
 
-  const { data: profile } = await supabase
+  const { data: profile, error: readError } = await supabase
     .from("greekmatch_profiles")
     .select("photos")
     .eq("user_id", user.id)
     .maybeSingle();
+  if (readError) return dbError(readError, { where: "greekmatch.photos.read" });
+  if (!profile) return NextResponse.json({ error: "Save your GreekMatch profile first, then add photos." }, { status: 409 });
 
-  const { paths } = await resolveStoredPhotos(supabase, profile?.photos);
+  const paths = ownPhotoPaths(user.id, profile.photos);
   if (paths.length >= MAX) {
     return NextResponse.json({ error: `Maximum ${MAX} photos` }, { status: 400 });
   }
 
-  const name = file instanceof File ? file.name : "photo.jpg";
-  const path = `greekmatch/${user.id}/${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
-
-  const { error: upErr } = await supabase.storage.from("photos").upload(path, buffer, {
-    contentType: mime,
-  });
-  if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
-
-  const nextPaths = [...paths, path];
+  // Only the server can put a file here (migration 324), under a name it chose.
+  const path = `greekmatch/${user.id}/${randomUUID()}.${clean.ext}`;
+  const service = await createServiceClient();
+  const { error: upErr } = await service.storage.from("photos").upload(path, clean.bytes, { contentType: clean.mime });
+  if (upErr) {
+    logError("greekmatch.photos.upload", upErr);
+    return NextResponse.json({ error: "Couldn't upload that photo. Try again." }, { status: 502 });
+  }
 
   const { data, error } = await supabase
     .from("greekmatch_profiles")
-    .update({ photos: nextPaths })
+    .update({ photos: [...paths, path] })
     .eq("user_id", user.id)
     .select("photos")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    await service.storage.from("photos").remove([path]);
+    return dbError(error, { where: "greekmatch.photos.save" });
+  }
 
-  const { display } = await resolveStoredPhotos(supabase, data?.photos ?? nextPaths);
-  return NextResponse.json({ photos: display, storagePath: path });
+  return NextResponse.json({ photos: await signPhotos(user.id, data?.photos), storagePath: path });
 }
 
 export async function DELETE(request: Request) {
@@ -111,11 +94,11 @@ export async function DELETE(request: Request) {
     .eq("user_id", user.id)
     .single();
 
-  const { paths } = await resolveStoredPhotos(supabase, profile?.photos);
+  const paths = ownPhotoPaths(user.id, profile?.photos);
   if (index < 0 || index >= paths.length) {
     return NextResponse.json({ error: "Invalid index" }, { status: 400 });
   }
-  paths.splice(index, 1);
+  const [removed] = paths.splice(index, 1);
 
   const { data, error } = await supabase
     .from("greekmatch_profiles")
@@ -124,8 +107,11 @@ export async function DELETE(request: Request) {
     .select("photos")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "greekmatch.photos.remove" });
 
-  const { display } = await resolveStoredPhotos(supabase, data?.photos ?? paths);
-  return NextResponse.json({ photos: display });
+  // The file goes too, not only the listing.
+  const { error: gone } = await supabase.storage.from("photos").remove([removed]);
+  if (gone) logError("greekmatch.photos.delete", gone);
+
+  return NextResponse.json({ photos: await signPhotos(user.id, data?.photos ?? paths) });
 }
