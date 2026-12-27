@@ -15,6 +15,7 @@ const step = z.discriminatedUnion("action", [
   z.object({ action: z.literal("leave"), kind, id: uuid, clientKey: uuid }),
   z.object({ action: z.literal("turn_away"), kind, id: uuid, clientKey: uuid, reason: z.string().trim().min(1, "Say why, in a few words.").max(300) }),
   z.object({ action: z.literal("undo"), logId: uuid, clientKey: uuid }),
+  z.object({ action: z.literal("id_checked"), logId: uuid, clientKey: uuid }),
 ]);
 
 /** Who is on the list and how they stand, or only the count. Names only: no phone, email or reason. */
@@ -37,6 +38,7 @@ export const POST = orgRoute({ ...partyEvent, body: step }, async ({ supabase, p
     : body.action === "walk_in" ? ["door_walk_in", { ...at, p_name: body.name, p_override: body.override ?? null }]
     : body.action === "leave" ? ["door_leave", { ...at, p_kind: body.kind, p_target: body.id }]
     : body.action === "turn_away" ? ["door_turn_away", { ...at, p_kind: body.kind, p_target: body.id, p_reason: body.reason }]
+    : body.action === "id_checked" ? ["door_mark_id", { p_event_id: params.eventId, p_log_id: body.logId }]
     : ["door_undo", { ...at, p_log_id: body.logId }];
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw error;

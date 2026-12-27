@@ -12,7 +12,9 @@ export type DoorStep =
   | { action: "walk_in"; name: string; clientKey: string; override?: string }
   | { action: "leave"; kind: DoorKind; id: string; clientKey: string }
   | { action: "turn_away"; kind: DoorKind; id: string; clientKey: string; reason: string }
-  | { action: "undo"; logId: string; clientKey: string };
+  | { action: "undo"; logId: string; clientKey: string }
+  /** Only that an ID was looked at. Never what is on it. */
+  | { action: "id_checked"; logId: string; clientKey: string };
 
 export interface DoorResult extends DoorCounts { result: string; kind?: DoorKind; id?: string; name?: string; log_id?: string }
 
@@ -35,7 +37,7 @@ export function answerFor(r: DoorResult): DoorAnswer {
   const name = r.name ?? null;
   if (r.result === "in") return { state: "in", name, photoUrl: null, points: 0, at: null, row: null };
   if (r.result === "already") return { state: "already", name, photoUrl: null, at: null };
-  if (r.result === "left" || (r.result === "turned_away" && r.log_id)) return { state: "done" };
+  if (r.result === "id_checked" || r.result === "left" || (r.result === "turned_away" && r.log_id)) return { state: "done" };
   if (r.result === "undone") return { state: "undone", changed: true };
   const hold = HOLDS[r.result];
   if (hold) return { state: "hold", name, ...hold };
@@ -46,7 +48,7 @@ export function answerFor(r: DoorResult): DoorAnswer {
 export function notDone(step: DoorStep, r: DoorResult): string | null {
   // Sent again after a lost answer: it had been saved the first time.
   if (r.result === "already" || (step.action === "leave" && r.result === "not_inside")) return null;
-  if (["in", "left", "turned_away", "undone"].includes(r.result) && !(r.result === "turned_away" && step.action !== "turn_away")) return null;
+  if (["in", "left", "turned_away", "undone", "id_checked"].includes(r.result) && !(r.result === "turned_away" && step.action !== "turn_away")) return null;
   const a = answerFor(r);
   return a.state === "hold" ? `${a.title}. ${a.message}` : a.state === "refused" ? a.message : null;
 }

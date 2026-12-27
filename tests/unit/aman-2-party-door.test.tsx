@@ -57,6 +57,16 @@ describe("by name", () => {
     await waitFor(() => expect(inside()).toBe("10"));
     expect(steps[1]).toMatchObject({ action: "undo", logId: "l1" });
   });
+  it("marks only that an ID was checked, in one tap after someone came in", async () => {
+    await show();
+    find("sam");
+    fireEvent.click(screen.getByRole("button", { name: "Let Sam in" }));
+    const mark = await screen.findByRole("button", { name: "ID checked" });
+    answer = () => json({ result: "id_checked", log_id: "l1", ...counts, inside: 11 });
+    fireEvent.click(mark);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "ID checked" })).toBeNull());
+    expect(steps[1]).toEqual({ action: "id_checked", logId: "l1", clientKey: expect.any(String) });
+  });
   it("a double tap is one step", async () => {
     let finish = (_: Response) => {};
     answer = () => new Promise<Response>((done) => { finish = done; });

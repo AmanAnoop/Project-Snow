@@ -31,7 +31,7 @@ export function PartyDoor({ eventId, orgId, userId }: { eventId: string; orgId: 
   const [mode, setMode] = useState<"scan" | "names">("scan");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [last, setLast] = useState<{ logId: string; words: string } | null>(null);
+  const [last, setLast] = useState<{ logId: string; words: string; came: boolean; idChecked?: boolean } | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const [turning, setTurning] = useState<DoorPerson | null>(null);
   const held = useRef<Deciding | null>(null);
@@ -84,7 +84,7 @@ export function PartyDoor({ eventId, orgId, userId }: { eventId: string; orgId: 
     if (stands && r.id) {
       setList((l) => l && { ...l, people: l.people.some((p) => p.id === r.id) ? l.people.map((p) => (p.id === r.id ? { ...p, stands } : p)) : [{ kind: r.kind ?? "guest", id: r.id!, name: r.name ?? "Guest", stands, with: null }, ...l.people] });
     } else if (r.result === "undone") void read();
-    if (r.log_id && words) setLast({ logId: r.log_id, words });
+    if (r.log_id && words) setLast({ logId: r.log_id, words, came: r.result === "in" });
   }, [read]);
 
   // A step that got no answer waits here, in sight, and isn't counted as inside.
@@ -105,7 +105,7 @@ export function PartyDoor({ eventId, orgId, userId }: { eventId: string; orgId: 
     if (!r.ok) {
       if (r.status !== 0) return { state: "refused", message: r.error };
       setStale(true);
-      const what = step.action === "leave" ? "Leaving" : step.action === "turn_away" ? "Turn away" : "Let in";
+      const what = step.action === "id_checked" ? "ID checked" : step.action === "undo" ? "Undo" : step.action === "leave" ? "Leaving" : step.action === "turn_away" ? "Turn away" : "Let in";
       queue.add(`${what}: ${name}`, full);
       return { state: "unknown" };
     }
@@ -142,7 +142,7 @@ export function PartyDoor({ eventId, orgId, userId }: { eventId: string; orgId: 
     else if (answer.state === "already") { signal("hold"); toast(`${name} is already inside`); }
     else if (answer.state === "hold") { signal("hold"); if (held.current) setDeciding(held.current); else toast(`${answer.title}. ${answer.message}`); }
     else if (answer.state === "unknown") { signal("no"); toast.error(`Not saved yet: ${name}. It sends by itself.`); }
-    else if (answer.state === "done") toast.success(step.action === "leave" ? `${name} left` : `${name} was turned away`);
+    else if (answer.state === "done" && step.action !== "id_checked") toast.success(step.action === "leave" ? `${name} left` : `${name} was turned away`);
     else if (answer.state === "refused") { signal("no"); toast.error(answer.message); }
     return answer;
   }
@@ -177,7 +177,8 @@ export function PartyDoor({ eventId, orgId, userId }: { eventId: string; orgId: 
       <NotSaved queue={queue} className="mx-4 mt-2 max-h-48 overflow-y-auto" />
       {last && (
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-1 text-sm">
-          <span className="min-w-0 truncate">{last.words}</span>
+          <span className="min-w-0 flex-1 truncate">{last.words}</span>
+          {last.came && (last.idChecked ? <span className="text-xs text-muted">ID checked</span> : <Button size="sm" variant="secondary" loading={busy === "id"} onClick={() => void tap({ action: "id_checked", logId: last.logId }, last.words, "id").then((a) => { if (a?.state === "done") setLast((l) => (l?.logId === last.logId ? { ...l, idChecked: true } : l)); })}>ID checked</Button>)}
           <Button size="sm" variant="ghost" loading={busy === "undo"} onClick={() => void undo()}>Undo</Button>
         </div>
       )}
