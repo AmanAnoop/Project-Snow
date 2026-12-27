@@ -9,7 +9,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Badge, Button, Card, EmptyState,
+  Badge, Button, Card, EmptyState, ErrorState,
   Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
@@ -61,6 +61,7 @@ export default function ReimbursementsPage() {
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
   // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
@@ -115,16 +116,17 @@ export default function ReimbursementsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load reimbursements");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = ((await res.json()) ?? []) as Reimbursement[];
+      setReimbs(data);
+      setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
+    } catch {
+      setFailed(true);
+      toast.error("The requests didn't load. Try again.");
     }
-    const data = (await res.json()) as Reimbursement[];
-    setReimbs(data ?? []);
-    setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
     setLoading(false);
   }, []);
 
@@ -411,6 +413,8 @@ export default function ReimbursementsPage() {
         <HardshipReviewPanel orgId={orgId} />
       ) : loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && reimbs.length === 0 ? (
+        <ErrorState title="The requests didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Receipt size={24} />}

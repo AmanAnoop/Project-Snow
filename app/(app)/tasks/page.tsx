@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
-import { Badge, Button, Card, EmptyState, Input, Modal,
+import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal,
   PageHeader, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
@@ -30,6 +30,7 @@ export default function TasksPage() {
   const { orgId, userId, orgTimeZone, loading: orgLoading } = useOrg();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("board");
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -51,15 +52,15 @@ export default function TasksPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/tasks?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load tasks");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/tasks?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      setTasks(((await res.json()) ?? []) as Task[]);
+    } catch {
+      setFailed(true);
+      toast.error("The tasks didn't load. Try again.");
     }
-    const data = await res.json();
-    setTasks((data ?? []) as Task[]);
     setLoading(false);
   }, []);
 
@@ -314,7 +315,9 @@ export default function TasksPage() {
         onChange={setTab}
       />
 
-      {tab === "board" ? (
+      {failed && tasks.length === 0 ? (
+        <ErrorState title="The tasks didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
+      ) : tab === "board" ? (
         <TaskKanbanBoard
           columns={columns}
           loading={loading || orgLoading}
