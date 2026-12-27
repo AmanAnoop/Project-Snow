@@ -1,3 +1,4 @@
+import { campaignStatus } from "@/lib/status";
 /**
  * In-memory stand-in for the Supabase clients, used by the 04 (money) tests.
  * Filters are applied for real, reads stop at 1,000 rows like the real
@@ -181,6 +182,16 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
   platform_money_totals(db) {
     const sum = (table: string, column: string) => rows(db, table).reduce((total, r) => total + Number(r[column] ?? 0), 0);
     return { data: [{ payments_received: sum("payments", "paid_amount"), donations_received: sum("donations", "amount") }], error: null };
+  record_offline_donation(db, a) {
+    const campaign = rows(db, "philanthropy_campaigns").find((c) => c.id === a.p_campaign && c.org_id === a.p_org);
+    if (!campaign) return refuse("This campaign does not belong to that chapter.");
+    const zone = String(rows(db, "organizations").find((o) => o.id === a.p_org)?.timezone ?? "America/Chicago");
+    const status = campaignStatus(campaign, zone);
+    if (status !== "active") return { data: { status }, error: null };
+    const id = newId();
+    rows(db, "donations").push({ id, campaign_id: a.p_campaign, org_id: a.p_org, amount: a.p_amount, donor_name: a.p_donor_name });
+    campaign.raised_amount = rows(db, "donations").filter((d) => d.campaign_id === a.p_campaign).reduce((sum, d) => sum + Number(d.amount), 0);
+    return { data: { status: "recorded", donation_id: id, raised: campaign.raised_amount }, error: null };
   },
   record_card_donation(db, a) {
     const campaign = rows(db, "philanthropy_campaigns").find((c) => c.id === a.p_campaign && c.org_id === a.p_org);

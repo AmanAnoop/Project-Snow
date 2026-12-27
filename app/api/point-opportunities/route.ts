@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManagePoints, getOrgRole } from "@/lib/point-access";
+import { dbError } from "@/lib/api/errors";
+import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -11,6 +12,8 @@ export async function GET(request: Request) {
   const activeOnly = new URL(request.url).searchParams.get("active") !== "false";
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
+  if (!(await getMemberRole(supabase, user.id, orgId))) return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
+
   let query = supabase
     .from("point_opportunities")
     .select("*")
@@ -20,7 +23,7 @@ export async function GET(request: Request) {
   if (activeOnly) query = query.eq("active", true);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "point-opportunities" });
   return NextResponse.json(data ?? []);
 }
 
@@ -34,10 +37,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and name required" }, { status: 400 });
   }
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManagePoints(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_points");
+  if (denied) return denied;
 
   const pts = Math.max(1, Math.min(100, parseInt(String(points ?? 1), 10) || 1));
 
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "point-opportunities" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -66,10 +67,8 @@ export async function PATCH(request: Request) {
   const { orgId, id, name, description, points, category, active } = await request.json();
   if (!orgId || !id) return NextResponse.json({ error: "orgId and id required" }, { status: 400 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManagePoints(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_points");
+  if (denied) return denied;
 
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (name !== undefined) updates.name = String(name).trim();
@@ -86,6 +85,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "point-opportunities" });
   return NextResponse.json(data);
 }

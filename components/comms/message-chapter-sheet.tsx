@@ -41,16 +41,18 @@ export interface MessageChapterSheetProps {
   onRetry?: () => void;
   /** Count once more just before posting. Null when the count couldn't be checked. */
   onRecount: () => Promise<ChapterAudience | null>;
-  /** Close this sheet and open the full announcement form, with its audience and text options, carrying what was typed. */
-  onMore: (values: MessageValues) => void;
+  /** What the sheet starts with, such as a message about a new event. Keep it the same while the sheet is open. */
+  initial?: MessageValues;
+  /** Close this sheet and open the full announcement form, with its audience and text options, carrying what was typed. Left out where there is no full form. */
+  onMore?: (values: MessageValues) => void;
   onPosted: () => void;
 }
 
-export function MessageChapterSheet({ open, onClose, orgId, audience, audienceState = "ready", onRetry, onRecount, onMore, onPosted }: MessageChapterSheetProps) {
+export function MessageChapterSheet({ open, onClose, orgId, audience, audienceState = "ready", onRetry, onRecount, initial = EMPTY, onMore, onPosted }: MessageChapterSheetProps) {
   const ready = audience !== null && audienceState === "ready";
   // Moving to the full form while a post is on its way could post it twice.
   const [posting, setPosting] = useState(false);
-  const more = (values: MessageValues) => (
+  const more = (values: MessageValues) => onMore && (
     <Button
       type="button"
       variant="ghost"
@@ -187,7 +189,7 @@ export function MessageChapterSheet({ open, onClose, orgId, audience, audienceSt
       open={open}
       onClose={onClose}
       title="Message the chapter"
-      initial={EMPTY}
+      initial={initial}
       steps={steps}
       submitLabel={ready ? `Post to ${peopleWord(audience.count)}` : "Post"}
       onSubmit={submit}
