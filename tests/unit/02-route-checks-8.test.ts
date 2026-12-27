@@ -17,6 +17,9 @@ import * as contacts from "@/app/api/housing/contacts/route";
 import * as campaigns from "@/app/api/alumni/campaigns/route";
 import * as hours from "@/app/api/club/service-hours/route";
 import { POST as photo } from "@/app/api/photos/upload/route";
+import { POST as savePhoto } from "@/app/api/photos/route";
+import { POST as addAlbum } from "@/app/api/photo-albums/route";
+import { POST as eventPhoto } from "@/app/api/events/gallery/upload/route";
 
 const CLUB = { type: "club" };
 function reset(who_can_upload = "officers_only"): FakeDb {
@@ -74,6 +77,41 @@ describe("what the routes do", () => {
     db.seats = [...seats];
     expect((await hours.POST(request("POST", { orgId: ORG, hours: 2, organizationServed: "Food bank" }))).status).toBeLessThan(400);
     expect(writesTo(db, "club_service_hours")[0].values).toMatchObject({ verified });
+  });
+});
+
+describe("when the chapter's photo rules aren't known", () => {
+  const form = () => {
+    const f = new FormData();
+    f.set("org_id", ORG);
+    f.set("event_id", "e1");
+    f.set("file", new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], "a.jpg", { type: "image/jpeg" }));
+    return new Request("https://t.test/api/x", { method: "POST", body: f });
+  };
+  const paths: Array<[string, () => Promise<Response>]> = [
+    ["uploading a photo", upload],
+    ["uploading to an event", () => eventPhoto(form())],
+    ["saving a photo", () => savePhoto(request("POST", { orgId: ORG, storagePath: `${ORG}/u1/a.jpg` }))],
+    ["adding an album", () => addAlbum(request("POST", { orgId: ORG, title: "Fall" }))],
+  ];
+  const unknown: Array<[string, () => void]> = [
+    ["the read fails", () => { db.failOn.add("organizations.select"); }],
+    ["the chapter isn't found", () => { db.tables.organizations = []; }],
+    ["the saved rule is one we don't know", () => { db.tables.organizations = [{ id: ORG, settings: { photo_permissions: { who_can_upload: "alumni_only" } } }]; }],
+    ["the saved rule is empty", () => { db.tables.organizations = [{ id: ORG, settings: { photo_permissions: { who_can_upload: null } } }]; }],
+  ];
+  it.each(paths.flatMap(([what, call]) => unknown.map(([why, set]) => [what, why, call, set] as const)))("%s asks to try again when %s", async (_what, _why, call, set) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    signInAs(reset("all_members"), "president");
+    set();
+    expect((await call()).status).toBe(503);
+    expect(db.writes).toEqual([]);
+  });
+  it.each(paths)("%s works for a member when the chapter never set any", async (_what, call) => {
+    signInAs(db, "general_member");
+    db.tables.organizations = [{ id: ORG, settings: {} }];
+    // Past the rules, a file this small may still be turned away.
+    expect([403, 503]).not.toContain((await call()).status);
   });
 });
 
