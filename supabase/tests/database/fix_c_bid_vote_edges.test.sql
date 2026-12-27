@@ -35,5 +35,24 @@ SELECT is((SELECT outcome FROM pnm_bid_votes WHERE id = 'a3455000-0000-0000-0000
 SELECT throws_ok($$SELECT * FROM pnm_bid_tally('a3455000-0000-0000-0000-000000000001', 'a345aaaa-0000-0000-0000-000000000000', 'members')$$,
   '42501', NULL, 'the internal count cannot be called');
 
+-- A third vote at two thirds, tied one to one. Its rule can't be loosened, on its own or while closing.
+RESET ROLE;
+INSERT INTO pnm_leads (id, org_id, full_name) VALUES ('a3454000-0000-0000-0000-000000000003', 'a345aaaa-0000-0000-0000-000000000000', 'Recruit 3');
+INSERT INTO pnm_bid_votes (id, org_id, pnm_id, opened_by, threshold_numerator, threshold_denominator) VALUES
+  ('a3455000-0000-0000-0000-000000000003', 'a345aaaa-0000-0000-0000-000000000000', 'a3454000-0000-0000-0000-000000000003', 'a3450000-0000-0000-0000-000000000001', 2, 3);
+INSERT INTO pnm_bid_ballots (org_id, vote_id, voter_id, choice)
+SELECT 'a345aaaa-0000-0000-0000-000000000000', 'a3455000-0000-0000-0000-000000000003', ('a3450000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, c
+FROM (VALUES (1, 'yes'), (3, 'no')) AS p(g, c);
+SELECT throws_ok($$UPDATE pnm_bid_votes SET threshold_numerator = 1, threshold_denominator = 2 WHERE id = 'a3455000-0000-0000-0000-000000000003'$$,
+  '42501', NULL, 'the pass mark cannot change while it is open, even past the API');
+SELECT throws_ok($$UPDATE pnm_bid_votes SET eligibility = 'officers' WHERE id = 'a3455000-0000-0000-0000-000000000003'$$,
+  '42501', NULL, 'nor who may vote');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$UPDATE pnm_bid_votes SET status = 'closed', threshold_numerator = 1, threshold_denominator = 2 WHERE id = 'a3455000-0000-0000-0000-000000000003'$$,
+  '42501', NULL, 'nor in the same step as closing');
+SELECT lives_ok($$UPDATE pnm_bid_votes SET status = 'closed', outcome = 'passed' WHERE id = 'a3455000-0000-0000-0000-000000000003'$$, 'closing the tie');
+SELECT results_eq($$SELECT outcome, yes_count, no_count FROM pnm_bid_votes WHERE id = 'a3455000-0000-0000-0000-000000000003'$$,
+  $$VALUES ('failed'::text, 1, 1)$$, 'a tie fails under the two thirds it opened with');
+
 SELECT * FROM finish();
 ROLLBACK;

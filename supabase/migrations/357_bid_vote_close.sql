@@ -4,6 +4,7 @@
 --     either lands before the count and is in it, or is refused as closed.
 --   * Someone who is no longer eligible when the vote closes (left, removed,
 --     suspended, or out of office in an officers' vote) is not counted.
+--   * Who may vote and what it takes to pass are set at opening and never change.
 --   * A tie has half the votes cast: it passes only where half is enough.
 
 -- One definition of the count, for the live view and the close. Internal.
@@ -67,6 +68,12 @@ CREATE TRIGGER trg_pnm_bid_ballot_while_open BEFORE INSERT ON public.pnm_bid_bal
 CREATE OR REPLACE FUNCTION public.pnm_bid_vote_count_at_close()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  -- Whoever is asking: a new rule means a new vote.
+  IF NEW.eligibility IS DISTINCT FROM OLD.eligibility
+    OR NEW.threshold_numerator IS DISTINCT FROM OLD.threshold_numerator
+    OR NEW.threshold_denominator IS DISTINCT FROM OLD.threshold_denominator THEN
+    RAISE EXCEPTION 'Who can vote and what it takes to pass are set when a vote opens' USING ERRCODE = '42501';
+  END IF;
   IF OLD.status = 'open' AND NEW.status = 'closed' THEN
     SELECT t.yes_votes, t.no_votes, t.abstain_votes, t.eligible_voters
       INTO NEW.yes_count, NEW.no_count, NEW.abstain_count, NEW.eligible_count
