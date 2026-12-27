@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { password, phoneOf, signIn, trySignIn } from "./people.mjs";
-import { NEXT_EVENT } from "../../scripts/seed-full-chapter.mjs";
+import { NEXT_EVENT, SECOND_CHAPTER } from "../../scripts/seed-full-chapter.mjs";
 
 const NO_SUCH_CHAPTER = "11111111-1111-4111-8111-111111111111";
 
@@ -24,7 +24,10 @@ test.describe("dues", () => {
   test("a member sees what they owe, and nobody else's dues", async ({ page }) => {
     await signIn(page, "member");
     await page.goto("/payments");
-    await expect(page.getByText("$300.00").first()).toBeVisible();
+    // This semester: $500 charged, $200 paid. Last semester: $400, all paid.
+    const balance = page.getByRole("region", { name: "Your balance" });
+    await expect(balance.getByText("$300", { exact: true })).toBeVisible();
+    await expect(balance.getByText("$600 of $900 paid")).toBeVisible();
     await expect(page.getByText("Test Member 001")).toHaveCount(0);
     await expect(page.getByText("Outstanding")).toHaveCount(0);
   });
@@ -38,7 +41,10 @@ test.describe("dues", () => {
     const other = await phoneOf(browser, "otherPresident");
     await other.goto("/payments");
     await expect(other.getByText("Everyone is paid up")).toBeVisible();
-    await expect(other.getByText(/Test Member|Test Chapter/)).toHaveCount(0);
+    // The second chapter's name ends with the first one's, so both are matched whole.
+    await expect(other.getByText(SECOND_CHAPTER.name, { exact: true }).first()).toBeAttached();
+    await expect(other.getByText("Test Chapter (fake data)", { exact: true })).toHaveCount(0);
+    await expect(other.getByText(/^Test (Member|Chapter) /)).toHaveCount(0);
   });
 });
 
