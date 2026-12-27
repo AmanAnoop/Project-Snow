@@ -80,6 +80,39 @@ describe.each(clubRoutes)("$name", (route) => {
   });
 });
 
+describe("a candidate belongs to the election's club", () => {
+  beforeEach(() => {
+    db.tables.club_elections.push({ id: "el2", org_id: OTHER_ORG, title: "Theirs", status: "draft" });
+    db.tables.member_profiles = [{ id: "ours", org_id: ORG }, { id: "theirs", org_id: OTHER_ORG }];
+    signInAs(db, "president", "active", ORG, CLUB);
+    // An officer of both clubs, so only the match itself can refuse.
+    db.tables.org_members.push({ id: "m2", org_id: OTHER_ORG, user_id: db.userId, role: "president", status: "active", organizations: CLUB });
+  });
+  const add = (fields: object) => candidates.POST(request("POST", { orgId: ORG, electionId: "el1", displayName: "Someone", ...fields }));
+
+  it("adds a member of the club, or someone who isn't on the roster", async () => {
+    expect((await add({ memberId: "ours" })).status).toBe(200);
+    expect((await add({})).status).toBe(200);
+    expect(db.tables.club_election_candidates).toHaveLength(2);
+  });
+
+  it.each([
+    ["another club's election", { electionId: "el2" }],
+    ["another club's election and member", { electionId: "el2", memberId: "theirs" }],
+    ["another club's member", { memberId: "theirs" }],
+    ["an election that isn't there", { electionId: "gone" }],
+  ])("refuses %s", async (_what, fields) => {
+    expect((await add(fields)).status).toBe(404);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("saves nothing when it can't check", async () => {
+    db.failOn.add("club_elections.select");
+    expect((await add({})).status).toBe(500);
+    expect(db.writes).toEqual([]);
+  });
+});
+
 const memberReads: RouteAccess[] = [
   { name: "read elections", roles: ALL_ROLES, seats: [], anyMember: true, call: () => elections.GET(request("GET", undefined, `?org_id=${ORG}`)) },
   { name: "read the service goal", roles: ALL_ROLES, seats: [], anyMember: true, call: () => serviceGoals.GET(request("GET", undefined, `?org_id=${ORG}`)) },

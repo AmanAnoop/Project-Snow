@@ -25,6 +25,18 @@ export async function POST(request: Request) {
   const denied = await requirePermission(supabase, orgId, "edit_roster");
   if (denied) return denied;
 
+  // The election, and the member when one is picked, have to be this club's. The database checks it too (migration 306).
+  const [election, member] = await Promise.all([
+    supabase.from("club_elections").select("id").eq("id", electionId).eq("org_id", orgId).maybeSingle(),
+    memberId
+      ? supabase.from("member_profiles").select("id").eq("id", memberId).eq("org_id", orgId).maybeSingle()
+      : Promise.resolve({ data: { id: null }, error: null }),
+  ]);
+  const failed = election.error ?? member.error;
+  if (failed) return dbError(failed, { where: "club.elections.candidates.POST" });
+  if (!election.data) return NextResponse.json({ error: "We couldn't find that election in this club." }, { status: 404 });
+  if (!member.data) return NextResponse.json({ error: "We couldn't find that member in this club." }, { status: 404 });
+
   const { data, error } = await supabase
     .from("club_election_candidates")
     .insert({
