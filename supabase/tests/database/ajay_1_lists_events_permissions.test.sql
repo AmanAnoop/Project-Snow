@@ -22,6 +22,7 @@ INSERT INTO events (id, org_id, title, type, starts_at, status) VALUES
   ('a3074000-0000-0000-0000-000000000001', 'a307aaaa-0000-0000-0000-000000000000', 'Dinner', 'other', now() + interval '5 days', 'upcoming'), ('a3074000-0000-0000-0000-000000000002', 'a307aaaa-0000-0000-0000-000000000000', 'Draft', 'other', now() + interval '6 days', 'draft');
 
 -- One row in each table, and who adds, changes and removes.
+-- Adding a photo request follows the rule for members, which this doesn't change.
 CREATE TEMP TABLE rules (tbl text, cols text, vals text, col text, adds int[], changes int[], removes int[]);
 INSERT INTO rules VALUES
   ('vendors', 'name, category', $v$'Bus', 'transport'$v$, 'name', '{1,2,3,4,9}', '{1,2,3,4,9}', '{1,2,3,4,9}'),
@@ -30,7 +31,7 @@ INSERT INTO rules VALUES
   ('collab_posts', 'partner_org_name, title', $v$'Phi', 'Mixer'$v$, 'title', '{1,2,3,4,11}', '{1,2,3,4,11}', '{1,2,3,4,11}'),
   ('pr_compliance_reviews', 'checklist', $v$'[]'$v$, 'checklist', '{1,2,3,4,11}', '{1,2,3,4,11}', '{1,2,3,4,11}'),
   ('event_photo_prompt_batches', 'event_id, prompts', $v$'a3074000-0000-0000-0000-000000000001', '[]'$v$, 'prompts', '{1,2,3,4,12}', '{1,2,3,4,12}', '{1,2,3,4,12}'),
-  ('photo_requests', 'description, category', $v$'Group photo', 'event'$v$, 'description', '{1,2,3,4,5,9,10,11,12}', '{1,2,3,4,12}', '{}'),
+  ('photo_requests', 'description, category', $v$'Group photo', 'event'$v$, 'description', '{1,2,3,4,5,6,9,10,11,12}', '{1,2,3,4,12}', '{}'),
   ('risk_checklists', 'event_id', $v$'a3074000-0000-0000-0000-000000000002'$v$, 'org_id', '{1,2,3,4,10}', '{1,2,3,4,10}', '{1,2,3,4,10}'),
   ('event_debriefs', 'event_id, submitted_by', $v$'a3074000-0000-0000-0000-000000000001', auth.uid()$v$, 'went_well', '{1,2,3,4,10}', '{1,2,3,4,10}', '{}');
 
