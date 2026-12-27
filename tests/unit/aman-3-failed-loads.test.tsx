@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { ComponentType } from "react";
 import { ConfirmProvider } from "@/components/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,4 +76,30 @@ it("every main part of the app has its own loading and error screen", () => {
   for (const part of ["dashboard", "roster", "payments", "events", "tasks", "documents", "forms", "chats", "reimbursements", "standards", "risk", "budget", "finance", "alumni", "housing", "settings", "pnm", "nme", "notifications", "study-hours", "governance", "sports", "club", "profile", "feed", "engagement", "health", "reports"]) {
     for (const file of ["loading", "error"]) expect([part, file, existsSync(`app/(app)/${part}/${file}.tsx`)]).toEqual([part, file, true]);
   }
+});
+
+describe("a refresh that fails while older rows are shown", () => {
+  const TASK = { id: "t1", title: "Book the DJ", status: "todo", priority: "low", due_date: null, tags: [], assignees: [] };
+  it("keeps them, says they may be old until a refresh works, and offers another try", async () => {
+    reply = (url) => (url.startsWith("/api/tasks") ? Response.json([TASK]) : empty());
+    const { default: Page } = await import("@/app/(app)/tasks/page");
+    render(<ConfirmProvider><Page /></ConfirmProvider>);
+    await screen.findAllByText("Book the DJ");
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+    // Saving works, and the refresh after it doesn't.
+    fireEvent.click(screen.getByRole("button", { name: /New task/ }));
+    fireEvent.change(await screen.findByPlaceholderText("What needs to be done?"), { target: { value: "Send invites" } });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (init?.method ? Response.json({ id: "t2" }) : url.startsWith("/api/tasks") ? broken() : empty()));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create" })); });
+    expect(await screen.findByText(/This list may be out of date/)).toBeTruthy();
+    expect(screen.getAllByText("Book the DJ").length).toBeGreaterThan(0);
+    vi.stubGlobal("fetch", async (url: string) => (url.startsWith("/api/tasks") ? Response.json([TASK]) : empty()));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    await waitFor(() => expect(screen.queryByText(/may be out of date/)).toBeNull());
+  });
+  it("every list that can fail has the notice", () => {
+    for (const page of ["tasks", "documents", "forms", "reimbursements", "notifications", "risk", "standards", "alumni", "study-hours"]) {
+      expect([page, readFileSync(`app/(app)/${page}/page.tsx`, "utf8").includes("<OutOfDate ")]).toEqual([page, true]);
+    }
+  });
 });

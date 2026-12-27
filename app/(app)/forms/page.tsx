@@ -20,7 +20,7 @@ import { useOrg } from "@/hooks/use-org";
 import {
   Badge, Button, Card
 , EmptyState, ErrorState, Input,
-  Modal, PageHeader, Select, StatCard, Tabs, useConfirm
+  Modal, PageHeader, Select, StatCard, Tabs, useConfirm, OutOfDate,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 
@@ -334,6 +334,7 @@ export default function FormsPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && forms.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       <div className="grid grid-cols-3 gap-3">
         <StatCard title="Active forms" value={forms.length} icon={<ClipboardList size={18} />} />

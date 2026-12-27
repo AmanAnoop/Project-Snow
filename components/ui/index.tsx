@@ -6,7 +6,7 @@ export { Badge, badgeVariants } from "./badge";
 export { Card, CardHeader, Section } from "./card";
 export { Input, SearchInput, Select, Textarea } from "./field";
 export { Avatar, AvatarStack, MemberIdentity, avatarHue, avatarInitials, type AvatarProps } from "./avatar";
-export { Alert, CardsSkeleton, EmptyState, ErrorState, LoadView, PageSkeleton, ProgressBar, RowsSkeleton, Skeleton, Spinner } from "./feedback";
+export { Alert, CardsSkeleton, EmptyState, ErrorState, LoadView, OutOfDate, PageSkeleton, ProgressBar, RowsSkeleton, Skeleton, Spinner } from "./feedback";
 export { PageHeader, StatCard, Tabs } from "./layout";
 export { Table } from "./table";
 export { ActionMenu, Modal } from "./modal";
