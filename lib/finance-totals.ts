@@ -13,6 +13,7 @@ import { fetchAllRows } from "@/lib/supabase/paging";
  * | ----------------------------------- | ---------------- |
  * | Charged, collected, owed, overdue   | loadDuesTotals   |
  * | The same for each member            | loadMemberDues   |
+ * | The same, or null without access    | loadDuesTotalsIfAllowed |
  * | Received, reimbursed                | loadMoneyLedger  |
  * | Donated                             | loadCampaignGiving |
  * | Spent from the bank account         | loadBankSpending |
@@ -39,6 +40,48 @@ export async function loadDuesTotals(supabase: SupabaseClient, orgId: string): P
 /** The same rules for each member who has a charge. */
 export async function loadMemberDues(supabase: SupabaseClient, orgId: string): Promise<LedgerMemberBalance[]> {
   return (await loadFinanceSnapshot(supabase, orgId)).members;
+}
+
+/** The same rules for one member. Null when they were never charged. */
+export async function loadOneMemberDues(supabase: SupabaseClient, orgId: string, memberId: string): Promise<LedgerMemberBalance | null> {
+  return (await loadMemberDues(supabase, orgId)).find((m) => m.memberId === memberId) ?? null;
+}
+
+export type VisibleMemberDues = { state: "shown"; dues: LedgerMemberBalance | null } | { state: "hidden" } | { state: "failed" };
+
+/**
+ * One member's dues, for their page. The database leaves out charges a person
+ * may not see, so an empty answer proves nothing: whether they may see them is
+ * asked first. "shown" with no dues means the member was really never charged.
+ */
+export async function loadVisibleMemberDues(supabase: SupabaseClient, orgId: string, memberId: string, isSelf: boolean): Promise<VisibleMemberDues> {
+  try {
+    if (!isSelf) {
+      const access = await supabase.rpc("can_view_org_payments", { p_org_id: orgId });
+      if (access.error) throw access.error;
+      if (access.data !== true) return { state: "hidden" };
+    }
+    return { state: "shown", dues: await loadOneMemberDues(supabase, orgId, memberId) };
+  } catch (err) {
+    console.error("[finance] a member's dues", (err as { code?: string })?.code ?? "failed");
+    return { state: "failed" };
+  }
+}
+
+/**
+ * The chapter's dues for a page that everyone may open. Someone who may only
+ * see their own charges gets null, and so does a read that failed: part of a
+ * total is never shown as the total.
+ */
+export async function loadDuesTotalsIfAllowed(supabase: SupabaseClient, orgId: string): Promise<LedgerSummary | null> {
+  const access = await supabase.rpc("can_view_org_payments", { p_org_id: orgId });
+  if (access.error || access.data !== true) return null;
+  try {
+    return await loadDuesTotals(supabase, orgId);
+  } catch (err) {
+    console.error("[finance] dues totals", (err as { code?: string })?.code ?? "failed");
+    return null;
+  }
 }
 
 /**

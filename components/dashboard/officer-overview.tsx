@@ -26,7 +26,7 @@ export interface OverviewAnnouncement {
 }
 
 const rowLink = "flex min-h-11 items-center gap-3 border-b border-border py-2 text-sm no-underline transition-colors duration-fast hover:bg-bg-subtle";
-const quietLink = "text-xs font-medium text-muted no-underline hover:text-foreground";
+const quietLink = "ds-tap text-xs font-medium text-muted no-underline hover:text-foreground";
 
 function dateParts(iso: string, timeZone?: string) {
   const d = new Date(iso);

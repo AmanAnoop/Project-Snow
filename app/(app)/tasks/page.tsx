@@ -8,7 +8,7 @@ import {
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal,
-  PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
+  PageHeader, Select, StatCard, Tabs, Textarea, useConfirm, OutOfDate,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { isPastDateKey } from "@/lib/datetime";
@@ -292,6 +292,7 @@ export default function TasksPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && tasks.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       {overdue.length > 0 && (
         <div className="ds-alert ds-alert-error flex items-center gap-2 text-sm">

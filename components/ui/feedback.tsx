@@ -66,6 +66,20 @@ export function EmptyState({ icon, title, description, action, className }: Empt
   );
 }
 
+/**
+ * When a refresh failed and what is on the screen is from before. Stays until
+ * a refresh works, because a message that disappears is easy to miss.
+ */
+export function OutOfDate({ show, onRetry, what = "This list" }: { show: boolean; onRetry: () => void; what?: string }) {
+  if (!show) return null;
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 rounded-card border border-warning px-4 py-1 text-sm">
+      <span className="py-2 font-medium text-foreground">{what} may be out of date. The last refresh didn&apos;t work.</span>
+      <button type="button" onClick={onRetry} className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4">Try again</button>
+    </div>
+  );
+}
+
 /** Use when loading failed. Always offers a way to try again. */
 export function ErrorState({ title = "Could not load this", description, onRetry, className }: { title?: string; description?: string; onRetry?: () => void; className?: string }) {
   return (

@@ -6,7 +6,7 @@ import { Bell, Check, CheckCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeToChanges } from "@/lib/realtime";
-import { Button, EmptyState, ErrorState, PageHeader, Tabs } from "@/components/ui";
+import { Button, EmptyState, ErrorState, OutOfDate, PageHeader, Tabs } from "@/components/ui";
 import { timeAgo } from "@/lib/utils";
 import type { Notification } from "@/types";
 import { PushSettingsPanel } from "@/components/notifications/push-settings-panel";
@@ -153,6 +153,7 @@ export default function NotificationsPage() {
           ) : undefined
         }
       />
+      <OutOfDate show={failed && notifications.length > 0} onRetry={() => { void (load()); }} />
 
       <Tabs
         tabs={[
