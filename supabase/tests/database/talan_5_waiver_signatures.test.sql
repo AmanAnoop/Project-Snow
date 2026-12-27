@@ -78,9 +78,11 @@ SELECT lives_ok($$UPDATE sports_waivers SET expires_at = '2027-06-01', source = 
 SELECT throws_ok($$UPDATE sports_waivers SET member_id = 'a3301000-0000-0000-0000-000000000002' WHERE waiver_type = 'medical'$$, '42501', NULL, 'but can''t move it to another player');
 RESET ROLE;
 SELECT is(pg_temp.mark(3, 'medical'), 'paper by Person 1 1', 'and the mark stays');
-SELECT is(pg_temp.save(3, 3, 'medical', 'waivers/one.jpg'), 'saved', 'the player can still sign it themselves');
+-- Recorded yesterday, so signing today is a new signature.
+UPDATE sports_waivers SET signed_at = now() - interval '1 day' WHERE waiver_type = 'medical';
+SELECT is(pg_temp.save(3, 3, 'medical', '/forms/f/fill'), 'saved', 'the player can still sign it themselves');
 SELECT is(pg_temp.mark(3, 'medical'), 'member by nobody else', 'and then it is theirs');
-SELECT is((SELECT document_url FROM sports_waivers WHERE waiver_type = 'medical' AND member_id = 'a3301000-0000-0000-0000-000000000003'), NULL, 'without the paper copy''s file');
+SELECT is((SELECT document_url FROM sports_waivers WHERE waiver_type = 'medical' AND member_id = 'a3301000-0000-0000-0000-000000000003'), '/forms/f/fill', 'without the paper copy''s file');
 
 -- ── One's own paper copy, and unrelated changes ──────────────
 SELECT pg_temp.upload(1, 'waivers/own.jpg'), pg_temp.upload(1, 'waivers/newer.jpg');
