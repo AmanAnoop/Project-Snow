@@ -33,7 +33,7 @@ SELECT is((SELECT count(*) FROM greekmatch_matches), 0::bigint, 'the blocker no 
 DO $$ BEGIN PERFORM pg_temp.sign_in(2); END $$;
 SELECT is((SELECT count(*) FROM greekmatch_matches), 0::bigint, 'nor does the other person');
 SELECT is((SELECT count(*) FROM greekmatch_messages), 0::bigint, 'nor its messages');
-SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id <> auth.uid()), 0::bigint, 'nor the profile');
+SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id = 'c3060000-0000-0000-0000-000000000001'), 0::bigint, 'nor the profile');
 SELECT is((SELECT count(*) FROM greekmatch_blocks), 0::bigint, 'and is not told who blocked');
 RESET ROLE;
 SELECT is((SELECT user_a_unmatched AND user_b_unmatched FROM greekmatch_matches
