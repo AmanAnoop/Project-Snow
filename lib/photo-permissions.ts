@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { can, type RoleName } from "@/lib/permissions";
+import type { Permission } from "@/lib/permissions";
 
 export interface PhotoPermissions {
   who_can_upload: "all_members" | "officers_only" | "pr_team";
@@ -30,15 +30,24 @@ export async function getOrgPhotoPermissions(
   return { ...DEFAULT_PHOTO_PERMISSIONS, ...saved };
 }
 
-export function canUploadPhotos(role: RoleName, perms: PhotoPermissions): boolean {
-  if (perms.who_can_upload === "all_members") return true;
-  if (perms.who_can_upload === "officers_only") {
-    return can(role, "manage_org_settings") || can(role, "approve_photos") || can(role, "manage_events");
-  }
-  if (perms.who_can_upload === "pr_team") {
-    return can(role, "approve_photos") || can(role, "manage_events");
-  }
-  return true;
+/** Which permissions let someone add photos, for each setting. Null means every member may. */
+const UPLOAD_PERMISSIONS: Record<PhotoPermissions["who_can_upload"], Permission[] | null> = {
+  all_members: null,
+  officers_only: ["manage_org_settings", "approve_photos", "manage_events"],
+  pr_team: ["approve_photos", "manage_events"],
+};
+
+/**
+ * Whether the signed-in person may add photos, asked of the database, so a seat
+ * counts as much as a role. Null when it couldn't be checked. The caller has
+ * already made sure they are an active member.
+ */
+export async function canUploadPhotos(supabase: SupabaseClient, orgId: string, perms: PhotoPermissions): Promise<boolean | null> {
+  const needed = UPLOAD_PERMISSIONS[perms.who_can_upload];
+  if (!needed) return true;
+  const answers = await Promise.all(needed.map((p) => supabase.rpc("has_permission", { p_org_id: orgId, p_permission: p })));
+  if (answers.some((a) => a.data === true)) return true;
+  return answers.some((a) => a.error) ? null : false;
 }
 
 export function initialPhotoStatus(perms: PhotoPermissions): "pending" | "approved" {
