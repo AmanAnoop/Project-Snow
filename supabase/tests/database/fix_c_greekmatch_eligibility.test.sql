@@ -20,7 +20,7 @@ CREATE FUNCTION pg_temp.sign_in(n int) RETURNS void LANGUAGE sql AS $$
   SELECT set_config('request.jwt.claims', json_build_object('sub', 'c3040000-0000-0000-0000-00000000000' || n, 'role', 'authenticated')::text, true);
 $$;
 CREATE FUNCTION pg_temp.others() RETURNS bigint LANGUAGE sql AS $$
-  SELECT count(*) FROM public.greekmatch_profiles WHERE user_id <> auth.uid();
+  SELECT count(*) FROM public.greekmatch_cards();
 $$;
 SET LOCAL ROLE authenticated;
 
