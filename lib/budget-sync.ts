@@ -237,7 +237,24 @@ type BudgetLineRow = {
   category: string;
   type: string;
   actual: number;
+  description?: string | null;
+  /** What the sync last wrote here (migration 320). Empty when it never has. */
+  synced_amount?: number | string | null;
 };
+
+const PAYMENTS_LINE = "Synced from Payments module";
+const APPROVED_LINE = "Approved reimbursements not yet paid";
+const sameAmount = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) <= 0.009;
+
+/**
+ * Whether a line's amount came from the sync, so the sync may take it back to
+ * zero. An amount someone typed is theirs and stays. A line from before the
+ * amounts were recorded counts when the sync made it.
+ */
+function amountIsSynced(line: BudgetLineRow): boolean {
+  if (line.synced_amount !== null && line.synced_amount !== undefined) return sameAmount(line.synced_amount, line.actual);
+  return line.description === PAYMENTS_LINE || line.description === APPROVED_LINE;
+}
 
 export async function applyBudgetSync(
   supabase: SupabaseClient,
@@ -249,13 +266,13 @@ export async function applyBudgetSync(
   ledger: FinanceLedger;
   budget: unknown;
 }> {
-  const { data: budget } = await supabase
+  const { data: budget, error: budgetError } = await supabase
     .from("budgets")
     .select("id, org_id, event_id, budget_lines(*)")
     .eq("id", budgetId)
     .eq("org_id", orgId)
-    .single();
-
+    .maybeSingle();
+  if (budgetError) throw budgetError;
   if (!budget) throw new Error("Budget not found");
 
   // Throws when a read fails: saving totals made from part of the rows would be worse than not syncing.
@@ -278,86 +295,62 @@ export async function applyBudgetSync(
   let lines = (budget.budget_lines ?? []) as BudgetLineRow[];
   const updates: Array<{ lineId: string; category: string; previous: number; next: number }> = [];
 
-  async function upsertLine(
-    category: string,
-    type: "income" | "expense",
-    actual: number,
-    description: string,
-  ) {
-    // A refunded late fee takes its line back to zero too.
-    if (actual <= 0 && (category === LATE_FEE_LINE || (type === "expense" && !category.includes("approved")))) {
-      const existing = lines.find((l) => l.category === category && l.type === type);
-      if (existing && Number(existing.actual) > 0) {
-        await supabase.from("budget_lines").update({ actual: 0 }).eq("id", existing.id);
-        updates.push({ lineId: existing.id, category, previous: Number(existing.actual), next: 0 });
-      }
-      return;
-    }
-    if (actual <= 0) return;
-
-    let line = lines.find((l) => l.category === category && l.type === type);
-    if (!line) {
-      const { data: created } = await supabase
-        .from("budget_lines")
-        .insert({
-          budget_id: budgetId,
-          category,
-          type,
-          description,
-          budgeted: actual,
-          actual,
-        })
-        .select("id, category, type, actual")
-        .single();
-      if (created) {
-        line = created as BudgetLineRow;
-        lines = [...lines, line];
-        updates.push({ lineId: line.id, category, previous: 0, next: actual });
-      }
-      return;
-    }
-
+  /** Saves an amount, or throws: a sync that wasn't saved must never look like one that was. */
+  async function save(line: BudgetLineRow, amount: number) {
     const previous = Number(line.actual ?? 0);
-    if (Math.abs(previous - actual) > 0.009) {
-      await supabase.from("budget_lines").update({ actual }).eq("id", line.id);
-      updates.push({ lineId: line.id, category, previous, next: actual });
-      line.actual = actual;
-    }
+    const moved = !sameAmount(previous, amount);
+    if (!moved && line.synced_amount !== null && line.synced_amount !== undefined && sameAmount(line.synced_amount, amount)) return;
+    const { data, error } = await supabase.from("budget_lines").update({ actual: amount, synced_amount: amount }).eq("id", line.id).select("id");
+    if (error) throw error;
+    if (!data?.length) throw new Error(`Budget line ${line.id} was not saved`);
+    if (moved) updates.push({ lineId: line.id, category: line.category, previous, next: amount });
+    line.actual = amount;
+    line.synced_amount = amount;
   }
 
-  for (const [lineName, amount] of incomeMap.entries()) {
-    await upsertLine(lineName, "income", amount, "Synced from Payments module");
+  async function upsertLine(category: string, type: "income" | "expense", amount: number, description: string) {
+    const line = lines.find((l) => l.category === category && l.type === type);
+    if (amount <= 0) {
+      // The last payment was refunded, or nothing waits any more: take back what the sync put there.
+      if (line && Number(line.actual) > 0 && (category === "Reimbursements (paid)" || amountIsSynced(line))) await save(line, 0);
+      return;
+    }
+    if (line) return save(line, amount);
+    const { data: created, error } = await supabase
+      .from("budget_lines")
+      .insert({ budget_id: budgetId, category, type, description, budgeted: amount, actual: amount, synced_amount: amount })
+      .select("id, category, type, actual, description, synced_amount")
+      .single();
+    if (error) throw error;
+    lines = [...lines, created as BudgetLineRow];
+    updates.push({ lineId: String(created.id), category, previous: 0, next: amount });
   }
-  if (!eventId) await upsertLine(LATE_FEE_LINE, "income", lateFees, "Late fees paid with card payments");
+
+  if (!eventId) {
+    if (lateFees > 0) incomeMap.set(LATE_FEE_LINE, lateFees);
+    for (const [lineName, amount] of incomeMap.entries()) {
+      await upsertLine(lineName, "income", amount, lineName === LATE_FEE_LINE ? "Late fees paid with card payments" : PAYMENTS_LINE);
+    }
+    // Income the sync recorded before and that has all gone back since.
+    for (const line of lines.filter((l) => l.type === "income" && !incomeMap.has(l.category) && Number(l.actual) > 0)) {
+      if (amountIsSynced(line)) await save(line, 0);
+    }
+  }
 
   await upsertLine("Reimbursements (paid)", "expense", paidTotal, "Synced from paid reimbursements");
   // Lines that reimbursements were filed against carry their own spend.
   for (const [lineId, amount] of paidByLine.entries()) {
     const line = lines.find((l) => l.id === lineId);
-    if (!line) continue;
-    const previous = Number(line.actual ?? 0);
-    if (Math.abs(previous - amount) > 0.009) {
-      await supabase.from("budget_lines").update({ actual: amount }).eq("id", lineId);
-      updates.push({ lineId, category: line.category, previous, next: amount });
-      line.actual = amount;
-    }
+    if (line) await save(line, amount);
   }
   // Zero stale per-category reimbursement lines from older sync versions (avoid double-counting)
   for (const line of lines.filter((l) => l.type === "expense" && l.category.startsWith("Reimbursement:"))) {
-    if (Number(line.actual) > 0) {
-      await supabase.from("budget_lines").update({ actual: 0 }).eq("id", line.id);
-      updates.push({ lineId: line.id, category: line.category, previous: Number(line.actual), next: 0 });
-    }
+    if (Number(line.actual) > 0) await save(line, 0);
   }
-  await upsertLine(
-    "Reimbursements (approved, unpaid)",
-    "expense",
-    approvedUnpaid,
-    "Approved reimbursements not yet paid",
-  );
+  await upsertLine("Reimbursements (approved, unpaid)", "expense", approvedUnpaid, APPROVED_LINE);
 
   if (opts?.actorId) {
-    await supabase.from("audit_logs").insert({
+    const { error: auditError } = await supabase.from("audit_logs").insert({
       org_id: orgId,
       actor_id: opts.actorId,
       action: "budget_synced",
@@ -365,13 +358,15 @@ export async function applyBudgetSync(
       resource_id: budgetId,
       metadata: { updates, ledger },
     });
+    if (auditError) throw auditError;
   }
 
-  const { data: refreshed } = await supabase
+  const { data: refreshed, error: refreshError } = await supabase
     .from("budgets")
     .select("*, budget_lines(*)")
     .eq("id", budgetId)
     .single();
+  if (refreshError) throw refreshError;
 
   return { updates, ledger, budget: refreshed };
 }
@@ -382,7 +377,7 @@ export async function syncActiveOrgBudget(
   orgId: string,
   actorId?: string,
 ) {
-  const { data: budget } = await supabase
+  const { data: budget, error } = await supabase
     .from("budgets")
     .select("id")
     .eq("org_id", orgId)
@@ -391,7 +386,7 @@ export async function syncActiveOrgBudget(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-
+  if (error) throw error;
   if (!budget) return null;
   return applyBudgetSync(supabase, orgId, budget.id, { actorId });
 }

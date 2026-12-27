@@ -126,5 +126,8 @@ SET LOCAL ROLE anon;
 SELECT throws_ok($$SELECT org_late_fees_received('a320aaaa-0000-0000-0000-000000000000')$$, '42501', NULL, 'nor can someone signed out');
 RESET ROLE;
 
+SELECT col_type_is('public', 'budget_lines', 'synced_amount', 'numeric(12,2)', 'a budget line remembers what the sync wrote');
+SELECT col_is_null('public', 'budget_lines', 'synced_amount', 'and is empty until it has');
+
 SELECT * FROM finish();
 ROLLBACK;

@@ -15,6 +15,7 @@ import { openDuesCheckout } from "@/lib/payments/checkout";
 import { PretendProvider } from "@/lib/payments/pretend";
 import { settleCheckout } from "@/lib/payments/settle";
 import { POST as refundRoute } from "@/app/api/payments/refund/route";
+import { POST as syncRoute } from "@/app/api/budget/sync/route";
 import { GET as budgetLedger } from "@/app/api/budget/ledger/route";
 import { GET as dashboard } from "@/app/api/finance/dashboard/route";
 import { GET as summary } from "@/app/api/finance/summary/route";
@@ -171,6 +172,96 @@ describe("a late fee", () => {
     provider.holdRefunds = true;
     expect((await refund()).status).toBe(202);
     expect(await totals()).toMatchObject({ applied: 100, lateFees: 25, received: 125, platform: 125 });
+  });
+});
+
+describe("a budget after its only payment is refunded", () => {
+  const ONLY = "44444444-4444-4444-8444-444444444498";
+  let provider: PretendProvider;
+  const lines = () => Object.fromEntries(rows(db, "budget_lines").map((l) => [l.category, Number(l.actual)]));
+  const line = (category: string) => rows(db, "budget_lines").find((l) => l.category === category)!;
+  const sync = () => applyBudgetSync(client(), ORG, "b1");
+  const pay = async () => {
+    const opened = await openDuesCheckout(client(), provider, { paymentId: ONLY, returnPath: "/payments" });
+    if (!opened.ok) throw new Error(opened.error);
+    provider.pay(opened.checkoutId);
+    await settleCheckout(client(), provider, opened.checkoutId);
+  };
+  const refund = async () => {
+    const res = await refundRoute(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ orgId: ORG, paymentId: ONLY, stripeRefund: true }) }));
+    expect(res.status).toBe(200);
+  };
+  beforeEach(() => {
+    provider = new PretendProvider({ acct_alpha: { chargesEnabled: true, detailsSubmitted: true } });
+    state.provider = provider;
+    Object.assign(db.tables, {
+      philanthropy_campaigns: [], reimbursements: [], budget_lines: [],
+      payments: [{ id: ONLY, org_id: ORG, member_id: id("m", 0), amount: 100, paid_amount: 0, late_fee: 25, status: "pending", due_date: "2020-09-15", created_at: "2020-08-20T00:00:00Z", payment_items: { category: "dues", title: "Dues" } }],
+    });
+    db.tables.budgets = [{ id: "b1", org_id: ORG, event_id: null, budget_lines: rows(db, "budget_lines") }];
+  });
+
+  it("has both lines at zero, the $100 and the $25 fee", async () => {
+    await pay();
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 100, "Late fees": 25 });
+    await refund();
+    const { updates } = await sync();
+    expect(lines()).toEqual({ "Chapter dues": 0, "Late fees": 0 });
+    expect(updates.map((u) => [u.category, u.previous, u.next]).sort()).toEqual([["Chapter dues", 100, 0], ["Late fees", 25, 0]]);
+    expect((await sync()).updates).toEqual([]);
+  });
+
+  it("clears a line the budget started with, once the sync has filled it", async () => {
+    rows(db, "budget_lines").push({ id: "start", budget_id: "b1", category: "Chapter dues", type: "income", description: "Linked to Payments", budgeted: 500, actual: 0 });
+    await pay();
+    await sync();
+    await refund();
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 0, "Late fees": 0 });
+    expect(line("Chapter dues")).toMatchObject({ id: "start", budgeted: 500 });
+  });
+
+  it("keeps amounts someone typed", async () => {
+    rows(db, "budget_lines").push(
+      { id: "bake", budget_id: "b1", category: "Bake sale", type: "income", description: "Cash box", budgeted: 0, actual: 75 },
+      { id: "merch", budget_id: "b1", category: "Merchandise income", type: "income", description: "Linked to Payments", budgeted: 0, actual: 40 },
+    );
+    await pay();
+    await sync();
+    await refund();
+    // After the refund the treasurer writes in cash that came some other way.
+    line("Chapter dues").actual = 60;
+    await sync();
+    expect(lines()).toEqual({ "Bake sale": 75, "Merchandise income": 40, "Chapter dues": 60, "Late fees": 0 });
+  });
+
+  it("clears a line the sync made before amounts were recorded", async () => {
+    rows(db, "budget_lines").push({ id: "old", budget_id: "b1", category: "Chapter dues", type: "income", description: "Synced from Payments module", budgeted: 100, actual: 100 });
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 0 });
+  });
+
+  it("takes an approved reimbursement off its line once it is paid", async () => {
+    db.tables.reimbursements = [{ id: "r1", org_id: ORG, status: "approved", amount: 30, category: "other" }];
+    await sync();
+    expect(lines()).toEqual({ "Reimbursements (approved, unpaid)": 30 });
+    rows(db, "reimbursements")[0].status = "paid";
+    await sync();
+    expect(lines()).toEqual({ "Reimbursements (approved, unpaid)": 0, "Reimbursements (paid)": 30 });
+  });
+
+  it.each([
+    ["a new line", "budget_lines.insert", async () => { await pay(); }],
+    ["a cleared line", "budget_lines.update", async () => { await pay(); await sync(); await refund(); }],
+    ["the log", "audit_logs.insert", async () => { await pay(); }],
+    ["the budget itself", "budgets.select", async () => { await pay(); }],
+  ])("never reports success when %s can't be saved or read", async (_what, fails, before) => {
+    await before();
+    db.failOn.add(fails);
+    const res = await syncRoute(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ orgId: ORG, budgetId: "b1" }) }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "The budget wasn't updated. Try again." });
   });
 });
 
