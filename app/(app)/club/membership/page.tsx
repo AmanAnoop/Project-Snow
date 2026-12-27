@@ -90,19 +90,23 @@ export default function ClubMembershipPage() {
     } else void toastResponseError(res, "Failed to add");
   }
 
-  async function updateStatus(id: string, status: string) {
+  async function updateStatus(id: string, seen: string, status: string) {
     if (!orgId) return;
     const res = await fetch("/api/club/membership", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, orgId, status }),
+      body: JSON.stringify({ id, orgId, seen, status }),
     });
     if (res.ok) {
       const { applicantTold } = await res.json();
       if (applicantTold === false) toast("Saved. We couldn't email the applicant, so let them know yourself.");
       else toast.success(applicantTold ? "Saved and the applicant was emailed" : "Status updated");
       load(orgId);
-    } else void toastResponseError(res, "Failed to update");
+    } else {
+      void toastResponseError(res, "Failed to update");
+      // Someone else got there first: show what it says now.
+      if (res.status === 409) load(orgId);
+    }
   }
 
   if (!loading && orgType && !isClubOrg(orgType)) {
@@ -168,7 +172,7 @@ export default function ClubMembershipPage() {
                   {canManage && (
                     <Select
                       value={a.status}
-                      onChange={(e) => updateStatus(a.id, e.target.value)}
+                      onChange={(e) => updateStatus(a.id, a.status, e.target.value)}
                       options={[
                         { value: "applied", label: "Applied" },
                         { value: "interview", label: "Interview" },

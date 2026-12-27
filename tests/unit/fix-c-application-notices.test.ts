@@ -35,13 +35,17 @@ vi.mock("@/lib/supabase/server", () => ({
     },
     from(table: string) {
       let write: Record<string, unknown> | null = null;
+      const where: Record<string, unknown> = {};
       const q: Record<string, unknown> = {};
-      q.select = q.eq = q.not = () => q;
+      q.select = q.not = () => q;
+      q.eq = (column: string, value: unknown) => { where[column] = value; return q; };
       q.insert = q.update = (row: Record<string, unknown>) => { write = row; return q; };
       q.single = q.maybeSingle = async () => {
         if (table === "org_members") return { data: { organizations: { type: "general_org", name: "Chess <Club>", settings: { email_applicants: state.on } } }, error: null };
         if (table === "organizations") return { data: { name: "Chess <Club>", settings: { email_applicants: state.on } }, error: null };
         if (!write) return { data: { status: state.before }, error: null };
+        if ("status" in where && where.status !== state.before) return { data: null, error: null };
+        if (typeof write.status === "string" && "status" in where) state.before = write.status;
         return { data: { id: "a1", email: state.email, full_name: "Sam", ...write }, error: null };
       };
       return q;
@@ -54,7 +58,7 @@ import { GET as emailsSetting, PUT as setEmails } from "@/app/api/club/membershi
 
 const send = (method: string, body: object) => new Request("http://t.test/api", { method, body: JSON.stringify(body) });
 const add = () => POST(send("POST", { orgId: "o1", fullName: "Sam", email: "sam@example.test" }));
-const decide = (status: string) => PATCH(send("PATCH", { id: "a1", orgId: "o1", status }));
+const decide = (status: string, seen = state.before) => PATCH(send("PATCH", { id: "a1", orgId: "o1", status, seen }));
 
 beforeEach(() => Object.assign(state, { notices: [], emails: [], before: "applied", emailWorks: true, email: "sam@example.test", allowed: true, notifyThrows: false, on: true, calls: [], setting: "" }));
 
@@ -134,5 +138,23 @@ describe("the chapter's choice", () => {
     state.setting = "refused";
     expect((await setEmails(send("PUT", { orgId: "o1", on: true }))).status).toBe(403);
     expect((await setEmails(send("PUT", { orgId: "o1", on: "yes" }))).status).toBe(400);
+  });
+});
+
+describe("two officers answering at once", () => {
+  it.each([["the same way", "accepted"], ["differently", "declined"]])("sends one email when they answer %s", async (_how, second) => {
+    const answers = await Promise.all([decide("accepted", "applied"), decide(second, "applied")]);
+    expect(answers.map((r) => r.status)).toEqual([200, 409]);
+    expect((await answers[1].json()).error).toMatch(/someone else/i);
+    expect(state.emails).toHaveLength(1);
+    expect(state.emails[0][2]).toContain("was accepted");
+    expect(state.before).toBe("accepted");
+  });
+
+  it("sends one even when neither says what it saw", async () => {
+    const bare = () => PATCH(send("PATCH", { id: "a1", orgId: "o1", status: "accepted" }));
+    const answers = await Promise.all([bare(), bare()]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(state.emails).toHaveLength(1);
   });
 });
