@@ -131,7 +131,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   edit_recruit_matches: "Update suggested recruit matches",
   keep_chapter_lists: "Keep vendors, places, templates and social posts",
   keep_event_records: "Keep event, RSVP and risk records",
-  keep_point_records: "Keep points, point rules and point requests",
+  keep_point_records: "Keep points and point rules",
 };
 
 export const NON_DELEGABLE_PERMISSIONS: readonly Permission[] = ["admin", "manage_budget", "manage_payments", "view_payments", "view_team_dues",

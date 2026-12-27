@@ -99,6 +99,50 @@ SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND coal
 SELECT cmp_ok((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'yearbook_sections' AND coalesce(qual, '') ~ 'keep_chapter_lists'), '>=', 1::bigint, 'yearbook sections follow the same rule');
 SELECT cmp_ok((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'risk_checklist_items' AND coalesce(qual, '') || coalesce(with_check, '') ~ 'keep_event_records'), '>=', 2::bigint, 'and so do checklist items');
 SELECT is((SELECT count(*) FROM permissions WHERE key LIKE 'keep\_%' AND delegable), 0::bigint, 'the new permissions can''t be put on a seat');
+-- my_orgs_with() gives the same answer as has_permission(), for every person here and every permission.
+CREATE FUNCTION pg_temp.differs(n int) RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', 'a3070000-0000-0000-0000-' || lpad(n::text, 12, '0'), 'role', 'authenticated')::text, true);
+  RETURN (SELECT count(*) FROM permissions p, organizations o WHERE o.id IN ('a307aaaa-0000-0000-0000-000000000000', 'a307bbbb-0000-0000-0000-000000000000')
+    AND has_permission(o.id, p.key) IS DISTINCT FROM (o.id IN (SELECT my_orgs_with(ARRAY[p.key]))));
+END;
+$$;
+SELECT is(pg_temp.differs(n), 0::bigint, format('person %s: both checks agree on every permission in both chapters', n)) FROM generate_series(1, 12) n;
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
+SELECT is((SELECT count(*) FROM my_orgs_with(ARRAY(SELECT key FROM permissions))), 0::bigint, 'and nobody signed out has a chapter');
+SELECT set_config('request.jwt.claims', '{}', true);
+
+-- For whoever reviews this: how long a member's read of 500 events takes, with the earlier check and with this one.
+INSERT INTO events (org_id, title, type, starts_at, status) SELECT 'a307aaaa-0000-0000-0000-000000000000', 'Many ' || g, 'other', now() + interval '9 days', 'upcoming' FROM generate_series(1, 500) g;
+CREATE FUNCTION pg_temp.time_events() RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v_start timestamptz; v_rows int;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"sub":"a3070000-0000-0000-0000-000000000009","role":"authenticated"}', true);
+  v_start := clock_timestamp();
+  EXECUTE 'SELECT count(title) FROM events' INTO v_rows;
+  RETURN round(extract(epoch FROM clock_timestamp() - v_start) * 1000);
+END;
+$$;
+CREATE TEMP TABLE timing (which text, ms int);
+GRANT ALL ON timing TO authenticated;
+SET LOCAL ROLE authenticated;
+INSERT INTO timing SELECT 'now', pg_temp.time_events();
+RESET ROLE;
+CREATE TEMP TABLE saved_rules AS SELECT policyname, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events' AND coalesce(qual, '') || coalesce(with_check, '') ~ 'my_orgs_with';
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT policyname, regexp_replace(qual, '\(org_id IN \( SELECT (public\.)?my_orgs_with\([^)]*\]\) AS my_orgs_with\)\)', 'public.is_org_officer(org_id)', 'g') AS q FROM saved_rules WHERE qual IS NOT NULL LOOP
+    EXECUTE format('ALTER POLICY %I ON public.events USING (%s)', r.policyname, r.q);
+  END LOOP;
+END; $$;
+SET LOCAL ROLE authenticated;
+INSERT INTO timing SELECT 'before', pg_temp.time_events();
+RESET ROLE;
+SELECT diag(format('A member reads 500 events: %s ms with the earlier check, %s ms now', (SELECT ms FROM timing WHERE which = 'before'), (SELECT ms FROM timing WHERE which = 'now')));
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT * FROM saved_rules WHERE qual IS NOT NULL LOOP EXECUTE format('ALTER POLICY %I ON public.events USING (%s)', r.policyname, r.qual); END LOOP;
+END; $$;
+SELECT set_config('request.jwt.claims', '{}', true);
+
 -- For whoever reviews this: what is left for later.
 SELECT diag('Still on the broad officer check: ' || coalesce(string_agg(DISTINCT tablename, ', '), 'nothing')) FROM pg_policies WHERE schemaname = 'public' AND coalesce(qual, '') || coalesce(with_check, '') ~ 'is_org_officer\(';
 

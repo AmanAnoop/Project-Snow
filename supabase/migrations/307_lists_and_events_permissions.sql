@@ -10,7 +10,23 @@
 -- for each table below.
 --
 -- Each rule stays as it is, word for word, except that is_org_officer(chapter)
--- becomes these permissions. Members keep what they can do. Safe to run twice.
+-- becomes "chapter is one of my_orgs_with(these permissions)". Members keep what
+-- they can do. Safe to run twice.
+
+-- The chapters where the signed-in person holds any of these permissions, by
+-- role or seat. The same answer as has_permission(chapter, ...), but a rule can
+-- ask it once for the whole query instead of once for every row.
+CREATE OR REPLACE FUNCTION public.my_orgs_with(p_permissions text[])
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT om.org_id FROM public.org_members om
+  WHERE om.user_id = (SELECT auth.uid())
+    AND EXISTS (SELECT 1 FROM public.effective_permissions(om.org_id) AS permission WHERE permission = ANY (p_permissions));
+$$;
+REVOKE ALL ON FUNCTION public.my_orgs_with(text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.my_orgs_with(text[]) TO anon, authenticated, service_role;
+COMMENT ON FUNCTION public.my_orgs_with(text[]) IS
+  'Signed-out visitors: called by access rules that also run for them, and always empty for them.';
+
 INSERT INTO public.permissions (key, label, sensitive, delegable) VALUES
   ('keep_chapter_lists', 'Keep vendors, places, templates and social posts', true, false),
   ('keep_event_records', 'Keep event, RSVP and risk records', true, false)
@@ -70,7 +86,7 @@ BEGIN
     ) AS t(tablename, keep, seat) ON t.tablename = p.tablename
     WHERE p.schemaname = 'public' AND coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') ~ v_old
   LOOP
-    v_new := format('(public.has_permission(\1, %L) OR public.has_permission(\1, %L))', pol.keep, pol.seat);
+    v_new := format('(\1 IN (SELECT public.my_orgs_with(ARRAY[%L, %L]::text[])))', pol.keep, pol.seat);
     EXECUTE format('ALTER POLICY %I ON public.%I', pol.policyname, pol.tablename)
       || coalesce(' USING (' || regexp_replace(pol.qual, v_old, v_new, 'g') || ')', '')
       || coalesce(' WITH CHECK (' || regexp_replace(pol.with_check, v_old, v_new, 'g') || ')', '');
