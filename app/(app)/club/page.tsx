@@ -10,6 +10,7 @@ import { DashboardPageShell } from "@/components/dashboard/dashboard-page-shell"
 import { ClubPulseBadge } from "@/components/dashboard/club-pulse-badge";
 import { ProductHomeShortcuts } from "@/components/dashboard/product-home-shortcuts";
 import { MemberSnapshot } from "@/components/dashboard/member-snapshot";
+import { loadDuesTotalsIfAllowed } from "@/lib/finance-totals";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { Calendar, DollarSign, HandHeart, Users, Zap } from "lucide-react";
 import type { Event, MemberProfile, Task } from "@/types";
@@ -105,9 +106,9 @@ export default async function ClubDashboardPage() {
     );
   }
 
-  const [membersRes, paymentsRes, eventsRes, appsRes, hoursRes, tasksRes] = await Promise.all([
+  const [membersRes, dues, eventsRes, appsRes, hoursRes, tasksRes] = await Promise.all([
     supabase.from("member_profiles").select("id, membership_status, payment_status").eq("org_id", orgId),
-    supabase.from("payments").select("amount, paid_amount, status").eq("org_id", orgId),
+    loadDuesTotalsIfAllowed(supabase, orgId),
     supabase.from("events").select("id, title, starts_at, type").eq("org_id", orgId).gte("starts_at", new Date().toISOString()).order("starts_at").limit(5),
     supabase.from("club_membership_applications").select("id, full_name, status, created_at").eq("org_id", orgId).order("created_at", { ascending: false }).limit(6),
     supabase.from("club_service_hours").select("hours, verified").eq("org_id", orgId),
@@ -115,16 +116,13 @@ export default async function ClubDashboardPage() {
   ]);
 
   const members = membersRes.data ?? [];
-  const payments = paymentsRes.data ?? [];
   const events = eventsRes.data ?? [];
   const applications = appsRes.data ?? [];
   const hours = hoursRes.data ?? [];
   const tasks = tasksRes.data ?? [];
 
   const activeMembers = members.filter((m) => m.membership_status === "active" || m.membership_status === "new_member").length;
-  const totalExpected = payments.reduce((s, p) => s + Number(p.amount), 0);
-  const totalCollected = payments.reduce((s, p) => s + Number(p.paid_amount), 0);
-  const collectionRate = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
+  const collectionRate = dues ? dues.collectionRate ?? 0 : null;
   const totalHours = hours.reduce((s, h) => s + Number(h.hours), 0);
   const verifiedHours = hours.filter((h) => h.verified).reduce((s, h) => s + Number(h.hours), 0);
   const pendingApps = applications.filter((a) => ["applied", "interview"].includes(String(a.status))).length;
@@ -138,7 +136,7 @@ export default async function ClubDashboardPage() {
       description={campusDescription(university)}
       action={(
         <div className="flex items-center gap-3 flex-wrap justify-end">
-          <ClubPulseBadge activeMembers={activeMembers} collectionRate={collectionRate} />
+          {collectionRate !== null && <ClubPulseBadge activeMembers={activeMembers} collectionRate={collectionRate} />}
           <Link href="/events/new">
             <Button size="sm" className="officer-touch">
               <Calendar size={14} />
@@ -158,7 +156,7 @@ export default async function ClubDashboardPage() {
 
       <div className="ds-stat-grid">
         <StatCard title="Active members" value={activeMembers} icon={<Users size={18} />} />
-        <StatCard title="Dues collected" value={`${collectionRate}%`} delta={formatCurrency(totalCollected)} icon={<DollarSign size={18} />} />
+        {dues && <StatCard title="Dues collected" value={`${collectionRate}%`} delta={formatCurrency(dues.collected)} icon={<DollarSign size={18} />} />}
         <StatCard title="Service hours" value={totalHours.toFixed(1)} delta={`${verifiedHours.toFixed(1)} verified`} icon={<HandHeart size={18} />} />
         <StatCard title="Upcoming events" value={events.length} icon={<Calendar size={18} />} />
       </div>

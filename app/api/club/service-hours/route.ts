@@ -1,20 +1,19 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
 
 async function assertClubMember(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
   const { data: m } = await supabase
     .from("org_members")
-    .select("role, organizations(type)")
+    .select("organizations(type)")
     .eq("user_id", userId)
     .eq("org_id", orgId)
-    .neq("status", "removed")
-    .single();
+    .not("status", "in", "(removed,pending_invite,suspended)")
+    .maybeSingle();
 
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (!m || getProductId(orgType) !== "club") return null;
-  return { role: String(m.role ?? "general_member") as RoleName };
+  return Boolean(m) && getProductId(orgType) === "club";
 }
 
 export async function GET(request: Request) {
@@ -63,8 +62,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "organizationServed required" }, { status: 400 });
   }
 
-  const ctx = await assertClubMember(supabase, user.id, orgId);
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!(await assertClubMember(supabase, user.id, orgId))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Someone who keeps the roster logs hours already verified. A failed check is not a no.
+  const keepsRoster = await requirePermission(supabase, String(orgId), "edit_roster");
+  if (keepsRoster?.status === 503) return keepsRoster;
 
   const row: Record<string, unknown> = {
     org_id: orgId,
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     hours: Number(hours),
     activity: activityText,
     event_date: eventDate || null,
-    verified: can(ctx.role, "edit_roster"),
+    verified: keepsRoster === null,
     organization_served: orgServed,
     service_type: type || null,
   };
@@ -99,10 +100,9 @@ export async function PATCH(request: Request) {
   const { id, orgId, verified } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const ctx = await assertClubMember(supabase, user.id, orgId);
-  if (!ctx || !can(ctx.role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  if (!(await assertClubMember(supabase, user.id, orgId))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const denied = await requirePermission(supabase, String(orgId), "edit_roster");
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("club_service_hours")

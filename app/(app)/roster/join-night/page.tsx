@@ -179,7 +179,7 @@ export default function JoinNightPage() {
               <li key={r.id} className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-border p-3">
                 <span className="min-w-0 text-sm">
                   <span className="block font-medium">{r.full_name || "No name yet"}</span>
-                  <span className="text-muted-foreground">{r.email}</span>
+                  <span className="break-all text-muted-foreground">{r.email}</span>
                 </span>
                 <span className="flex flex-wrap items-end gap-2">
                   <Select
