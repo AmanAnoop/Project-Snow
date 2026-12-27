@@ -249,6 +249,8 @@ export async function PATCH(request: Request) {
       description: description || null,
       budgeted: parseFloat(String(budgeted ?? "0")),
       actual: parseFloat(String(actual ?? "0")),
+      // An amount a person typed is theirs: the sync leaves it alone.
+      ...(parseFloat(String(actual ?? "0")) !== 0 ? { actual_typed_at: new Date().toISOString() } : {}),
     }).select().single();
     if (error) return dbError(error, { where: "budget.PATCH" });
     return NextResponse.json(data);
@@ -256,7 +258,11 @@ export async function PATCH(request: Request) {
 
   if (lineId) {
     const lineUpdates: Record<string, unknown> = {};
-    if (actual !== undefined) lineUpdates.actual = actual;
+    if (actual !== undefined) {
+      lineUpdates.actual = actual;
+      // An amount a person typed is theirs: the sync leaves it alone.
+      lineUpdates.actual_typed_at = new Date().toISOString();
+    }
     if (budgeted !== undefined) lineUpdates.budgeted = budgeted;
     if (category !== undefined) lineUpdates.category = category;
     if (type !== undefined) lineUpdates.type = type;

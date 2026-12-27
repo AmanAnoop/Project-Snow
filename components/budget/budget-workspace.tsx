@@ -206,6 +206,10 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       toast.success(
         `Synced ${formatCurrency(s?.totalCollected ?? 0)} collected · ${formatCurrency(s?.reimbursementsPaid ?? 0)} reimbursements paid`,
       );
+      const kept = (data.kept ?? []) as Array<{ category: string }>;
+      if (kept.length > 0) {
+        toast(`Left as entered: ${kept.map((l) => l.category).join(", ")}. To let the sync fill a line again, delete it and sync.`, { duration: 8000 });
+      }
     }
   }, [orgId, selectedBudget?.id]);
 

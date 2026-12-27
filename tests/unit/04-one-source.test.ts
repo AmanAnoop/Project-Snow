@@ -15,6 +15,7 @@ import { openDuesCheckout } from "@/lib/payments/checkout";
 import { PretendProvider } from "@/lib/payments/pretend";
 import { settleCheckout } from "@/lib/payments/settle";
 import { POST as refundRoute } from "@/app/api/payments/refund/route";
+import { PATCH as editBudget } from "@/app/api/budget/route";
 import { POST as syncRoute } from "@/app/api/budget/sync/route";
 import { GET as budgetLedger } from "@/app/api/budget/ledger/route";
 import { GET as dashboard } from "@/app/api/finance/dashboard/route";
@@ -236,10 +237,95 @@ describe("a budget after its only payment is refunded", () => {
     expect(lines()).toEqual({ "Bake sale": 75, "Merchandise income": 40, "Chapter dues": 60, "Late fees": 0 });
   });
 
-  it("clears a line the sync made before amounts were recorded", async () => {
-    rows(db, "budget_lines").push({ id: "old", budget_id: "b1", category: "Chapter dues", type: "income", description: "Synced from Payments module", budgeted: 100, actual: 100 });
+  // Before migration 320 a line didn't say what the sync wrote on it. The log of each sync does.
+  const before320 = (actual: number, logged?: number, over: object = {}) => {
+    rows(db, "budget_lines").push({ id: "old", budget_id: "b1", category: "Chapter dues", type: "income", description: "Synced from Payments module", budgeted: 100, actual, ...over });
+    db.tables.audit_logs = logged === undefined ? [] : [
+      { org_id: ORG, action: "budget_synced", resource_id: "b1", created_at: "2026-11-01T00:00:00Z", metadata: { updates: [{ lineId: "old", category: "Chapter dues", previous: 0, next: 40 }] } },
+      { org_id: ORG, action: "budget_synced", resource_id: "b1", created_at: "2026-12-01T00:00:00Z", metadata: { updates: [{ lineId: "old", category: "Chapter dues", previous: 40, next: logged }] } },
+      { org_id: ORG, action: "budget_synced", resource_id: "b1", created_at: "2026-12-02T00:00:00Z", metadata: { updates: [] } },
+    ];
+  };
+
+  it("clears a line from before 320 when the log says the sync wrote that amount", async () => {
+    before320(100, 100);
     await sync();
     expect(lines()).toEqual({ "Chapter dues": 0 });
+  });
+
+  it("keeps an older line edited from $100 to $60, whatever its description says", async () => {
+    before320(60, 100);
+    const { updates, kept } = await sync();
+    expect(lines()).toEqual({ "Chapter dues": 60 });
+    expect(updates).toEqual([]);
+    expect(kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 0 }]);
+    // Nor does a new payment change it.
+    await pay();
+    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 100 }]);
+    expect(lines()).toEqual({ "Chapter dues": 60, "Late fees": 25 });
+  });
+
+  it("leaves an older line alone when nothing says who wrote it", async () => {
+    before320(100);
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 100 });
+  });
+
+  it.each(["Reimbursements (paid)", "Reimbursements (approved, unpaid)", "Reimbursement: food"])("keeps a typed amount on %s", async (category) => {
+    before320(45, undefined, { category, type: "expense", description: "Synced from paid reimbursements" });
+    await sync();
+    expect(lines()).toEqual({ [category]: 45 });
+    db.tables.reimbursements = [{ id: "r1", org_id: ORG, status: "paid", amount: 30, category: "other" }];
+    await sync();
+    expect(lines()[category]).toBe(45);
+  });
+
+  it("keeps a typed amount on a line reimbursements were filed against", async () => {
+    before320(45, undefined, { category: "Food", type: "expense", description: "Groceries" });
+    db.tables.reimbursements = [{ id: "r1", org_id: ORG, status: "paid", amount: 30, category: "other", budget_line_id: "old" }];
+    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Food", entered: 45, calculated: 30 }]);
+    expect(lines()).toEqual({ Food: 45 });
+  });
+
+  const type = async (lineId: string, actual: number) => {
+    const res = await editBudget(new Request("https://t.test/api", { method: "PATCH", body: JSON.stringify({ orgId: ORG, lineId, actual }) }));
+    expect(res.status).toBe(200);
+  };
+  it.each([60, 100, 0])("keeps $%i typed on a synced line, even when it is what the sync wrote", async (typed) => {
+    await pay();
+    await sync();
+    // The editing route looks the line up through its budget.
+    Object.assign(line("Chapter dues"), { "budgets.org_id": ORG });
+    await type(String(line("Chapter dues").id), typed);
+    await sync();
+    expect(line("Chapter dues").actual).toBe(typed);
+    await refund();
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": typed, "Late fees": 0 });
+  });
+
+  it("doesn't write over an amount typed while it was working", async () => {
+    await pay();
+    await sync();
+    await refund();
+    const base = client();
+    const typing = { ...base, from: (table: string) => {
+      const query = base.from(table);
+      if (table !== "budget_lines") return query;
+      const update = query.update;
+      return Object.assign(query, { update: (v: Record<string, unknown>) => { line("Chapter dues").actual = 60; return update(v); } });
+    } } as unknown as ReturnType<typeof client>;
+    const { updates, kept } = await applyBudgetSync(typing, ORG, "b1");
+    expect(lines()).toEqual({ "Chapter dues": 60, "Late fees": 0 });
+    expect(updates.map((u) => u.category)).toEqual(["Late fees"]);
+    expect(kept).toMatchObject([{ category: "Chapter dues", entered: 60, calculated: 0 }]);
+  });
+
+  it("changes nothing when the log can't be read", async () => {
+    before320(100, 100);
+    db.failOn.add("audit_logs.select");
+    await expect(sync()).rejects.toBeTruthy();
+    expect(lines()).toEqual({ "Chapter dues": 100 });
   });
 
   it("takes an approved reimbursement off its line once it is paid", async () => {

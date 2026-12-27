@@ -8,11 +8,14 @@
 -- Both are added up in the database, so no row is left out however many there
 -- are. Additive, safe to run twice.
 --
--- budget_lines.synced_amount is what the budget sync last wrote on a line. When
--- the money goes back, the sync clears its own amount and leaves one that
--- someone typed.
+-- budget_lines.synced_amount is what the budget sync last wrote on a line, and
+-- actual_typed_at is when a person last typed one. The sync only ever changes
+-- an amount it wrote itself. Both start empty: for amounts from before this,
+-- the log each sync left (audit_logs, budget_synced) says what it wrote.
 ALTER TABLE public.budget_lines ADD COLUMN IF NOT EXISTS synced_amount numeric(12,2);
 COMMENT ON COLUMN public.budget_lines.synced_amount IS 'What the budget sync last wrote as the actual amount. Different from actual when someone has changed it since.';
+ALTER TABLE public.budget_lines ADD COLUMN IF NOT EXISTS actual_typed_at timestamptz;
+COMMENT ON COLUMN public.budget_lines.actual_typed_at IS 'When a person last typed the actual amount. The budget sync leaves such a line alone.';
 
 -- Late fees a chapter has kept. For the people who see its budget or payments, and the server.
 CREATE OR REPLACE FUNCTION public.org_late_fees_received(p_org_id uuid)

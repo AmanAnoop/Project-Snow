@@ -237,23 +237,63 @@ type BudgetLineRow = {
   category: string;
   type: string;
   actual: number;
-  description?: string | null;
-  /** What the sync last wrote here (migration 320). Empty when it never has. */
+  /** What the sync last wrote here (migration 320). Empty when it hasn't since then. */
   synced_amount?: number | string | null;
+  /** When a person last typed the amount (migration 320). */
+  actual_typed_at?: string | null;
 };
 
 const PAYMENTS_LINE = "Synced from Payments module";
 const APPROVED_LINE = "Approved reimbursements not yet paid";
 const sameAmount = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) <= 0.009;
 
+/** A line the sync left alone, because the amount on it isn't the sync's own. */
+export interface KeptLine {
+  lineId: string;
+  category: string;
+  entered: number;
+  calculated: number;
+}
+
 /**
- * Whether a line's amount came from the sync, so the sync may take it back to
- * zero. An amount someone typed is theirs and stays. A line from before the
- * amounts were recorded counts when the sync made it.
+ * Whether the amount on a line is the sync's own, so the sync may change it.
+ * Only what was recorded decides, never the line's name or description. When
+ * nothing shows the sync wrote it, a person may have, so it stays.
  */
-function amountIsSynced(line: BudgetLineRow): boolean {
+function isSyncsOwn(line: BudgetLineRow, logged: Map<string, number>): boolean {
+  if (line.actual_typed_at) return false;
   if (line.synced_amount !== null && line.synced_amount !== undefined) return sameAmount(line.synced_amount, line.actual);
-  return line.description === PAYMENTS_LINE || line.description === APPROVED_LINE;
+  if (sameAmount(line.actual, 0)) return true; // Nothing on it yet.
+  return logged.has(line.id) && sameAmount(logged.get(line.id), line.actual);
+}
+
+/**
+ * What earlier syncs wrote on these lines, from the log each one left. Needed
+ * for amounts from before the lines themselves recorded it.
+ */
+async function loadLoggedAmounts(supabase: SupabaseClient, orgId: string, budgetId: string, lineIds: string[]): Promise<Map<string, number>> {
+  const logged = new Map<string, number>();
+  const PAGE = 200;
+  for (let first = 0; logged.size < lineIds.length; first += PAGE) {
+    const { data, error } = await supabase
+      .from("audit_logs")
+      .select("id, metadata, created_at")
+      .eq("org_id", orgId)
+      .eq("resource_id", budgetId)
+      .eq("action", "budget_synced")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(first, first + PAGE - 1);
+    if (error) throw error;
+    for (const entry of data ?? []) {
+      const written = (entry.metadata as { updates?: Array<{ lineId?: string; next?: number }> } | null)?.updates ?? [];
+      for (const u of written) {
+        if (u.lineId && lineIds.includes(u.lineId) && !logged.has(u.lineId)) logged.set(u.lineId, Number(u.next));
+      }
+    }
+    if ((data ?? []).length < PAGE) break;
+  }
+  return logged;
 }
 
 export async function applyBudgetSync(
@@ -263,6 +303,7 @@ export async function applyBudgetSync(
   opts?: { actorId?: string },
 ): Promise<{
   updates: Array<{ lineId: string; category: string; previous: number; next: number }>;
+  kept: KeptLine[];
   ledger: FinanceLedger;
   budget: unknown;
 }> {
@@ -295,27 +336,46 @@ export async function applyBudgetSync(
   let lines = (budget.budget_lines ?? []) as BudgetLineRow[];
   const updates: Array<{ lineId: string; category: string; previous: number; next: number }> = [];
 
-  /** Saves an amount, or throws: a sync that wasn't saved must never look like one that was. */
+  const kept: KeptLine[] = [];
+  const unrecorded = lines.filter((l) => !l.actual_typed_at && (l.synced_amount === null || l.synced_amount === undefined) && !sameAmount(l.actual, 0));
+  const logged = unrecorded.length > 0 ? await loadLoggedAmounts(supabase, orgId, budgetId, unrecorded.map((l) => l.id)) : new Map<string, number>();
+
+  function keep(line: BudgetLineRow, calculated: number) {
+    if (!sameAmount(line.actual, calculated)) kept.push({ lineId: line.id, category: line.category, entered: Number(line.actual ?? 0), calculated });
+  }
+
+  /**
+   * Saves an amount on a line that holds the sync's own amount, and leaves any
+   * other line alone. Throws when a save fails: a sync that wasn't saved must
+   * never look like one that was.
+   */
   async function save(line: BudgetLineRow, amount: number) {
-    const previous = Number(line.actual ?? 0);
+    if (!isSyncsOwn(line, logged)) return keep(line, amount);
+    const read = line.actual;
+    const previous = Number(read ?? 0);
     const moved = !sameAmount(previous, amount);
-    if (!moved && line.synced_amount !== null && line.synced_amount !== undefined && sameAmount(line.synced_amount, amount)) return;
-    const { data, error } = await supabase.from("budget_lines").update({ actual: amount, synced_amount: amount }).eq("id", line.id).select("id");
+    if (!moved && line.synced_amount !== null && line.synced_amount !== undefined) return;
+    // Only while the line still says what was read, so an amount typed in the meantime stays.
+    const change = supabase.from("budget_lines").update({ actual: amount, synced_amount: amount }).eq("id", line.id).is("actual_typed_at", null);
+    const { data, error } = await (read === null ? change.is("actual", null) : change.eq("actual", read)).select("id");
     if (error) throw error;
-    if (!data?.length) throw new Error(`Budget line ${line.id} was not saved`);
+    if (!data?.length) {
+      const { data: now, error: readError } = await supabase.from("budget_lines").select("id, actual, actual_typed_at").eq("id", line.id).maybeSingle();
+      if (readError) throw readError;
+      if (now && !now.actual_typed_at && sameAmount(now.actual, previous)) throw new Error(`Budget line ${line.id} was not saved`);
+      if (now) keep({ ...line, actual: now.actual }, amount);
+      return;
+    }
     if (moved) updates.push({ lineId: line.id, category: line.category, previous, next: amount });
     line.actual = amount;
     line.synced_amount = amount;
   }
 
   async function upsertLine(category: string, type: "income" | "expense", amount: number, description: string) {
-    const line = lines.find((l) => l.category === category && l.type === type);
-    if (amount <= 0) {
-      // The last payment was refunded, or nothing waits any more: take back what the sync put there.
-      if (line && Number(line.actual) > 0 && (category === "Reimbursements (paid)" || amountIsSynced(line))) await save(line, 0);
-      return;
-    }
-    if (line) return save(line, amount);
+    const named = lines.filter((l) => l.category === category && l.type === type);
+    const line = named.find((l) => isSyncsOwn(l, logged)) ?? named[0];
+    if (line) return save(line, Math.max(amount, 0));
+    if (amount <= 0) return;
     const { data: created, error } = await supabase
       .from("budget_lines")
       .insert({ budget_id: budgetId, category, type, description, budgeted: amount, actual: amount, synced_amount: amount })
@@ -331,9 +391,9 @@ export async function applyBudgetSync(
     for (const [lineName, amount] of incomeMap.entries()) {
       await upsertLine(lineName, "income", amount, lineName === LATE_FEE_LINE ? "Late fees paid with card payments" : PAYMENTS_LINE);
     }
-    // Income the sync recorded before and that has all gone back since.
+    // Income the sync recorded before and that has all gone back since. Lines it never wrote on aren't its concern.
     for (const line of lines.filter((l) => l.type === "income" && !incomeMap.has(l.category) && Number(l.actual) > 0)) {
-      if (amountIsSynced(line)) await save(line, 0);
+      if (line.synced_amount !== null && line.synced_amount !== undefined || logged.has(line.id)) await save(line, 0);
     }
   }
 
@@ -356,7 +416,7 @@ export async function applyBudgetSync(
       action: "budget_synced",
       resource_type: "budgets",
       resource_id: budgetId,
-      metadata: { updates, ledger },
+      metadata: { updates, kept, ledger },
     });
     if (auditError) throw auditError;
   }
@@ -368,7 +428,7 @@ export async function applyBudgetSync(
     .single();
   if (refreshError) throw refreshError;
 
-  return { updates, ledger, budget: refreshed };
+  return { updates, kept, ledger, budget: refreshed };
 }
 
 /** Sync the org's most recently created budget (if any). */

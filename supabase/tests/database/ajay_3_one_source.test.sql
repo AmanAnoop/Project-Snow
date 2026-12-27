@@ -128,6 +128,8 @@ RESET ROLE;
 
 SELECT col_type_is('public', 'budget_lines', 'synced_amount', 'numeric(12,2)', 'a budget line remembers what the sync wrote');
 SELECT col_is_null('public', 'budget_lines', 'synced_amount', 'and is empty until it has');
+SELECT col_type_is('public', 'budget_lines', 'actual_typed_at', 'timestamp with time zone', 'and when a person typed the amount');
+SELECT col_is_null('public', 'budget_lines', 'actual_typed_at', 'which is empty until someone does');
 
 SELECT * FROM finish();
 ROLLBACK;
