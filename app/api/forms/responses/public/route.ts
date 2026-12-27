@@ -12,11 +12,14 @@ import {
   signatureFrom,
   type PublicFormField,
 } from "@/lib/form-public";
+import { FORM_CHANGED, formChanged } from "@/lib/form-revision";
 import { isWholeSignature } from "@/lib/signature-image";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const submission = z.object({
   token: z.string().min(8, "This form link isn't valid.").max(200, "This form link isn't valid."),
+  /** The words the page showed. Missing on a page opened before this was sent, which is asked to reload. */
+  formRevision: z.string().max(100).nullish(),
   submitterName: z.string({ required_error: "Enter your name to submit." }).trim()
     .min(1, "Enter your name to submit.").max(MAX_NAME, `Use ${MAX_NAME} characters or fewer for your name.`),
   submitterEmail: z.string().trim().max(MAX_EMAIL, "That email address is too long.").nullish(),
@@ -44,12 +47,12 @@ export const POST = publicRoute(
       const ours = issue && issue.code !== "invalid_type" && issue.code !== "invalid_union";
       return jsonError(ours || issue?.path[0] === "submitterName" ? issue.message : BAD_INPUT, 400);
     }
-    const { token, submitterName, submitterEmail, responses } = parsed.data;
+    const { token, formRevision, submitterName, submitterEmail, responses } = parsed.data;
 
     const supabase = await createServiceClient();
     const { data: form, error: formError } = await supabase
       .from("forms")
-      .select("id, org_id, version, fields, due_date, organizations(timezone)")
+      .select("id, org_id, revision, fields, due_date, organizations(timezone)")
       .eq("share_token", token)
       .maybeSingle();
     if (formError) throw formError;
@@ -60,6 +63,9 @@ export const POST = publicRoute(
       return jsonError("This form is closed and no longer takes answers.", 410);
     }
 
+    // Before the answers are checked: they were given to other questions.
+    if (!formRevision || formRevision !== form.revision) return formChanged();
+
     const fields = (form.fields ?? []) as PublicFormField[];
     const checked = checkPublicAnswers(fields, responses, isWholeSignature);
     if (!checked.ok) return jsonError(checked.error, 400);
@@ -68,8 +74,8 @@ export const POST = publicRoute(
       .from("form_responses")
       .insert({
         form_id: form.id,
-        // The answers were checked against this version's questions.
-        form_version: form.version,
+        // Checked again as it is saved, in case the form changes this moment.
+        form_revision: formRevision,
         member_id: null,
         responses: {
           ...checked.answers,
@@ -81,7 +87,7 @@ export const POST = publicRoute(
       })
       .select("id, submitted_at")
       .single();
-    if (error?.code === "PT409") return jsonError("This form just changed. Reload the page to see what is new.", 409);
+    if (error?.code === FORM_CHANGED) return formChanged();
     if (error) throw error;
 
     // Anonymous submitter: the audit row has no actor, so the server writes it.

@@ -4,6 +4,7 @@ import { isSportsWaiverType } from "@/lib/sports-waiver-types";
 import { requireAnyPermission } from "@/lib/api-org-role";
 import { dbError } from "@/lib/api/errors";
 import { hiddenAnswer } from "@/lib/api/hidden-rows";
+import { FORM_CHANGED, formChanged } from "@/lib/form-revision";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import { csvRow } from "@/lib/csv";
 import { FORM_MANAGERS, responsesCsvRows } from "@/lib/form-signers";
@@ -120,10 +121,10 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { formId, formVersion, responses, signature } = body as {
+  const { formId, formRevision, responses, signature } = body as {
     formId: string;
-    /** The version on the person's screen. If the form changed since, they are asked to reload. */
-    formVersion?: number;
+    /** The words the person's screen showed. If the form changed since, the answer is refused. */
+    formRevision?: string;
     responses: Record<string, string | boolean>;
     signature?: string;
   };
@@ -132,7 +133,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "formId and responses required" }, { status: 400 });
   }
 
-  const { data: form } = await supabase.from("forms").select("id, org_id, is_required, type, title").eq("id", formId).single();
+  const { data: form } = await supabase.from("forms").select("id, org_id, is_required, type, title, revision").eq("id", formId).single();
   if (!form) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 
   const { data: member, error: memberErr } = await supabase
@@ -159,6 +160,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "You already submitted this form" }, { status: 409 });
   }
 
+  if (!formRevision || formRevision !== form.revision) return formChanged();
+
   const { data: row, error } = await supabase
     .from("form_responses")
     .insert({
@@ -166,12 +169,13 @@ export async function POST(request: Request) {
       member_id: member.id,
       responses,
       signature: signature ?? null,
-      form_version: Number.isInteger(formVersion) ? formVersion : null,
+      // Checked again as it is saved, in case the form changes this moment.
+      form_revision: formRevision,
     })
     .select()
     .single();
 
-  if (error?.code === "PT409") return NextResponse.json({ error: error.message, changed: true }, { status: 409 });
+  if (error?.code === FORM_CHANGED) return formChanged();
   if (error) return dbError(error, { where: "forms.responses.POST", fallback: "Your answers weren't saved. Try again." });
 
   const completed = (member.forms_completed ?? 0) + 1;

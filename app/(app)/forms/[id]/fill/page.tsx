@@ -32,6 +32,8 @@ interface FormTemplate {
   is_required: boolean;
   due_date?: string | null;
   version?: number;
+  /** Sent back with the answers, so they always belong to the words shown here. */
+  revision?: string;
 }
 
 export default function FillFormPage() {
@@ -131,7 +133,7 @@ export default function FillFormPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         formId: form.id,
-        formVersion: form.version,
+        formRevision: form.revision,
         responses: answers,
         signature,
       }),
@@ -141,6 +143,13 @@ export default function FillFormPage() {
     const data = await res.json();
     if (!res.ok) {
       toast.error(data.error ?? "Submission failed");
+      if (data.changed) {
+        // Nothing stays ticked or signed: it was for other words.
+        setAnswers({});
+        setCurrentPage(1);
+        setLoading(true);
+        await load();
+      }
       return;
     }
     toast.success("Form submitted successfully");

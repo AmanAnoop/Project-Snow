@@ -79,6 +79,28 @@ SELECT is((SELECT form_version FROM form_responses WHERE member_id = 'a3311000-0
 UPDATE form_responses SET form_version = 2, submitted_at = submitted_at WHERE member_id = 'a3311000-0000-0000-0000-000000000002';
 SELECT is((SELECT form_version FROM form_responses WHERE member_id = 'a3311000-0000-0000-0000-000000000002'), 1, 'an answer never moves to another version');
 
+-- ── Every edit is a new revision ─────────────────────────────
+INSERT INTO forms (id, org_id, title, fields) VALUES ('a3316000-0000-0000-0000-000000000003', 'a331aaaa-0000-0000-0000-000000000000', 'Nobody signed', '[{"id":"1","label":"One"}]');
+CREATE TEMP TABLE shown AS SELECT revision FROM forms WHERE id = 'a3316000-0000-0000-0000-000000000003';
+CREATE FUNCTION pg_temp.moves(p_set text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE v_before uuid := (SELECT revision FROM public.forms WHERE id = 'a3316000-0000-0000-0000-000000000003');
+BEGIN
+  PERFORM pg_temp.act(1, 'UPDATE forms SET ' || p_set || ' WHERE id = ''a3316000-0000-0000-0000-000000000003''');
+  RETURN v_before <> (SELECT revision FROM public.forms WHERE id = 'a3316000-0000-0000-0000-000000000003');
+END;
+$$;
+SELECT is(pg_temp.moves(s), true, 'a change to ' || s || ' before anyone answers gives a new revision') FROM unnest(ARRAY['title = ''Two''', 'description = ''Read this''', 'type = ''liability''', 'fields = ''[{"id":"1","label":"Two"}]''']) AS s;
+SELECT is(pg_temp.moves(s), false, 'but not ' || s) FROM unnest(ARRAY['due_date = ''2027-06-01''', 'title = title', 'revision = gen_random_uuid()']) AS s;
+SELECT is((SELECT version FROM forms WHERE id = 'a3316000-0000-0000-0000-000000000003'), 1, 'the version is still the first');
+CREATE FUNCTION pg_temp.answer(n int, p_revision uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.act(n, format('INSERT INTO form_responses (form_id, member_id, responses, form_revision) VALUES (%L, %L, ''{}'', %L)', 'a3316000-0000-0000-0000-000000000003', 'a3311000-0000-0000-0000-00000000000' || n, p_revision));
+$$;
+SELECT is(pg_temp.answer(2, revision), 'PT409', 'a member with the first words open can''t answer') FROM shown;
+SELECT throws_ok(format('INSERT INTO form_responses (form_id, responses, form_revision) VALUES (%L, ''{}'', %L)', 'a3316000-0000-0000-0000-000000000003', revision), 'PT409', NULL, 'nor can someone with the shared link, through the server') FROM shown;
+SELECT is(pg_temp.answer(2, revision), '1', 'an answer to the current words is saved') FROM forms WHERE id = 'a3316000-0000-0000-0000-000000000003';
+SELECT is(pg_temp.moves('title = ''Three'''), true, 'and an edit after that gives a new revision too');
+DELETE FROM forms WHERE id = 'a3316000-0000-0000-0000-000000000003';
+
 -- ── Who reads and writes versions ────────────────────────────
 SELECT is(pg_temp.act(n, 'SELECT 1 FROM form_versions WHERE form_id = ''a3316000-0000-0000-0000-000000000001'''), wanted, who || ' reads ' || wanted) FROM (VALUES (1, 'the secretary', '2'), (2, 'a member', '2'), (5, 'another chapter''s owner', '0'), (0, 'someone signed out', '42501')) AS p(n, who, wanted);
 SELECT is(pg_temp.act(n, stmt), '42501', 'person ' || n || ' can''t write one: ' || left(stmt, 6)) FROM unnest(ARRAY[1, 2]) AS n, unnest(ARRAY['UPDATE form_versions SET title = ''x''', 'DELETE FROM form_versions', 'INSERT INTO form_versions (form_id, version, title, type, fields) VALUES (''a3316000-0000-0000-0000-000000000001'', 9, ''x'', ''x'', ''[]'')']) AS stmt;

@@ -6,8 +6,10 @@
 -- version. Before anyone answers, it changes in place. Due dates and other
 -- settings never make a version.
 --
--- Someone who had the form open while it changed is asked to reload, so an
--- answer always belongs to the version on their screen.
+-- forms.revision is new after every edit to the words or questions, also
+-- before anyone has answered. The screen sends back the one it showed, and an
+-- answer to any other is refused, so an answer always belongs to the words on
+-- the person's screen.
 --
 -- request_new_signatures() is for when an officer wants the new version signed
 -- too: earlier answers are kept, but no longer count as signed.
@@ -15,7 +17,10 @@
 -- Answers given before this migration point at the form as it is now. What a
 -- form said before earlier edits was never kept. Additive, safe to run twice.
 ALTER TABLE public.forms ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+ALTER TABLE public.forms ADD COLUMN IF NOT EXISTS revision uuid NOT NULL DEFAULT gen_random_uuid();
+COMMENT ON COLUMN public.forms.revision IS 'New after every edit to the title, description, type or questions. An answer carries the one its screen showed.';
 ALTER TABLE public.form_responses
+  ADD COLUMN IF NOT EXISTS form_revision uuid,
   ADD COLUMN IF NOT EXISTS form_version integer,
   ADD COLUMN IF NOT EXISTS superseded_at timestamptz;
 COMMENT ON COLUMN public.form_responses.superseded_at IS 'Set when a new signature was asked for. The answer stays, but the person has to sign again.';
@@ -53,9 +58,11 @@ BEGIN
     VALUES (NEW.id, NEW.version, NEW.title, NEW.description, NEW.type, NEW.fields, (SELECT auth.uid()));
     RETURN NULL;
   END IF;
-  -- The number is only ever changed here.
+  -- Both are only ever changed here.
   NEW.version := OLD.version;
+  NEW.revision := OLD.revision;
   IF (NEW.title, NEW.description, NEW.type, NEW.fields) IS NOT DISTINCT FROM (OLD.title, OLD.description, OLD.type, OLD.fields) THEN RETURN NEW; END IF;
+  NEW.revision := gen_random_uuid();
   IF EXISTS (SELECT 1 FROM public.form_responses r WHERE r.form_id = OLD.id AND r.form_version = OLD.version) THEN
     NEW.version := OLD.version + 1;
   END IF;
@@ -83,18 +90,22 @@ CREATE OR REPLACE FUNCTION public.form_responses_keep_version()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_version integer;
+  v_revision uuid;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     NEW.form_id := OLD.form_id;
+    NEW.form_revision := OLD.form_revision;
     NEW.form_version := OLD.form_version;
     RETURN NEW;
   END IF;
   -- Held until this answer is saved, so an edit at the same moment sees it and makes a new version.
-  SELECT f.version INTO v_version FROM public.forms f WHERE f.id = NEW.form_id FOR SHARE;
-  IF NEW.form_version IS NOT NULL AND NEW.form_version IS DISTINCT FROM v_version THEN
+  SELECT f.version, f.revision INTO v_version, v_revision FROM public.forms f WHERE f.id = NEW.form_id FOR SHARE;
+  IF (NEW.form_revision IS NOT NULL AND NEW.form_revision IS DISTINCT FROM v_revision)
+     OR (NEW.form_version IS NOT NULL AND NEW.form_version IS DISTINCT FROM v_version) THEN
     RAISE EXCEPTION 'This form changed while you were filling it in. Reload the page to see what is new, then sign it.' USING ERRCODE = 'PT409';
   END IF;
   NEW.form_version := v_version;
+  NEW.form_revision := v_revision;
   NEW.superseded_at := NULL;
   RETURN NEW;
 END;

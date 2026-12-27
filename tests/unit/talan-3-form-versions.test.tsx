@@ -32,6 +32,9 @@ vi.mock("@/lib/supabase/server", () => {
   };
   return { createClient: async () => client("user"), createServiceClient: async () => client("service") };
 });
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: FORM, token: "sharetoken" }), useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/hooks/use-org", () => ({ useOrg: () => ({ orgTimeZone: "America/Chicago" }) }));
+vi.mock("@/lib/rate-limit", () => ({ limitRequest: async () => null }));
 vi.mock("@/lib/activity", () => ({ logActivity: async () => {} }));
 vi.mock("@/lib/forms-required-sync", () => ({ syncFormsRequiredCount: async () => {} }));
 
@@ -39,11 +42,17 @@ import { GET as openForm } from "@/app/api/forms/[formId]/route";
 import { POST as askAgain } from "@/app/api/forms/[formId]/new-signatures/route";
 import { PATCH as changeForm } from "@/app/api/forms/route";
 import { GET as readAnswers, POST as answer } from "@/app/api/forms/responses/route";
+import { POST as answerShared } from "@/app/api/forms/responses/public/route";
+import { GET as openShared } from "@/app/api/forms/share/route";
+import FillFormPage from "@/app/(app)/forms/[id]/fill/page";
+import SharedFormPage from "@/app/f/[token]/page";
 import { FormResponsesPanel } from "@/components/forms/form-responses-panel";
 import { SignAgainDialog } from "@/components/forms/sign-again-dialog";
 import { SignedFormView } from "@/components/forms/signed-form-view";
 
 const FORM = "22222222-2222-4222-8222-222222222222";
+const REVISION = "33333333-3333-4333-8333-333333333333";
+const STALE = "33333333-3333-4333-8333-333333333334";
 const OLD_FIELDS = [{ id: "1", label: "I will not haze", type: "checkbox" }, { id: "2", label: "Name", type: "text" }];
 const NEW_FIELDS = [{ id: "1", label: "I will pay $500", type: "checkbox" }, { id: "3", label: "Phone", type: "text" }];
 const ctx = { params: Promise.resolve({ formId: FORM }) };
@@ -51,7 +60,7 @@ function reset(): FakeDb {
   Object.assign(asked, { forms: [], conflict: false });
   db = createFakeDb();
   db.tables = {
-    forms: [{ id: FORM, org_id: ORG, title: "Pledge, new", description: "New words", type: "general", fields: NEW_FIELDS, is_required: true, version: 2 }],
+    forms: [{ id: FORM, org_id: ORG, title: "Pledge, new", description: "New words", type: "general", fields: NEW_FIELDS, is_required: true, version: 2, revision: REVISION, share_token: "sharetoken" }],
     form_versions: [
       { form_id: FORM, version: 1, title: "Pledge", description: "Old words", fields: OLD_FIELDS },
       { form_id: FORM, version: 2, title: "Pledge, new", description: "New words", fields: NEW_FIELDS },
@@ -86,22 +95,30 @@ describe("what someone signed", () => {
     const body = await open();
     expect(body.alreadySubmitted).toBe(false);
     expect(body.signed).toMatchObject({ version: 1, current: false });
-    const res = await answer(request("POST", { formId: FORM, formVersion: 2, responses: { 1: true } }));
+    const res = await answer(request("POST", { formId: FORM, formRevision: REVISION, responses: { 1: true } }));
     expect(res.status).toBe(201);
-    expect(writesTo(db, "form_responses")[0].values).toMatchObject({ form_version: 2, member_id: "me" });
+    expect(writesTo(db, "form_responses")[0].values).toMatchObject({ form_revision: REVISION, member_id: "me" });
   });
 
   it("can't be signed twice while it counts", async () => {
-    expect((await answer(request("POST", { formId: FORM, formVersion: 2, responses: { 1: true } }))).status).toBe(409);
+    expect((await answer(request("POST", { formId: FORM, formRevision: REVISION, responses: { 1: true } }))).status).toBe(409);
     expect(writesTo(db, "form_responses")).toEqual([]);
   });
 
   it("asks for a reload when the form changed while it was open", async () => {
     db.tables.form_responses = [];
     asked.conflict = true;
-    const res = await answer(request("POST", { formId: FORM, formVersion: 1, responses: { 1: true } }));
+    const res = await answer(request("POST", { formId: FORM, formRevision: REVISION, responses: { 1: true } }));
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("This form changed while you were filling it in.");
+  });
+
+  it.each([["an earlier one", STALE], ["none", undefined], ["nonsense", "2"]])("takes no answer whose screen showed %s, even before anyone has signed", async (_what, formRevision) => {
+    db.tables.form_responses = [];
+    const res = await answer(request("POST", { formId: FORM, formRevision, responses: { 1: true } }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ changed: true, error: expect.stringContaining("This form changed") });
+    expect(writesTo(db, "form_responses")).toEqual([]);
   });
 
   it("is an error, not an unsigned form, when it can't be read", async () => {
@@ -138,6 +155,45 @@ describe("changing a signed form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask for new signatures" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(fetched.mock.calls[0][0]).toBe(`/api/forms/${FORM}/new-signatures`);
+  });
+});
+
+describe("a form shared by link", () => {
+  const send = (formRevision?: string) => answerShared(request("POST", { token: "sharetoken", formRevision, submitterName: "Sam", responses: { 1: true, 3: "555" } }));
+  it("says which words it showed, and takes answers to those only", async () => {
+    const { form } = await (await openShared(request("GET", undefined, "?token=sharetoken"))).json();
+    expect(form.revision).toBe(REVISION);
+    expect((await send(form.revision)).status).toBe(201);
+    expect(writesTo(db, "form_responses")[0].values).toMatchObject({ form_revision: REVISION, member_id: null });
+    // The officer edits the form while someone else has it open.
+    db.tables.forms[0].revision = STALE;
+    const res = await send(form.revision);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ changed: true });
+    expect((await send()).status).toBe(409);
+    expect(writesTo(db, "form_responses")).toHaveLength(1);
+  });
+
+  it.each([["a shared form", () => <SharedFormPage />, { form: { id: FORM, title: "Pledge", description: null, fields: [{ id: "1", label: "I agree", type: "checkbox", required: false }], due_date: null, revision: REVISION } }, "/api/forms/responses/public"],
+    ["a member's form", () => <FillFormPage />, { form: { id: FORM, org_id: ORG, title: "Pledge", description: null, fields: [{ id: "1", label: "I agree", type: "checkbox", required: false }], is_required: true, revision: REVISION }, alreadySubmitted: false, signed: null }, "/api/forms/responses"],
+  ])("%s that changed shows the new words with nothing filled in", async (_what, page, first, address) => {
+    let changed = false;
+    const fetched = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { changed = true; return Response.json({ error: "This form changed.", changed: true }, { status: 409 }); }
+      return Response.json(changed ? { ...first, form: { ...first.form, revision: STALE, fields: [{ ...first.form.fields[0], label: "I agree to pay" }] } } : first);
+    });
+    vi.stubGlobal("fetch", fetched);
+    render(page());
+    const box = await screen.findByRole("checkbox") as HTMLInputElement;
+    fireEvent.click(box);
+    const name = screen.queryByLabelText(/Your name/);
+    if (name) fireEvent.change(name, { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    expect((await screen.findAllByText(/I agree to pay/)).length).toBeGreaterThan(0);
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    const [url, init] = fetched.mock.calls.find((c) => c[1]?.method === "POST")! as [string, RequestInit];
+    expect(url).toBe(address);
+    expect(JSON.parse(String(init.body)).formRevision).toBe(REVISION);
   });
 });
 
