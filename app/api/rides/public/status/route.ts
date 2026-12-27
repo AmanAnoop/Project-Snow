@@ -3,7 +3,7 @@ import { z } from "zod";
 import { jsonError, publicRoute } from "@/lib/api/org-route";
 import { matchIfDue } from "@/lib/rides/dispatch";
 import { rideToken } from "@/lib/rides/open";
-import { riderView, type RideStatusRow } from "@/lib/rides/rider-view";
+import { riderView, type CarPlace, type RideStatusRow } from "@/lib/rides/rider-view";
 import { hashRideSecret } from "@/lib/rides/tokens";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -23,6 +23,9 @@ export const POST = publicRoute(
       data = await read();
     }
     if (!data) return jsonError("We couldn't find that ride.", 404);
-    return NextResponse.json(riderView(data), { headers: { "Cache-Control": "no-store" } });
+    // Without the car's place the rest still answers.
+    const coming = ["assigned", "arrived"].includes(data.status);
+    const place = coming ? (await service.rpc("ride_car_place", { p_ride_hash: hashRideSecret(body.ride) })).data as CarPlace | null : null;
+    return NextResponse.json(riderView(data, undefined, undefined, place), { headers: { "Cache-Control": "no-store" } });
   },
 );

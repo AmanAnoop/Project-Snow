@@ -29,8 +29,9 @@ import { POST as askRide } from "@/app/api/rides/public/request/route";
 import { POST as openRide } from "@/app/api/rides/public/open/route";
 import { POST as rideStatus } from "@/app/api/rides/public/status/route";
 import { POST as actRide } from "@/app/api/rides/public/act/route";
-import { GET as board, PUT as openNight } from "@/app/api/rides/events/[eventId]/route";
+import { GET as board, PATCH as lastCall, PUT as openNight } from "@/app/api/rides/events/[eventId]/route";
 import { DELETE as linkOff, POST as makeLink } from "@/app/api/rides/events/[eventId]/links/route";
+import { POST as carMap } from "@/app/api/rides/events/[eventId]/cars/route";
 import { POST as setDriver } from "@/app/api/rides/events/[eventId]/drivers/route";
 import { POST as setRequest } from "@/app/api/rides/events/[eventId]/requests/route";
 import { POST as officerPlaces } from "@/app/api/rides/events/[eventId]/places/route";
@@ -128,6 +129,15 @@ describe("a rider's status", () => {
     expect(text).not.toMatch(/17|ahead|line/);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+  it("says how far their own car is, and never where", async () => {
+    answers.ride_status = { event_id: EVENT, status: "assigned", name: "Sam", group_size: 1, event_title: "Formal", pickup_address: "1 Row", arrived_at: null, officer_phone: null, last_call: false, driver: { name: "Dee", car: "Civic", phone: null, back_at: null }, stops_before: 0, line: null };
+    answers.ride_car_place = { lat: 30.65, lng: -96.35, seen_at: "2027-01-10T05:00:00Z", pickup_lat: 30.6, pickup_lng: -96.3, coming: true };
+    const text = await (await rideStatus(send({ ride: RIDE }))).text();
+    expect(JSON.parse(text).car).toEqual({ seenAt: "2027-01-10T05:00:00Z", minutesAway: expect.any(Number) });
+    expect(text).not.toMatch(/30\.65|96\.35/);
+    errors.ride_car_place = { code: "XX000", message: "down" };
+    expect((await (await rideStatus(send({ ride: RIDE }))).json())).toMatchObject({ status: "assigned", car: null });
+  });
   it("a wrong key finds nothing, to look at or to change", async () => {
     expect((await rideStatus(send({ ride: RIDE }))).status).toBe(404);
     expect((await actRide(send({ ride: RIDE, action: "cancel" }))).status).toBe(404);
@@ -142,6 +152,8 @@ const routes: RouteAccess[] = [
   { name: "turn rides on", roles: officers, seats: ["manage_rides"], call: () => openNight(send(night, "PUT"), ctx) },
   { name: "make a link", roles: officers, seats: ["manage_rides"], call: () => makeLink(send({ id: LINK, label: "Theta" }), ctx) },
   { name: "turn a link off", roles: officers, seats: ["manage_rides"], call: () => linkOff(send({ id: LINK }, "DELETE"), ctx) },
+  { name: "see every car", roles: officers, seats: ["manage_rides"], call: () => carMap(send({}), ctx) },
+  { name: "make the last call", roles: officers, seats: ["manage_rides"], call: () => lastCall(send({ lastCall: true }, "PATCH"), ctx) },
   { name: "approve a driver", roles: officers, seats: ["manage_rides"], call: () => setDriver(send({ driverId: LINK, action: "approve" }), ctx) },
   { name: "move someone to the front", roles: officers, seats: ["manage_rides"], call: () => setRequest(send({ requestId: LINK, action: "front", reason: "Feels unsafe" }), ctx) },
   { name: "look up the pickup point", roles: officers, seats: ["manage_rides"], call: () => officerPlaces(send({ q: "" }), ctx) },

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui";
+import { CarMap } from "@/components/rides/car-map";
 import { RideHelp } from "@/components/rides/ride-help";
 import { useRidePolling } from "@/hooks/use-ride-polling";
 import { rideCall } from "@/lib/rides/client";
@@ -55,6 +56,7 @@ export function RiderStatus({ ride, onDone, onFriend }: { ride: string; onDone: 
         {data.lastCall && data.status === "waiting" && <p className="text-sm font-medium">Last call. Cars keep going until everyone who asked is home.</p>}
         {minutesOld > 0 && <p className="text-sm text-muted">No connection. Last checked {minutesOld} min ago. Your place is safe.</p>}
       </div>
+      {data.car && <CarMap ride={ride} car={data.car} />}
       {problem && <p role="alert" className="text-sm font-medium text-error">{problem}</p>}
       {data.status === "no_show" && <Button size="lg" className="h-14 w-full text-base" loading={busy} onClick={() => act("rejoin")}>Get back in line</Button>}
       {(data.status === "dropped_off" || data.status === "cancelled" || data.status === "unfinished") && <Button size="lg" variant="secondary" className="w-full" onClick={onDone}>Ask for another ride</Button>}
