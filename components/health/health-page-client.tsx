@@ -144,7 +144,7 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
                     )}
                   </div>
                   {m.hasData ? (
-                    <ProgressBar value={m.score} color={m.score >= 80 ? "green" : m.score >= 60 ? "yellow" : "red"} size="md" />
+                    <ProgressBar ariaLabel={`${labels[key]} score`} value={m.score} color={m.score >= 80 ? "green" : m.score >= 60 ? "yellow" : "red"} size="md" />
                   ) : (
                     <p className="text-xs text-muted-foreground">{m.detail ?? "Add chapter activity to measure this"}</p>
                   )}

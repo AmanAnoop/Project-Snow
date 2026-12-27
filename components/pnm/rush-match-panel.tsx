@@ -120,7 +120,7 @@ export function RushMatchPanel({ orgId, pnm, refreshKey }: RushMatchPanelProps) 
                     <p className="font-medium text-sm">{member.full_name}</p>
                     <Badge label={`${m.score}% fit`} color={m.score >= 70 ? "green" : m.score >= 45 ? "yellow" : "gray"} />
                   </div>
-                  <ProgressBar value={m.score} size="sm" className="mt-2" color={m.score >= 70 ? "green" : "yellow"} />
+                  <ProgressBar ariaLabel={`Fit with ${member.full_name}`} value={m.score} size="sm" className="mt-2" color={m.score >= 70 ? "green" : "yellow"} />
                   {m.match_reasons?.length > 0 && (
                     <p className="text-xs text-muted-foreground mt-1.5">{m.match_reasons.join(" · ")}</p>
                   )}

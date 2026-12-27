@@ -225,7 +225,7 @@ export default function DocumentsPage() {
           type="button"
           onClick={() => setFolderId(null)}
           aria-pressed={!folderId}
-          className={`text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+          className={`min-h-11 text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
         >
           All folders
         </button>
@@ -235,7 +235,7 @@ export default function DocumentsPage() {
             type="button"
             onClick={() => setFolderId(f.id)}
             aria-pressed={folderId === f.id}
-            className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+            className={`min-h-11 text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
           >
             <Folder size={12} /> {f.name}
             <span className="opacity-80">({docs.filter((d) => d.folder_id === f.id).length})</span>
@@ -245,7 +245,7 @@ export default function DocumentsPage() {
           <button
             type="button"
             onClick={() => setFolderOpen(true)}
-            className="text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
+            className="min-h-11 text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
           >
             <FolderPlus size={12} /> New folder
           </button>

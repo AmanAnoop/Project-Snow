@@ -234,7 +234,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
           value={stageFilter}
           onChange={(e) => setStageFilter(e.target.value)}
           aria-label="Filter by stage"
-          className="h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          className="min-h-11 h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <option value="all">All stages</option>
           {PNM_STAGES.map((s) => (
@@ -275,13 +275,13 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                       {(attendance?.invited[lead.id] ?? 0) > 0 ? ` · ${attendance?.invited[lead.id]} invited` : ""}
                     </p>
                     {lead.communication_consent && (
-                      <div className="mt-1 flex items-center gap-1 text-[10px] text-green-600">
+                      <div className="mt-1 flex items-center gap-1 text-[10px] text-success">
                         <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         SMS opt-in
                       </div>
                     )}
                     <select
-                      className="mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                      className="min-h-11 mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                       value={stageOf(lead)}
                       aria-label={`Stage for ${lead.full_name}`}
                       onChange={(e) => moveStage(lead.id, e.target.value as PnmStage)}
