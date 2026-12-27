@@ -29,9 +29,9 @@ function DraggableTask({
   onEdit: (task: Task) => void;
   onSelect: (task: Task) => void;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, attributes: { role: "group", roleDescription: "card you can move" } });
   return (
-    <div ref={setNodeRef} {...listeners} {...attributes} className={isDragging ? "opacity-40" : ""}>
+    <div ref={setNodeRef} {...listeners} {...attributes} aria-label={task.title} className={isDragging ? "opacity-40" : ""}>
       <TaskCard task={task} onStatusChange={onStatusChange} onEdit={onEdit} onSelect={onSelect} />
     </div>
   );
@@ -67,7 +67,7 @@ function KanbanColumn({
           <span className="text-xs bg-surface-2 rounded-full px-2 py-0.5 text-muted-foreground">{tasks.length}</span>
         </div>
         {onAdd && (
-          <button aria-label="Add task" onClick={onAdd} className="text-muted-foreground hover:text-foreground">
+          <button type="button" aria-label="Add task" onClick={onAdd} className="inline-flex size-11 shrink-0 items-center justify-center rounded-full -my-3 text-muted-foreground hover:bg-bg-subtle hover:text-foreground">
             <Plus size={16} />
           </button>
         )}

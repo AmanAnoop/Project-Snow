@@ -16,7 +16,8 @@ const NAMES_YOU = "Someone named in a case can't handle it. Ask another officer 
 const NOT_ON_ROSTER = "Someone you chose isn't on the roster anymore. Refresh and choose again.";
 
 const caseType = z.enum(["attendance", "dues", "conduct", "other"]);
-const status = z.enum(["open", "hearing_scheduled", "resolved", "appealed", "closed"]);
+// "appealed" comes only with an appeal (/api/standards/appeals).
+const status = z.enum(["open", "hearing_scheduled", "resolved", "closed"]);
 const text = z.string().max(20_000);
 const people = z.array(uuid).max(50);
 const hearingDate = z.string().max(40).nullish();

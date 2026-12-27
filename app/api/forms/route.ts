@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { orgId, title, description, type, fields, isRequired, dueDate } = body;
+  const { orgId, title, description, type, fields, isRequired, dueDate, signaturesValidUntil } = body;
 
   const { data, error } = await supabase.from("forms").insert({
     org_id: orgId,
@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     fields: fields ?? [],
     is_required: isRequired ?? false,
     due_date: dueDate || null,
+    signatures_valid_until: signaturesValidUntil || null,
     share_token: crypto.randomUUID().replace(/-/g, "").slice(0, 24),
   }).select().single();
 
@@ -51,7 +52,7 @@ export async function PATCH(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { id, title, description, type, fields, isRequired, dueDate } = body;
+  const { id, title, description, type, fields, isRequired, dueDate, signaturesValidUntil } = body;
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const updates: Record<string, unknown> = {};
@@ -61,6 +62,7 @@ export async function PATCH(request: Request) {
   if (fields !== undefined) updates.fields = fields;
   if (isRequired !== undefined) updates.is_required = isRequired;
   if (dueDate !== undefined) updates.due_date = dueDate || null;
+  if (signaturesValidUntil !== undefined) updates.signatures_valid_until = signaturesValidUntil || null;
 
   const { data: existing } = await supabase.from("forms").select("org_id, version").eq("id", id).single();
   const { data, error } = await supabase.from("forms").update(updates).eq("id", id).select().single();

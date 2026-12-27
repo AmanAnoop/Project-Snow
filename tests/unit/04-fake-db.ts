@@ -56,6 +56,11 @@ function insertProblem(db: MoneyDb, table: string, row: Row): Err | null {
   return null;
 }
 
+/** Late fees kept, like migration 320: refunds taken off, and only what the provider confirmed. */
+const lateFees = (receipts: Row[]) => receipts
+  .filter((r) => r.payment_id && (r.status === "cleared" || (r.kind === "payment" && r.status === "disputed")))
+  .reduce((sum, r) => sum + (r.kind === "refund" ? -1 : 1) * Number(r.late_fee_cents ?? 0), 0) / 100;
+
 const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
   record_checkout_payment(db, a) {
     const c = rows(db, "payment_checkouts").find((r) => r.id === a.p_checkout);
@@ -114,7 +119,7 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
       const amount = Math.min(Number(a.p_amount_cents ?? max), max);
       if (amount <= 0) return refuse("There is nothing to refund on this charge.");
       const fee = src && amount === src.applied_cents ? Number(src.late_fee_cents ?? 0) : 0;
-      refund = { id: newId(), created_at: new Date().toISOString(), org_id: p.org_id, payment_id: p.id, kind: "refund", status: "processing", method: a.p_card ? "card" : "other", mode: src?.mode ?? null, amount_cents: amount + fee, applied_cents: amount, request_key: a.p_request_key ?? null, provider: src?.provider ?? null, provider_payment_id: src?.provider_payment_id ?? null };
+      refund = { id: newId(), created_at: new Date().toISOString(), org_id: p.org_id, payment_id: p.id, kind: "refund", status: "processing", method: a.p_card ? "card" : "other", mode: src?.mode ?? null, amount_cents: amount + fee, applied_cents: amount, late_fee_cents: fee, request_key: a.p_request_key ?? null, provider: src?.provider ?? null, provider_payment_id: src?.provider_payment_id ?? null };
       rows(db, "payment_receipts").push(refund);
     }
     return { data: { refund_id: refund.id, amount_cents: refund.amount_cents, mode: refund.mode, provider: refund.provider, provider_payment_id: refund.provider_payment_id, resumed }, error: null };
@@ -180,6 +185,11 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
     const live = m && !m.accessEnded && !["removed", "pending_invite", "suspended"].includes(String(m.status));
     return { data: Boolean(live && can(m.role as RoleName, a.p_permission as Permission)), error: null };
   },
+  platform_money_totals(db) {
+    const sum = (table: string, column: string) => rows(db, table).reduce((total, r) => total + Number(r[column] ?? 0), 0);
+    return { data: [{ applied_to_charges: sum("payments", "paid_amount"), late_fees_received: lateFees(rows(db, "payment_receipts")), donations_received: sum("donations", "amount") }], error: null };
+  },
+  org_late_fees_received: (db, a) => ({ data: lateFees(rows(db, "payment_receipts").filter((r) => r.org_id === a.p_org_id)), error: null }),
   record_offline_donation(db, a) {
     const campaign = rows(db, "philanthropy_campaigns").find((c) => c.id === a.p_campaign && c.org_id === a.p_org);
     if (!campaign) return refuse("This campaign does not belong to that chapter.");
@@ -271,6 +281,7 @@ export function moneyClient(db: MoneyDb) {
       gte: (c: string, v: unknown) => where(c, (x) => x !== null && String(x) >= String(v)),
       lt: (c: string, v: unknown) => where(c, (x) => x !== null && String(x) < String(v)),
       not: (c: string, how: string, list: unknown) => where(c, (x) => how === "is" ? x !== list : !String(list).replace(/[()]/g, "").split(",").includes(String(x))),
+      or: () => query,
       order: (column: string, o?: { ascending?: boolean }) => { sort ??= { column, ascending: o?.ascending !== false }; return query; },
       limit: (n: number) => { max = n; return query; },
       range: (first: number, last: number) => { start = first; max = last - first + 1; return query; },
@@ -294,7 +305,7 @@ export function moneyClient(db: MoneyDb) {
       },
     });
   };
-  return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId, email: "p@test.local" } : null } }) } };
+  return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId, email: "p@test.local", email_confirmed_at: "2026-01-01T00:00:00Z" } : null } }) } };
 }
 
 export const ORG = "11111111-1111-4111-8111-111111111111";

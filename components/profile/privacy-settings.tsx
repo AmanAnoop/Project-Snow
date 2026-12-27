@@ -2,6 +2,7 @@
 
 import { Save } from "lucide-react";
 import { Alert, Button, Card, CardHeader } from "@/components/ui";
+import { PhotoChoiceCard } from "@/components/social/photo-choice-card";
 
 const VISIBILITY_OPTIONS = [
   { value: "org_members", label: "All members", description: "Every member in your org can see your profile" },
@@ -11,12 +12,14 @@ const VISIBILITY_OPTIONS = [
 
 interface PrivacySettingsProps {
   profileVisibility: string;
+  /** The chapter the photo choice is for. */
+  orgId?: string | null;
   saving?: boolean;
   onChange: (visibility: string) => void;
   onSave: () => void;
 }
 
-export function PrivacySettings({ profileVisibility, saving, onChange, onSave }: PrivacySettingsProps) {
+export function PrivacySettings({ profileVisibility, orgId, saving, onChange, onSave }: PrivacySettingsProps) {
   return (
     <div className="space-y-4">
       <Card>
@@ -40,6 +43,8 @@ export function PrivacySettings({ profileVisibility, saving, onChange, onSave }:
           ))}
         </div>
       </Card>
+
+      {orgId && <PhotoChoiceCard orgId={orgId} />}
 
       <Alert type="info" title="Your data" description="TouseOS never sells your personal data. Emergency contact information is only accessible to officers and org admins." />
 

@@ -129,10 +129,10 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$ SELECT create_onboarding_org('b0000000-0000-0000-0000-000000000002', 'Evil', 'fraternity') $$,
   '42501', NULL, 'The create-organization RPC cannot be called from a user session');
-SELECT lives_ok(
+SELECT throws_ok(
   $$ INSERT INTO storage.objects (bucket_id, name)
      VALUES ('photos', 'greekmatch/b0000000-0000-0000-0000-000000000002/me.jpg') $$,
-  'A user can upload into their own GreekMatch folder');
+  '42501', NULL, 'GreekMatch photos are added by the server, not straight from a user session');
 SELECT throws_ok(
   $$ INSERT INTO storage.objects (bucket_id, name)
      VALUES ('photos', 'greekmatch/a0000000-0000-0000-0000-000000000004/me.jpg') $$,
