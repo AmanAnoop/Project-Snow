@@ -33,6 +33,8 @@ function reset(): FakeDb {
       { id: "p2", proposing_org_id: "someone-else", target_org_id: "another", status: "pending" },
     ],
     profiles: [{ id: "u1", full_name: "Test Officer" }],
+    // Shared events are switched on, so these checks are about who may act.
+    organizations: [ORG, OTHER_ORG].map((id) => ({ id, settings: { platform_modules: { interchapter: true } } })),
   };
   return db;
 }
