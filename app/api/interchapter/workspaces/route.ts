@@ -3,7 +3,6 @@ import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { dbError } from "@/lib/api/errors";
 import { withEntries } from "@/app/api/interchapter/workspaces/entries";
-import { interchapterThreadId } from "@/lib/interchapter-thread";
 
 /**
  * A workspace belongs to two chapters. One of them has to give the caller the
@@ -118,8 +117,15 @@ export async function PATCH(request: Request) {
   const add = async (kind: string, data: Record<string, unknown>) =>
     (await supabase.from("interchapter_workspace_entries").insert({ workspace_id: id, kind, data })).error;
 
+  // The workspace and the two chapters' thread, in one step (migrations 339 and 341).
+  if (chatMessage) {
+    const { error } = await supabase.rpc("send_workspace_message", {
+      p_workspace_id: id, p_sender_name: senderName ?? "Officer", p_message: String(chatMessage),
+    });
+    if (error) return failed(error);
+  }
+
   const added: Array<[string, Record<string, unknown>]> = [];
-  if (chatMessage) added.push(["message", { sender: senderName ?? "Officer", body: chatMessage }]);
   if (task) added.push(["task", { title: String(task.title ?? ""), ...(task.assignee ? { assignee: String(task.assignee) } : {}) }]);
   if (budgetLine) added.push(["budget_line", budgetLine]);
   if (guest) added.push(["guest", guest]);
@@ -150,27 +156,6 @@ export async function PATCH(request: Request) {
     const { error } = await supabase.from("interchapter_workspace_entries")
       .update({ done: Boolean(value) }).eq("workspace_id", id).eq("kind", "risk").eq("key", key);
     if (error) return failed(error);
-  }
-
-  if (chatMessage) {
-    // One message, from the writer's own chapter; both chapters' officers read it (migration 339).
-    const orgIds = (ws.org_ids as string[]) ?? [];
-    if (orgIds.length >= 2) {
-      const [orgA, orgB] = orgIds;
-      const { data: first, error: permissionError } = await supabase.rpc("has_permission", { p_org_id: orgA, p_permission: "manage_events" });
-      if (permissionError) return cantCheck(permissionError);
-      const [from, to] = first === true ? [orgA, orgB] : [orgB, orgA];
-      const { error: sendError } = await supabase.from("messages").insert({
-        org_id: from,
-        sender_id: user.id,
-        sender_name: senderName ?? "Officer",
-        thread_id: interchapterThreadId(orgA, orgB),
-        body: `[Workspace: ${ws.title}] ${chatMessage}`,
-        recipient_org_id: to,
-        audience: "interchapter",
-      });
-      if (sendError) return dbError(sendError, { where: "interchapter.workspaces.chat", fallback: "Your message wasn't sent. Try again." });
-    }
   }
 
   return reply(supabase, ws);

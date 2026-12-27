@@ -59,3 +59,39 @@ SELECT w.id, 'risk', r.key, r.value = 'true'::jsonb, NULL
 FROM public.interchapter_workspaces w
 CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(w.risk_checklist) = 'object' THEN w.risk_checklist ELSE '{}'::jsonb END) AS r
 ON CONFLICT DO NOTHING;
+
+-- A chat message is in the workspace and in the two chapters' thread, or in
+-- neither, so trying again never leaves two. Runs as the caller: the rules on
+-- both tables decide who may.
+CREATE OR REPLACE FUNCTION public.send_workspace_message(p_workspace_id uuid, p_sender_name text, p_message text)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_title text;
+  v_orgs uuid[];
+  v_from uuid;
+  v_to uuid;
+BEGIN
+  SELECT w.title, w.org_ids INTO v_title, v_orgs FROM public.interchapter_workspaces w WHERE w.id = p_workspace_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'We couldn''t find that workspace.' USING ERRCODE = 'P0002';
+  END IF;
+  IF coalesce(btrim(p_message), '') = '' THEN
+    RAISE EXCEPTION 'Write a message first.' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.interchapter_workspace_entries (workspace_id, kind, data)
+  VALUES (p_workspace_id, 'message', jsonb_build_object('sender', coalesce(p_sender_name, 'Officer'), 'body', p_message));
+
+  IF cardinality(v_orgs) = 2 THEN
+    -- From the chapter where the writer has the event job.
+    v_from := CASE WHEN public.has_permission(v_orgs[1], 'manage_events') THEN v_orgs[1] ELSE v_orgs[2] END;
+    v_to := CASE WHEN v_from = v_orgs[1] THEN v_orgs[2] ELSE v_orgs[1] END;
+    INSERT INTO public.messages (org_id, sender_id, sender_name, thread_id, body, recipient_org_id, audience)
+    VALUES (v_from, (SELECT auth.uid()), coalesce(p_sender_name, 'Officer'),
+      'interchapter:' || least(v_from::text COLLATE "C", v_to::text COLLATE "C") || ':' || greatest(v_from::text COLLATE "C", v_to::text COLLATE "C"),
+      '[Workspace: ' || v_title || '] ' || p_message, v_to, 'interchapter');
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.send_workspace_message(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.send_workspace_message(uuid, text, text) TO authenticated;

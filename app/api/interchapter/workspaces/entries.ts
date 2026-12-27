@@ -4,14 +4,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 type Entry = { id: string; kind: string; key: string | null; data: Record<string, unknown>; done: boolean; created_at: string };
 
 export async function withEntries(supabase: SupabaseClient, workspace: Record<string, unknown>) {
-  const { data, error } = await supabase
-    .from("interchapter_workspace_entries")
-    .select("id, kind, key, data, done, created_at")
-    .eq("workspace_id", workspace.id as string)
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true });
-  if (error) return { error };
-  const rows = (data ?? []) as Entry[];
+  // The database returns a limited number of rows at a time, so read until none are left.
+  const rows: Entry[] = [];
+  for (;;) {
+    const { data, error } = await supabase
+      .from("interchapter_workspace_entries")
+      .select("id, kind, key, data, done, created_at")
+      .eq("workspace_id", workspace.id as string)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(rows.length, rows.length + 999);
+    if (error) return { error };
+    if (!data?.length) break;
+    rows.push(...(data as Entry[]));
+  }
   const of = (kind: string) => rows.filter((r) => r.kind === kind);
   return {
     workspace: {

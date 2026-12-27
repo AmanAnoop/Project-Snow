@@ -37,7 +37,27 @@ SELECT throws_ok($$UPDATE interchapter_workspace_entries SET data = '{}'$$, '425
 SELECT throws_ok($$DELETE FROM interchapter_workspace_entries$$, '42501', NULL, 'or removes one');
 SELECT throws_ok($$INSERT INTO interchapter_workspace_entries (workspace_id, kind, created_by)
   VALUES ('c3882000-0000-0000-0000-000000000001', 'task', 'c3880000-0000-0000-0000-000000000001')$$, '42501', NULL, 'or adds one as someone else');
+-- ── A chat message: both places or neither ───────────────────
+DO $$ BEGIN PERFORM pg_temp.sign_in(1); END $$;
+SELECT lives_ok($$SELECT send_workspace_message('c3882000-0000-0000-0000-000000000001', 'Sam', 'hello')$$, 'A sends a message');
+SELECT is((SELECT count(*) FROM interchapter_workspace_entries WHERE kind = 'message'), 1::bigint, 'one in the workspace');
+SELECT is((SELECT count(*) FROM messages WHERE body = '[Workspace: Mixer] hello' AND org_id = 'c388aaaa-0000-0000-0000-000000000000'
+  AND recipient_org_id = 'c388bbbb-0000-0000-0000-000000000000'), 1::bigint, 'and one in the thread, from A to B');
+RESET ROLE;
+-- Make the second write fail.
+CREATE FUNCTION pg_temp.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END; $$;
+CREATE TRIGGER refuse_messages BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse();
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT send_workspace_message('c3882000-0000-0000-0000-000000000001', 'Sam', 'again')$$, 'P0001', 'down', 'the thread write fails');
+SELECT is((SELECT count(*) FROM interchapter_workspace_entries WHERE kind = 'message'), 1::bigint, 'so the workspace has nothing new either');
+RESET ROLE;
+DROP TRIGGER refuse_messages ON public.messages;
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT send_workspace_message('c3882000-0000-0000-0000-000000000001', 'Sam', 'again')$$, 'trying again works');
+SELECT is((SELECT count(*) FROM messages WHERE body = '[Workspace: Mixer] again'), 1::bigint, 'and leaves one');
+
 DO $$ BEGIN PERFORM pg_temp.sign_in(3); END $$;
+SELECT throws_ok($$SELECT send_workspace_message('c3882000-0000-0000-0000-000000000001', 'Sam', 'x')$$, 'P0002', NULL, 'a member without the job cannot send');
 SELECT is((SELECT count(*) FROM interchapter_workspace_entries), 0::bigint, 'a member without the job sees nothing');
 SELECT throws_ok($$SELECT pg_temp.add('x')$$, '42501', NULL, 'and adds nothing');
 
