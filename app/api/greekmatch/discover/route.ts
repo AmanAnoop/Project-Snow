@@ -45,7 +45,7 @@ export async function GET() {
     return NextResponse.json({ myProfile: null, candidates: [], seenCount: 0, profileSuspended: false });
   }
 
-  const profileSuspended = Boolean(mine.paused || !mine.is_active);
+  const profileSuspended = Boolean(mine.paused || !mine.is_active || mine.suspended_at);
 
   if (profileSuspended) {
     return NextResponse.json({
@@ -79,6 +79,7 @@ export async function GET() {
     .select("*, organizations(name)")
     .eq("is_active", true)
     .eq("paused", false)
+    .is("suspended_at", null)
     .neq("user_id", user.id)
     .limit(40);
 
