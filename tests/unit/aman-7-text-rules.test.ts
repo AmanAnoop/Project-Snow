@@ -6,6 +6,9 @@ const db = {
   optOuts: new Set<string>(),
   optOutError: null as null | { code: string },
   quota: true as boolean,
+  /** Numbers of recruits who haven't agreed to texts. */
+  noConsent: new Set<string>(),
+  consentError: null as null | { code: string },
   timezone: "America/Chicago" as string | null,
   orgLookupThrows: false,
 };
@@ -26,7 +29,9 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: async () => {
     if (db.orgLookupThrows) throw new Error("database unreachable");
     return {
-      rpc: async () => ({ data: db.quota, error: null }),
+      rpc: async (fn: string, args: { p_phone?: string }) => (fn === "may_text_recruit"
+        ? { data: db.consentError ? null : !db.noConsent.has(args.p_phone!), error: db.consentError }
+        : { data: db.quota, error: null }),
       from: (table: string) => {
         const filters: Record<string, string> = {};
         const q = {
@@ -47,6 +52,7 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 
+const { plainTextError, wasSkipped } = await import("@/lib/notifications");
 const { sendSms, sendMassSms, isOptIn, isOptOut, isHelpRequest, isOrgInQuietHours } = await import("@/lib/twilio");
 
 beforeEach(() => {
@@ -54,9 +60,34 @@ beforeEach(() => {
   db.optOuts = new Set();
   db.optOutError = null;
   db.quota = true;
+  db.noConsent = new Set();
+  db.consentError = null;
   db.timezone = "America/Chicago";
   db.orgLookupThrows = false;
   configured = true;
+});
+
+describe("recruits who haven't agreed to texts", () => {
+  it("get none, whoever sends it", async () => {
+    db.noConsent.add("+15550002222");
+    const r = await sendSms("(555) 000-2222", "Rush starts tonight", { orgId: "o1" });
+    expect(r).toEqual({ sid: "", status: "no_consent", error: "This recruit hasn't agreed to get texts." });
+    const many = await sendMassSms([{ phone: "5550002222", name: "Sam" }, { phone: "5550003333", name: "Alex" }], "Hi", undefined, { orgId: "o1" });
+    expect(many.map((x) => x.status)).toEqual(["no_consent", "queued"]);
+    expect(sent.map((m) => m.to)).toEqual(["+15550003333"]);
+  });
+
+  it("nothing goes out when that can't be checked", async () => {
+    db.consentError = { code: "57014" };
+    expect((await sendSms("5550003333", "x", { orgId: "o1" })).status).toBe("failed");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("are shown as skipped, with the reason", () => {
+    expect(plainTextError("no_consent")).toBe("This recruit hasn't agreed to get texts.");
+    expect(wasSkipped("no_consent") && wasSkipped("opted_out")).toBe(true);
+    expect(wasSkipped("failed")).toBe(false);
+  });
 });
 
 describe("text opt-outs", () => {

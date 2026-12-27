@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
+import { TextConsent } from "@/components/pnm/text-consent";
+import { textConsentOf } from "@/lib/pnm-text-consent";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -156,7 +158,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
 
   async function sendMassText() {
     const opted = leads.filter(
-      (l) => selectedLeads.includes(l.id) && l.communication_consent && !l.opted_out && l.phone,
+      (l) => selectedLeads.includes(l.id) && textConsentOf(l) === "yes",
     );
     if (opted.length === 0) {
       toast.error("No opted-in leads selected with valid phone numbers");
@@ -179,7 +181,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
     <div className="ds-page-stack">
       <PageHeader
         title="PNM Recruitment CRM"
-        description={`${leads.length} potential new members · ${leads.filter((l) => l.communication_consent).length} opted in to SMS`}
+        description={`${leads.length} potential new members · ${leads.filter((l) => textConsentOf(l) === "yes").length} opted in to SMS`}
         action={
           <div className="flex gap-2">
             <Button
@@ -187,7 +189,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
               size="sm"
               icon={<MessageSquare size={14} />}
               onClick={() => setTextOpen(true)}
-              disabled={leads.filter((l) => l.communication_consent && !l.opted_out).length === 0}
+              disabled={leads.filter((l) => textConsentOf(l) === "yes").length === 0}
             >
               Mass text
             </Button>
@@ -274,7 +276,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                       {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                       {(attendance?.invited[lead.id] ?? 0) > 0 ? ` · ${attendance?.invited[lead.id]} invited` : ""}
                     </p>
-                    {lead.communication_consent && (
+                    {textConsentOf(lead) === "yes" && (
                       <div className="mt-1 flex items-center gap-1 text-[10px] text-green-600">
                         <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         SMS opt-in
@@ -325,7 +327,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-medium text-foreground">{lead.full_name}</p>
                     <Badge label={STAGE_LABEL[stageOf(lead)]} color={STAGE_COLOR[stageOf(lead)]} />
-                    {lead.communication_consent && !lead.opted_out && (
+                    {textConsentOf(lead) === "yes" && (
                       <Badge label="SMS opt-in" color="green" dot />
                     )}
                   </div>
@@ -335,6 +337,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <p className="text-xs text-muted-foreground">
                     {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                   </p>
+                  <TextConsent lead={lead} timeZone={orgTimeZone} onChange={(next) => setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)))} />
                   {lead.referral_source && (
                     <p className="text-xs text-muted-foreground">
                       Referred by: {lead.referral_source}
@@ -497,7 +500,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         open={textOpen}
         onClose={() => setTextOpen(false)}
         title="Send mass text"
-        description={`Only sends to PNMs who have opted in. ${leads.filter((l) => l.communication_consent && !l.opted_out && l.phone).length} eligible.`}
+        description={`Only sends to PNMs who have opted in. ${leads.filter((l) => textConsentOf(l) === "yes").length} eligible.`}
         footer={
           <>
             <Button variant="secondary" onClick={() => setTextOpen(false)}>Cancel</Button>

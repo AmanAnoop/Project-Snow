@@ -60,6 +60,13 @@ export async function sendSms(
     return { sid: "", status: "opted_out", error: "This number has opted out of texts" };
   }
 
+  // And the one place a recruit's consent is checked, whoever sends the text.
+  if (opts?.orgId) {
+    const allowed = await mayTextRecruit(opts.orgId, phone);
+    if (allowed === null) return { sid: "", status: "failed", error: "Couldn't check whether this number may be texted. Try again." };
+    if (!allowed) return { sid: "", status: "no_consent", error: "This recruit hasn't agreed to get texts." };
+  }
+
   if (opts?.orgId && !(await reserveSmsQuota(opts.orgId))) {
     return { sid: "", status: "limit_reached", error: "This organization has reached its daily text limit" };
   }
@@ -146,6 +153,15 @@ async function reserveSmsQuota(orgId: string): Promise<boolean> {
   const { data, error } = await service.rpc("reserve_sms_quota", { p_org_id: orgId, p_limit: smsDailyLimit() });
   // PGRST202: the function is not there yet (migration 072 not applied) — behave as before.
   if (error) return error.code === "PGRST202";
+  return data === true;
+}
+
+/** False for a recruit of this chapter without recorded consent (migration 335). Null when it can't be checked: nothing is sent then. */
+async function mayTextRecruit(orgId: string, phone: string): Promise<boolean | null> {
+  const service = await createServiceClient();
+  const { data, error } = await service.rpc("may_text_recruit", { p_org_id: orgId, p_phone: phone });
+  // PGRST202: the function is not there yet (migration 335 not applied) — behave as before.
+  if (error) return error.code === "PGRST202" ? true : null;
   return data === true;
 }
 

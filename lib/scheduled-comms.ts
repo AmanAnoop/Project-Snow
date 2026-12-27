@@ -7,7 +7,7 @@ import {
   type MessageAudience,
 } from "@/lib/email";
 import { isResendConfigured, isTwilioConfigured } from "@/lib/integrations";
-import { plainTextError } from "@/lib/notifications";
+import { plainTextError, wasSkipped } from "@/lib/notifications";
 import { normalizePhone } from "@/lib/phone";
 import { isOrgInQuietHours, sendSms } from "@/lib/twilio";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
@@ -256,7 +256,7 @@ async function sendBatch(
       const r = await deps.sendText(String(d.address), msg.body, { orgId: msg.org_id, orgName, deliveryId: d.id });
       update = r.sid
         ? { status: "sent", provider_id: r.sid, error_message: null }
-        : { status: r.status === "opted_out" ? "skipped" : "failed", error_message: plainTextError(r.status, r.error) };
+        : { status: wasSkipped(r.status) ? "skipped" : "failed", error_message: plainTextError(r.status, r.error) };
     } else {
       const r = await deps.sendEmail(String(d.address), msg.title ?? "Chapter update", html);
       update = r.ok ? { status: "sent", error_message: null } : { status: "failed", error_message: r.error ?? "The email could not be sent." };

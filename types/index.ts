@@ -301,6 +301,8 @@ export interface PnmLead {
   notes: string | null;
   communication_consent: boolean;
   consent_timestamp: string | null;
+  consent_source?: string | null;
+  consent_recorded_by_name?: string | null;
   opted_out: boolean;
   campaign: string | null;
   created_at: string;
