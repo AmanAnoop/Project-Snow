@@ -206,6 +206,8 @@ export const GREEK_FEATURE_NAV: NavItemDef[] = [
   { href: "/social-collab", label: "Collab planner", products: ["greek"] },
   { href: "/social-assets", label: "Asset Library", products: ["greek"] },
   { href: "/risk", label: "Risk Management", products: ["greek"] },
+  // Hidden while the safe_rides switch is off.
+  { href: "/rides", label: "Safe Rides", products: ["greek"] },
   { href: "/nme", label: "New Members", products: ["greek"] },
   { href: "/standards", label: "Standards", products: ["greek"] },
   { href: "/housing", label: "Housing", products: ["greek"] },
@@ -218,6 +220,7 @@ export const GREEK_FEATURE_NAV: NavItemDef[] = [
 
 export const SPORTS_FEATURE_NAV: NavItemDef[] = [
   { href: "/tryouts", label: "Tryouts", products: ["sports"] },
+  { href: "/rides", label: "Safe Rides", products: ["sports"] },
   { href: "/tournaments", label: "Tournaments", products: ["sports"] },
   { href: "/standings", label: "League Standings", products: ["sports"] },
   { href: "/social", label: "Photos & Social", products: ["sports"] },
