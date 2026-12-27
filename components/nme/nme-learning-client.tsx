@@ -18,6 +18,7 @@ interface Module {
   content_kind?: string | null;
   is_required: boolean;
   order_index: number;
+  is_hidden: boolean;
   quiz_questions: QuizQuestion[];
 }
 
@@ -48,6 +49,7 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
         content_kind: m.content_kind ? String(m.content_kind) : null,
         is_required: Boolean(m.is_required),
         order_index: Number(m.order_index ?? 0),
+        is_hidden: Boolean(m.is_hidden),
         quiz_questions: (m.quiz_questions ?? []) as QuizQuestion[],
       })));
       setCompletedIds(new Set((data.completedModuleIds ?? []) as string[]));
@@ -85,8 +87,10 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
     load();
   }
 
-  const progress = nmeProgress(modules, completedIds);
-  const required = modules.filter((m) => m.is_required);
+  // Hidden lessons stay in the editor only.
+  const shown = modules.filter((m) => !m.is_hidden);
+  const progress = nmeProgress(shown, completedIds);
+  const required = shown.filter((m) => m.is_required);
   const doneRequired = progress.done;
 
   return (
@@ -121,7 +125,7 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
             <Card key={i} className="h-36 animate-pulse bg-surface-2 border-0">&nbsp;</Card>
           ))}
         </div>
-      ) : modules.length === 0 ? (
+      ) : shown.length === 0 ? (
         <Card>
           <p className="type-small" style={{ color: "var(--color-text-secondary)" }}>
             No modules yet. Officers can seed default modules from this page.
@@ -129,7 +133,7 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
         </Card>
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
-          {modules.map((mod) => {
+          {shown.map((mod) => {
             const done = completedIds.has(mod.id);
             const locked = !done && isLocked(mod);
             const kind = inferNmeContentKind(mod.quiz_questions, mod.content, mod.content_kind);
