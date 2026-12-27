@@ -95,9 +95,9 @@ SELECT is(pg_temp.can(4, format('UPDATE photos SET status = ''approved'' WHERE i
 -- ── Whatever else an officer has marked the photo ────────────
 -- 5 flagged, 6 removed, each before and after the person asks.
 INSERT INTO photos (id, org_id, uploaded_by, storage_path, url, status)
-SELECT pg_temp.photo(n), 'a334aaaa-0000-0000-0000-000000000000', pg_temp.uid(1), 'a334aaaa-0000-0000-0000-000000000000/p' || n || '.jpg', 'x', (CASE n WHEN 5 THEN 'flagged' ELSE 'removed' END)::photo_status FROM generate_series(5, 6) n;
+SELECT pg_temp.photo(n), 'a333aaaa-0000-0000-0000-000000000000', pg_temp.uid(1), 'a333aaaa-0000-0000-0000-000000000000/p' || n || '.jpg', 'x', (CASE n WHEN 5 THEN 'flagged' ELSE 'removed' END)::photo_status FROM generate_series(5, 6) n;
 INSERT INTO storage.objects (bucket_id, name, owner) SELECT 'photos', storage_path, uploaded_by FROM photos WHERE id IN (pg_temp.photo(5), pg_temp.photo(6));
-CREATE FUNCTION pg_temp.opens(n int, p_photo int) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.can(n, format('SELECT 1 FROM storage.objects WHERE bucket_id = ''photos'' AND name LIKE ''a334aaaa%%/p%s.jpg''', p_photo)) $$;
+CREATE FUNCTION pg_temp.opens(n int, p_photo int) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.can(n, format('SELECT 1 FROM storage.objects WHERE bucket_id = ''photos'' AND name LIKE ''a333aaaa%%/p%s.jpg''', p_photo)) $$;
 CREATE FUNCTION pg_temp.held(n int) RETURNS text LANGUAGE sql AS $$ SELECT status || ' ' || held_for_person FROM public.photos WHERE id = pg_temp.photo(n) $$;
 SELECT is(pg_temp.opens(3, 5), '1', 'before the choice, a member can open a flagged photo''s file');
 SELECT pg_temp.can(4, pg_temp.tag(5, 2), true), pg_temp.can(4, pg_temp.tag(6, 2), true);
