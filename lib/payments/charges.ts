@@ -15,6 +15,41 @@ export interface NewCharge {
   recurringInterval?: string | null;
   /** Made by the form. Sending the same form twice makes one charge. */
   requestKey?: string;
+  /** The number of members the person was shown. */
+  expectedCount?: number;
+}
+
+/** Nobody was charged: the number of members isn't the one that was shown. */
+export class ChargeCountChanged extends Error {
+  constructor(readonly members: number) {
+    super("The number of members changed");
+  }
+}
+
+export interface ChargeResult {
+  item: { id: string } & Record<string, unknown>;
+  membersCharged: number;
+  repeated: boolean;
+}
+
+async function membersToCharge(service: SupabaseClient, orgId: string): Promise<Array<{ id: string }>> {
+  const members = await fetchAllRows<{ id: string }>(() =>
+    service.from("member_profiles").select("id").eq("org_id", orgId).in("membership_status", ["active", "new_member"]));
+  if (members.error) throw members.error;
+  return members.data;
+}
+
+/** How many members a new charge would go to. The charge itself uses the same list. */
+export async function countMembersToCharge(service: SupabaseClient, orgId: string): Promise<number> {
+  return (await membersToCharge(service, orgId)).length;
+}
+
+/** Whether this form already made its charge, so sending it again only answers what happened. */
+export async function alreadyCharged(service: SupabaseClient, orgId: string, requestKey: string | undefined): Promise<boolean> {
+  if (!requestKey) return false;
+  const { data, error } = await service.from("payment_items").select("id").eq("id", requestKey).eq("org_id", orgId).maybeSingle();
+  if (error) throw error;
+  return data !== null;
 }
 
 /**
@@ -24,10 +59,12 @@ export interface NewCharge {
 export async function chargeActiveMembers(
   service: SupabaseClient,
   charge: NewCharge,
-): Promise<{ item: { id: string } & Record<string, unknown>; membersCharged: number; repeated: boolean }> {
-  const members = await fetchAllRows<{ id: string }>(() =>
-    service.from("member_profiles").select("id").eq("org_id", charge.orgId).in("membership_status", ["active", "new_member"]));
-  if (members.error) throw members.error;
+): Promise<ChargeResult> {
+  const members = await membersToCharge(service, charge.orgId);
+  // Someone joined or left since the count was shown: charge nobody until it is seen again.
+  if (charge.expectedCount !== undefined && charge.expectedCount !== members.length && !(await alreadyCharged(service, charge.orgId, charge.requestKey))) {
+    throw new ChargeCountChanged(members.length);
+  }
 
   const { data: item, error } = await service.from("payment_items").insert({
     // The form's key is the charge's own id, so the second copy can't be saved.
@@ -54,7 +91,7 @@ export async function chargeActiveMembers(
     }
     const given = await fetchAllRows<{ id: string }>(() => service.from("payments").select("id").eq("payment_item_id", charge.requestKey));
     if (given.error) throw given.error;
-    if (given.data.length === 0 && members.data.length > 0) {
+    if (given.data.length === 0 && members.length > 0) {
       throw { code: "P0001", message: "The first try is still finishing. Wait a moment and refresh." };
     }
     return { item: earlier.data as { id: string }, membersCharged: given.data.length, repeated: true };
@@ -62,8 +99,8 @@ export async function chargeActiveMembers(
   if (error) throw error;
   const saved = item as { id: string };
 
-  if (members.data.length > 0) {
-    const { error: chargeError } = await service.from("payments").insert(members.data.map((m) => ({
+  if (members.length > 0) {
+    const { error: chargeError } = await service.from("payments").insert(members.map((m) => ({
       org_id: charge.orgId,
       member_id: m.id,
       payment_item_id: saved.id,
@@ -81,5 +118,5 @@ export async function chargeActiveMembers(
       throw chargeError;
     }
   }
-  return { item: saved, membersCharged: members.data.length, repeated: false };
+  return { item: saved, membersCharged: members.length, repeated: false };
 }
