@@ -174,10 +174,9 @@ export default function DocumentsPage() {
     load(orgId);
   }
 
-  async function deleteDocument(id: string, storagePath: string) {
+  async function deleteDocument(id: string) {
     if (!confirm("Delete this document?")) return;
-    const params = new URLSearchParams({ id, storage_path: storagePath });
-    const res = await fetch(`/api/documents?${params}`, { method: "DELETE" });
+    const res = await fetch(`/api/documents?${new URLSearchParams({ id })}`, { method: "DELETE" });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       toast.error(err.error ?? "Delete failed");

@@ -13,7 +13,7 @@ interface DocumentTableProps {
   onDownload: (doc: Document) => void;
   /** Opens the history of a stored file. */
   onVersions?: (doc: Document) => void;
-  onDelete?: (id: string, storagePath: string) => void;
+  onDelete?: (id: string) => void;
 }
 
 function fileIcon(mime: string | null | undefined, title: string) {
@@ -38,7 +38,7 @@ function DocumentRow({
   onDownload: (doc: Document) => void;
   /** Opens the history of a stored file. */
   onVersions?: (doc: Document) => void;
-  onDelete?: (id: string, storagePath: string) => void;
+  onDelete?: (id: string) => void;
 }) {
   return (
     <tr key={doc.id}>
@@ -87,7 +87,7 @@ function DocumentRow({
               size="sm"
               variant="ghost"
               icon={<Trash2 size={14} />}
-              onClick={() => onDelete(doc.id, doc.storage_path!)}
+              onClick={() => onDelete(doc.id)}
               aria-label="Delete"
             >
               Delete
@@ -164,7 +164,7 @@ export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onVersi
               <Button size="sm" variant="secondary" onClick={() => onDownload(doc)}>Download</Button>
               {onVersions && !doc.url && <Button size="sm" variant="secondary" onClick={() => onVersions(doc)}>Versions</Button>}
               {onDelete && doc.storage_path && (
-                <Button size="sm" variant="danger" onClick={() => onDelete(doc.id, doc.storage_path!)}>Delete</Button>
+                <Button size="sm" variant="danger" onClick={() => onDelete(doc.id)}>Delete</Button>
               )}
             </div>
           </div>
