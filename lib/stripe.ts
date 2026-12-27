@@ -43,6 +43,11 @@ export const stripe = new Proxy({} as Stripe, {
 });
 
 /** Throws with a sentence the donor can read when the gift can't be taken. */
+/** The donation page can't open. `reason` says why, in words for the donor. */
+export class DonationRefusedError extends Error {
+  constructor(readonly reason: string) { super(reason); }
+}
+
 export async function createPhilanthropyCheckout(opts: {
   campaignId: string;
   orgId: string;
@@ -56,23 +61,23 @@ export async function createPhilanthropyCheckout(opts: {
   connectedAccountId: string;
 }) {
   const amountCents = Math.round(opts.amount * 100);
-  if (!Number.isFinite(amountCents) || amountCents <= 0) throw new Error("Enter an amount to give.");
+  if (!Number.isFinite(amountCents) || amountCents <= 0) throw new DonationRefusedError("Enter an amount to give.");
 
   // Asked here as well as in the route, so no caller can skip the off switch.
   const provider = await loadPaymentProvider();
   const ready = await loadCardPaymentStatus(opts.orgId, { provider, verify: true });
-  if (!provider || !ready.canPay || !ready.accountId) throw new Error(ready.reason ?? "Card payments are off.");
-  if (opts.connectedAccountId !== ready.accountId) throw new Error("Donations must go to this chapter's own account.");
+  if (!provider || !ready.canPay || !ready.accountId) throw new DonationRefusedError(ready.reason ?? "Card payments are off.");
+  if (opts.connectedAccountId !== ready.accountId) throw new DonationRefusedError("Donations must go to this chapter's own account.");
 
   const service = await createServiceClient();
   const { data: campaign, error } = await service.from("philanthropy_campaigns").select("id, start_date, end_date, is_active")
     .eq("id", opts.campaignId).eq("org_id", opts.orgId).eq("is_active", true).maybeSingle();
   if (error) {
     logError("payments.donation", error);
-    throw new Error("We couldn't check this campaign. Try again in a minute.");
+    throw new DonationRefusedError("We couldn't check this campaign. Try again in a minute.");
   }
   if (!campaign || campaignStatus(campaign, await loadOrgTimeZone(service, opts.orgId)) !== "active") {
-    throw new Error("This campaign is not open for donations.");
+    throw new DonationRefusedError("This campaign is not open for donations.");
   }
 
   return provider.createCheckout({
