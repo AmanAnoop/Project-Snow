@@ -144,7 +144,7 @@ CREATE FUNCTION pg_temp.status(p_token text) RETURNS jsonb LANGUAGE sql AS $$ SE
 SELECT is(pg_temp.status('big') -> 'driver' ->> 'name' || ' ' || (pg_temp.status('big') -> 'driver' ->> 'phone'), 'Dee +15550100020', 'someone in the car sees their driver');
 SELECT is(pg_temp.status('owes') -> 'driver', 'null'::jsonb, 'someone waiting sees no driver');
 SELECT is(pg_temp.status('guest') -> 'driver', 'null'::jsonb, 'nor does someone who is home');
-SELECT ok(pg_temp.status(t)::text !~ '(Secret street|Rider (?!' || t || '))' AND pg_temp.status(t)::text !~ '\+155501000(06|1)', t || ' gets nobody''s address, phone or name but their own') FROM unnest(ARRAY['owes', 'guest', 'big', 'friend']) AS t;
+SELECT ok(pg_temp.status(t)::text !~ ('(Secret street|Rider (?!' || t || '))') AND pg_temp.status(t)::text !~ '\+155501000(06|1)', t || ' gets nobody''s address, phone or name but their own') FROM unnest(ARRAY['owes', 'guest', 'big', 'friend']) AS t;
 SELECT is(pg_temp.status('nobody'), NULL, 'a made-up token gets nothing');
 
 -- ── No-show, back in line, cancelling ────────────────────────
