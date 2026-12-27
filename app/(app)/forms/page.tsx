@@ -401,17 +401,18 @@ export default function FormsPage() {
                     </p>
                   </div>
                   <div className="flex gap-1 flex-shrink-0 items-center relative">
-                    <Link href={`/forms/${form.id}/fill`} className="p-1.5 rounded-md hover:bg-greek-50 text-greek-600 text-xs font-medium" title="Fill form">
+                    <Link href={`/forms/${form.id}/fill`} className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-medium text-foreground underline underline-offset-4 hover:bg-bg-subtle" aria-label={`Fill ${form.title}`}>
                       Fill
                     </Link>
-                    <button onClick={() => openEditForm(form)} className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground" title="Edit form" aria-label={`Edit ${form.title}`}>
+                    <button onClick={() => openEditForm(form)} type="button" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground" title="Edit form" aria-label={`Edit ${form.title}`}>
                       <Pencil size={14} />
                     </button>
                     <button
                       type="button"
                       onClick={() => setMenuFormId(menuFormId === form.id ? null : form.id)}
-                      className="p-1.5 rounded-md hover:bg-surface-2 text-muted-foreground hover:text-foreground"
-                      aria-label="More actions"
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                      aria-label={`More for ${form.title}`}
+                      aria-expanded={menuFormId === form.id}
                     >
                       <MoreHorizontal size={14} />
                     </button>

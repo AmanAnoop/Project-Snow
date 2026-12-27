@@ -235,10 +235,10 @@ export default function StudyHoursPage() {
           icon={<Trophy size={16} />}
           action={
             <div className="flex gap-1">
-              <Button size="sm" variant="secondary" aria-label="Previous week" icon={<ChevronLeft size={14} />}
+              <Button size="sm" variant="secondary" className="min-w-11" aria-label="Previous week" icon={<ChevronLeft size={14} />}
                 onClick={() => setWeek(addDaysToKey(shownWeek, -7))} />
               {!isThisWeek && <Button size="sm" variant="secondary" onClick={() => setWeek(null)}>This week</Button>}
-              <Button size="sm" variant="secondary" aria-label="Next week" icon={<ChevronRight size={14} />}
+              <Button size="sm" variant="secondary" className="min-w-11" aria-label="Next week" icon={<ChevronRight size={14} />}
                 disabled={isThisWeek} onClick={() => setWeek(addDaysToKey(shownWeek, 7))} />
             </div>
           }
@@ -273,7 +273,7 @@ export default function StudyHoursPage() {
                   <strong>{myRow.logged}</strong> of {myRow.goal} hours logged
                   {myRow.overridden && <Badge label="Personal goal" color="purple" className="ml-2" />}
                 </p>
-                <ProgressBar value={myRow.percent} color={myRow.metLogged ? "green" : undefined} />
+                <ProgressBar ariaLabel="Your study hours this week" value={myRow.percent} color={myRow.metLogged ? "green" : undefined} />
               </>
             ) : (
               <p className="text-sm"><strong>{myRow.logged}</strong> hours logged. The chapter hasn&apos;t set a weekly goal.</p>
