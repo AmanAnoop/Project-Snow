@@ -32,17 +32,17 @@ function formatBytes(bytes: number | null): string {
 interface DocumentCardProps {
   doc: Document & { version?: number };
   orgId: string;
-  onDelete?: (id: string, storagePath: string) => void;
+  onDelete?: (id: string) => void;
   onViewVersions?: (doc: Document) => void;
 }
 
 export function DocumentCard({ doc, orgId, onDelete, onViewVersions }: DocumentCardProps) {
   const [opening, setOpening] = useState(false);
   const showDelete = Boolean(onDelete);
-  const useSignedUrl = Boolean(doc.storage_path);
 
   async function resolveUrl(): Promise<string | null> {
-    if (!useSignedUrl) return doc.url || null;
+    // A link to a page somewhere else. A stored file never comes with its address.
+    if (doc.url) return doc.url;
     const params = new URLSearchParams({
       document_id: doc.id,
       org_id: orgId,
@@ -125,7 +125,7 @@ export function DocumentCard({ doc, orgId, onDelete, onViewVersions }: DocumentC
           {showDelete && (
             <button aria-label="Delete document"
               type="button"
-              onClick={() => onDelete!(doc.id, doc.storage_path)}
+              onClick={() => onDelete!(doc.id)}
               className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-500"
             >
               <Trash2 size={14} />

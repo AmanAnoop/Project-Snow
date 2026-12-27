@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/lib/api/errors";
-import { computeCheckoutAmount, lateFeeDue, paymentItemTitle, type PaymentCheckoutRow } from "@/lib/payment-checkout";
+import { computeCheckoutAmount, lateFeeDue, paymentItemTitle, timeZoneFromPayment, type PaymentCheckoutRow } from "@/lib/payment-checkout";
 import { settleCheckout, type CheckoutRow } from "@/lib/payments/settle";
 import { loadCardPaymentStatus } from "@/lib/payments/switch";
 import { ProviderRefusedError, type PaymentProvider } from "@/lib/payments/types";
@@ -39,15 +39,18 @@ export async function openDuesCheckout(
   input: { paymentId: string; returnPath: string; email?: string; userId?: string | null; origin?: string },
 ): Promise<OpenedCheckout> {
   const { data, error } = await service.from("payments")
-    .select("*, payment_items(title), member_profiles(full_name, email), organizations(name)").eq("id", input.paymentId).maybeSingle();
+    .select("*, payment_items(title), member_profiles(full_name, email), organizations(name, timezone)").eq("id", input.paymentId).maybeSingle();
   if (error) throw error;
   if (!data) return no("not_found", "We couldn't find that charge.", 404);
   const charge = data as PaymentCheckoutRow;
+  const timeZone = timeZoneFromPayment(charge);
 
   const ready = await loadCardPaymentStatus(charge.org_id, { provider, verify: true });
   if (!provider || !ready.canPay || !ready.accountId) return no("not_ready", ready.reason ?? "Card payments are off.", 403);
 
-  const amountCents = Math.round(computeCheckoutAmount(charge) * 100);
+  // One moment for both, so the total and the fee inside it can't fall on two sides of midnight.
+  const now = new Date();
+  const amountCents = Math.round(computeCheckoutAmount(charge, timeZone, now) * 100);
   if (amountCents <= 0 || charge.status === "paid") return no("already_paid", "This charge is already paid.", 400);
   if (!PAYABLE.includes(charge.status)) return no("not_ready", "This charge is closed, so there is nothing to pay.", 400);
 
@@ -57,7 +60,7 @@ export async function openDuesCheckout(
     purpose: "dues",
     accountId: ready.accountId,
     amountCents,
-    lateFeeCents: Math.round(lateFeeDue(charge) * 100),
+    lateFeeCents: Math.round(lateFeeDue(charge, timeZone, now) * 100),
     title: paymentItemTitle(charge),
   });
 }

@@ -115,10 +115,3 @@ export function recruitmentNumbers(leads: ReadonlyArray<{ stage?: string | null;
     byStage,
   };
 }
-
-/** Roles that run recruitment: open and close bid votes, see results and evaluations. */
-export const RECRUITMENT_LEAD_ROLES = ["owner", "president", "recruitment_chair"] as const;
-
-export function isRecruitmentLead(role: string | null | undefined): boolean {
-  return (RECRUITMENT_LEAD_ROLES as readonly string[]).includes(String(role ?? ""));
-}

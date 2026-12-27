@@ -5,26 +5,35 @@
 
 ALTER TABLE public.greekmatch_profiles ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
 
--- Suspensions made before this field, taken from the platform team's records.
--- A signed-in person can add log rows only as themselves and only for a chapter
--- they belong to, so a record counts when its author is outside that chapter
--- and it answers a report made there about that person. The latest such record
--- decides. Paused or switched off says nothing: a person can do both
--- themselves, and both are left as they are.
-CREATE OR REPLACE FUNCTION public.greekmatch_carry_over_suspensions()
-RETURNS void LANGUAGE sql SET search_path = '' AS $$
-  UPDATE public.greekmatch_profiles p SET suspended_at = now()
-  WHERE p.suspended_at IS NULL AND (
-    SELECT a.action FROM public.audit_logs a
-    JOIN public.audit_logs r ON r.id::text = a.metadata ->> 'report_id'
-      AND r.action = 'greekmatch_report' AND r.org_id = a.org_id AND r.resource_id = a.resource_id
-    WHERE a.resource_type = 'greekmatch_profiles' AND a.resource_id = p.user_id::text
-      AND a.action IN ('greekmatch_profile_suspended', 'greekmatch_profile_unsuspended')
-      AND NOT EXISTS (SELECT 1 FROM public.org_members m WHERE m.org_id = a.org_id AND m.user_id = a.actor_id)
-    ORDER BY a.created_at DESC LIMIT 1) = 'greekmatch_profile_suspended';
+-- Suspensions made before this field. The database does not know who is on the
+-- platform team, so this is a step to run once at release, before GreekMatch is
+-- switched on, with the addresses in PLATFORM_ADMIN_EMAILS:
+--   SELECT public.greekmatch_carry_over_suspensions(ARRAY['name@example.com']);
+-- Only decisions recorded by those confirmed accounts count, whatever chapter
+-- they belong to, and the latest one for a person decides. Paused or switched
+-- off says nothing: a person can do both themselves, and both are left as they
+-- are. It returns how many profiles it suspended.
+DROP FUNCTION IF EXISTS public.greekmatch_carry_over_suspensions();
+CREATE OR REPLACE FUNCTION public.greekmatch_carry_over_suspensions(p_team_emails text[])
+RETURNS integer LANGUAGE sql SET search_path = '' AS $$
+  WITH team AS (
+    SELECT u.id FROM auth.users u
+    WHERE u.email_confirmed_at IS NOT NULL
+      AND lower(u.email) IN (SELECT lower(btrim(e)) FROM unnest(p_team_emails) e)
+  ), done AS (
+    UPDATE public.greekmatch_profiles p SET suspended_at = now()
+    WHERE p.suspended_at IS NULL AND (
+      SELECT a.action FROM public.audit_logs a
+      WHERE a.resource_type = 'greekmatch_profiles' AND a.resource_id = p.user_id::text
+        AND a.action IN ('greekmatch_profile_suspended', 'greekmatch_profile_unsuspended')
+        AND a.actor_id IN (SELECT id FROM team)
+      ORDER BY a.created_at DESC LIMIT 1) = 'greekmatch_profile_suspended'
+    RETURNING 1
+  )
+  SELECT count(*)::integer FROM done;
 $$;
-REVOKE ALL ON FUNCTION public.greekmatch_carry_over_suspensions() FROM PUBLIC, anon, authenticated;
-SELECT public.greekmatch_carry_over_suspensions();
+REVOKE ALL ON FUNCTION public.greekmatch_carry_over_suspensions(text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.greekmatch_carry_over_suspensions(text[]) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.greekmatch_protect_profile()
 RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$

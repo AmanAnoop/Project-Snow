@@ -3,6 +3,7 @@ import { z } from "zod";
 import { jsonError, publicRoute } from "@/lib/api/org-route";
 import {
   computeCheckoutAmount,
+  timeZoneFromPayment,
   memberEmailFromPayment,
   orgNameFromPayment,
   paymentItemTitle,
@@ -27,7 +28,7 @@ export const GET = publicRoute(
   async ({ query }) => {
     const service = await createServiceClient();
     const { data, error } = await service.from("payments")
-      .select("id, org_id, amount, paid_amount, status, due_date, late_fee, payment_items(title), member_profiles(full_name), organizations(name)")
+      .select("id, org_id, amount, paid_amount, status, due_date, late_fee, payment_items(title), member_profiles(full_name), organizations(name, timezone)")
       .eq("parent_pay_token", query.token).maybeSingle();
     if (error) throw error;
     if (!data) return jsonError(NOT_FOUND, 404);
@@ -56,7 +57,7 @@ export const GET = publicRoute(
       title: paymentItemTitle(row),
       amount: Number(row.amount),
       paidAmount: Number(row.paid_amount),
-      checkoutAmount: computeCheckoutAmount(row),
+      checkoutAmount: computeCheckoutAmount(row, timeZoneFromPayment(row)),
       dueDate: row.due_date,
       status: row.status,
       canPayByCard: cards.canPay,
