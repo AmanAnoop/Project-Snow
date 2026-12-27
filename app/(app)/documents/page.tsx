@@ -275,12 +275,13 @@ export default function DocumentsPage() {
           folders={folders}
           onMoveFolder={canManageDocs ? moveToFolder : undefined}
           onDownload={async (doc) => {
-            if (doc.url) window.open(doc.url, "_blank");
-            else if (doc.storage_path) {
-              const { data } = await supabase.storage.from("documents").createSignedUrl(doc.storage_path, 3600);
-              if (data?.signedUrl) window.open(data.signedUrl, "_blank");
-            }
+            if (doc.url) { window.open(doc.url, "_blank", "noopener"); return; }
+            const res = await fetch(`/api/documents/signed-url?${new URLSearchParams({ document_id: doc.id, org_id: orgId ?? "" })}`);
+            const link = await res.json().catch(() => ({}));
+            if (res.ok) window.open(link.url, "_blank", "noopener");
+            else toast.error(link.error ?? "Couldn't open that file. Try again.");
           }}
+          onVersions={setVersionDoc}
           onDelete={canManageDocs ? deleteDocument : undefined}
         />
       )}
@@ -375,7 +376,7 @@ export default function DocumentsPage() {
         <DocumentVersionHistory
           doc={versionDoc}
           orgId={orgId}
-          userId={userId}
+          canManage={canManageDocs}
           open={Boolean(versionDoc)}
           onClose={() => setVersionDoc(null)}
           onUpdated={() => { if (orgId) load(orgId); setVersionDoc(null); }}

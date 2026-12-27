@@ -39,10 +39,10 @@ interface DocumentCardProps {
 export function DocumentCard({ doc, orgId, onDelete, onViewVersions }: DocumentCardProps) {
   const [opening, setOpening] = useState(false);
   const showDelete = Boolean(onDelete);
-  const useSignedUrl = Boolean(doc.storage_path);
 
   async function resolveUrl(): Promise<string | null> {
-    if (!useSignedUrl) return doc.url || null;
+    // A link to a page somewhere else. A stored file never comes with its address.
+    if (doc.url) return doc.url;
     const params = new URLSearchParams({
       document_id: doc.id,
       org_id: orgId,

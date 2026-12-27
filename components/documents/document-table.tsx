@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, Image, Download, Trash2 } from "lucide-react";
+import { FileText, History, Image, Download, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { formatBytes } from "@/components/documents/document-card";
@@ -11,6 +11,8 @@ interface DocumentTableProps {
   folders?: Array<{ id: string; name: string }>;
   onMoveFolder?: (docId: string, folderId: string | null) => void;
   onDownload: (doc: Document) => void;
+  /** Opens the history of a stored file. */
+  onVersions?: (doc: Document) => void;
   onDelete?: (id: string, storagePath: string) => void;
 }
 
@@ -27,12 +29,15 @@ function DocumentRow({
   folders,
   onMoveFolder,
   onDownload,
+  onVersions,
   onDelete,
 }: {
   doc: Document;
   folders?: Array<{ id: string; name: string }>;
   onMoveFolder?: (docId: string, folderId: string | null) => void;
   onDownload: (doc: Document) => void;
+  /** Opens the history of a stored file. */
+  onVersions?: (doc: Document) => void;
   onDelete?: (id: string, storagePath: string) => void;
 }) {
   return (
@@ -71,6 +76,12 @@ function DocumentRow({
           <Button size="sm" variant="ghost" icon={<Download size={14} />} onClick={() => onDownload(doc)} aria-label="Download">
             Download
           </Button>
+          {/* A link to a page somewhere else has no versions here. */}
+          {onVersions && !doc.url && (
+            <Button size="sm" variant="ghost" icon={<History size={14} />} onClick={() => onVersions(doc)} aria-label={`Versions of ${doc.title}`}>
+              Versions
+            </Button>
+          )}
           {onDelete && doc.storage_path && (
             <Button
               size="sm"
@@ -88,7 +99,7 @@ function DocumentRow({
   );
 }
 
-export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onDelete }: DocumentTableProps) {
+export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onVersions, onDelete }: DocumentTableProps) {
   if (docs.length === 0) return null;
 
   return (
@@ -113,6 +124,7 @@ export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onDelet
                 folders={folders}
                 onMoveFolder={onMoveFolder}
                 onDownload={onDownload}
+                onVersions={onVersions}
                 onDelete={onDelete}
               />
             ))}
@@ -150,6 +162,7 @@ export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onDelet
             )}
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" onClick={() => onDownload(doc)}>Download</Button>
+              {onVersions && !doc.url && <Button size="sm" variant="secondary" onClick={() => onVersions(doc)}>Versions</Button>}
               {onDelete && doc.storage_path && (
                 <Button size="sm" variant="danger" onClick={() => onDelete(doc.id, doc.storage_path!)}>Delete</Button>
               )}
