@@ -8,7 +8,11 @@ export type DoorAnswer =
   | { state: "in"; name: string | null; photoUrl: string | null; points: number; at: string | null; row: unknown }
   | { state: "already"; name: string | null; photoUrl: string | null; at: string | null }
   | { state: "undone"; changed: boolean }
+  /** Saved: they left, or were turned away. */
+  | { state: "done" }
   | { state: "refused"; message: string }
+  /** Not a no: a person at the door decides (party door). */
+  | { state: "hold"; name: string | null; title: string; message: string }
   /** No answer came back, so it may or may not have been saved. */
   | { state: "unknown" };
 

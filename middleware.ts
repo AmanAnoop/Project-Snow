@@ -16,6 +16,15 @@ function isOpenRidePath(pathname: string): boolean {
   return pathname === "/ride" || pathname.startsWith("/ride/") || pathname.startsWith("/api/rides/public/");
 }
 
+/**
+ * A guest's pass (#236): the page and the routes it calls. Guests have no
+ * account, and someone from another chapter is a guest here too. The routes
+ * check the party_door switch of the event's own chapter.
+ */
+function isOpenPassPath(pathname: string): boolean {
+  return pathname.startsWith("/g/") || pathname === "/api/party/pass" || pathname === "/api/party/pass/home" || pathname === "/api/party/invite";
+}
+
 function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/" ||
@@ -82,7 +91,8 @@ export default async function middleware(request: NextRequest) {
   }
 
   const openRide = isOpenRidePath(pathname) && (await isOnForPlatform("safe_rides"));
-  const isPublic = openRide || isPublicPath(pathname);
+  const openPass = isOpenPassPath(pathname) && (await isOnForPlatform("party_door"));
+  const isPublic = openRide || openPass || isPublicPath(pathname);
 
   if (!isPublic && !user && pathname.startsWith("/api/")) {
     // A fetch() cannot follow a redirect to a sign-in page; it would get
@@ -100,7 +110,7 @@ export default async function middleware(request: NextRequest) {
 
   // Modules that are switched off (platform-wide or for this user's
   // organizations) are refused here, for pages and API routes alike.
-  if (user && !openRide && !(await isModulePathAllowedForUser(pathname, user.id))) {
+  if (user && !openRide && !openPass && !(await isModulePathAllowedForUser(pathname, user.id))) {
     const blocked = pathname.startsWith("/api/")
       ? NextResponse.json({ error: "This feature is not enabled for your organization" }, { status: 403 })
       : NextResponse.redirect(new URL("/home", request.url));

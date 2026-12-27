@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   Alert, Avatar, Button, Input, Skeleton,
 } from "@/components/ui";
+import { PartyDoor } from "@/components/party/party-door";
 import { DoorScanner } from "@/components/events/door-scanner";
 import { askDoor, isTicketCode, type DoorAnswer } from "@/lib/event-door";
 import { walkInMatches } from "./walk-in-match";
@@ -54,6 +55,16 @@ export default function CheckInPage() {
 function DoorAccess({ eventId }: { eventId: string }) {
   const [supabase] = useState(createClient);
   const [access, setAccess] = useState<"checking" | "allowed" | "denied" | "failed">("checking");
+  // Behind party_door: the full-screen door. A switch that can't be read shows the usual one, which works either way.
+  const { orgId, userId, loading: orgLoading } = useOrg();
+  const [party, setParty] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (orgLoading) return;
+    if (!orgId) { setParty(false); return; }
+    let gone = false;
+    void Promise.resolve(supabase.rpc("party_door_on", { p_org_id: orgId })).then(({ data }) => data === true, () => false).then((on) => { if (!gone) setParty(on); });
+    return () => { gone = true; };
+  }, [supabase, orgId, orgLoading]);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -84,11 +95,11 @@ function DoorAccess({ eventId }: { eventId: string }) {
     };
   }, [attempt, eventId, supabase]);
 
-  if (access === "allowed") return <DoorCheckIn eventId={eventId} />;
+  if (access === "allowed" && party !== null) return party && orgId && userId ? <PartyDoor eventId={eventId} orgId={orgId} userId={userId} /> : <DoorCheckIn eventId={eventId} />;
 
   return (
     <div className="mx-auto max-w-lg space-y-3">
-      {access === "checking" && <p role="status">Checking door access…</p>}
+      {(access === "checking" || access === "allowed") && <p role="status">Checking door access…</p>}
       {access === "denied" && (
         <Alert
           type="info"
@@ -145,7 +156,7 @@ function DoorCheckIn({ eventId }: { eventId: string }) {
             .in("membership_status", ["active", "new_member"])
             .order("full_name")
         : Promise.resolve({ data: [] }),
-      supabase.from("event_rsvps").select("*, member_profiles(full_name, profile_photo_url)").eq("event_id", eventId).order("checked_in", { ascending: true }),
+      supabase.from("event_rsvps").select("id, member_id, guest_name, status, checked_in, checked_in_at, member_profiles(full_name, profile_photo_url)").eq("event_id", eventId).order("checked_in", { ascending: true }),
       org
         ? supabase
             .from("event_pnm_invites")
@@ -166,7 +177,7 @@ function DoorCheckIn({ eventId }: { eventId: string }) {
       setEvent(ev);
       setOrgId(String(ev.org_id ?? ""));
     }
-    setAttendees((rsvpRes.data ?? []) as Attendee[]);
+    setAttendees((rsvpRes.data ?? []) as unknown as Attendee[]);
     setRoster((rosterRes.data ?? []) as RosterMember[]);
     setPnmInvites((pnmRes.data ?? []) as unknown as PnmInviteAttendee[]);
     setLoading(false);
