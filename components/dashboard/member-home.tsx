@@ -8,6 +8,7 @@ import type { MemberBalance, NextEventDetail } from "@/lib/member-home";
 import type { MemberProfile } from "@/types";
 import type { Todo } from "@/lib/todos";
 import { MyTodos } from "@/components/dashboard/my-todos";
+import { DuesLink } from "@/components/dashboard/dues-link";
 
 interface MemberHomeProps {
   profile: MemberProfile | null;
@@ -23,7 +24,7 @@ const quietLink = "text-xs font-medium text-muted no-underline hover:text-foregr
 const card = "rounded-lg bg-bg-raised";
 const todoRow = "flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm no-underline";
 
-function OweCard({ balance }: { balance: MemberBalance }) {
+function OweCard({ balance, orgId }: { balance: MemberBalance; orgId?: string }) {
   if (balance.owed <= 0) {
     return (
       <div className={`${card} flex items-center gap-3 px-5 py-4`}>
@@ -44,9 +45,7 @@ function OweCard({ balance }: { balance: MemberBalance }) {
           {balance.overdue ? "Overdue" : balance.nextDue ? <>Due <LocalTime iso={balance.nextDue} style="day" /></> : "No due date set"}
         </span>
       </span>
-      <Button asChild variant="accent" size="lg">
-        <Link href="/payments">Pay now</Link>
-      </Button>
+      <DuesLink orgId={orgId} payLabel="Pay now" size="lg" />
     </div>
   );
 }
@@ -93,7 +92,7 @@ export function MemberHome({ profile, balance, nextEvent, laterEvents, todos, an
       {profile?.org_id && <NmeProgressBanner orgId={profile.org_id} />}
 
       {profile ? (
-        <OweCard balance={balance} />
+        <OweCard balance={balance} orgId={profile?.org_id} />
       ) : (
         <EmptyState
           title="Your profile is not linked to the roster yet"
