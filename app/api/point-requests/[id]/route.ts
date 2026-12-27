@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManagePoints, getOrgRole } from "@/lib/point-access";
+import { requirePermission } from "@/lib/api-org-role";
 import { createNotification } from "@/lib/notifications";
 import { dbError } from "@/lib/api/errors";
 
@@ -18,10 +18,8 @@ export async function PATCH(
     return NextResponse.json({ error: "orgId and action required" }, { status: 400 });
   }
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManagePoints(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_points");
+  if (denied) return denied;
 
   const { data: reqRow } = await supabase
     .from("point_requests")
