@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { friendlyAuthError } from "@/lib/auth-errors";
+import { limitRequest } from "@/lib/rate-limit";
 import {
   getPublicAppOrigin,
   validateSupabaseServerConfig,
@@ -36,6 +37,10 @@ export async function POST(request: Request) {
   if (password.length < 8) {
     return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
   }
+
+  // Wide enough for a whole chapter joining from one campus address.
+  const limited = await limitRequest(request, "sign-up", { limit: 300, windowMs: 10 * 60_000 });
+  if (limited) return limited;
 
   try {
     const supabase = await createSupabaseRouteHandlerClient();

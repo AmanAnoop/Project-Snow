@@ -3,10 +3,10 @@ import { createPhilanthropyCheckout } from "@/lib/stripe";
 import { requireChapterStripeForCheckout } from "@/lib/stripe-connect-guard";
 import { createServiceClient } from "@/lib/supabase/server";
 import { isStripeConfigured } from "@/lib/integrations";
-import { limitPublicRequest } from "@/lib/rate-limit";
+import { limitRequest } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
-  const limited = limitPublicRequest(request, "donate-checkout", { limit: 10, windowMs: 60_000 });
+  const limited = await limitRequest(request, "donate-checkout", { limit: 10, windowMs: 60_000 });
   if (limited) return limited;
   if (!isStripeConfigured()) {
     return NextResponse.json({ error: "Stripe is not configured" }, { status: 503 });
