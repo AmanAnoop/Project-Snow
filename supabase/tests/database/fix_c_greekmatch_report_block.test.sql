@@ -1,4 +1,4 @@
--- A report blocks the reported person (migration 307). People: 1 reports 2.
+-- A report blocks the reported person (migration 310). People: 1 reports 2.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
