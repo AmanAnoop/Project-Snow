@@ -115,7 +115,8 @@ export function HousingClient() {
   const confirm = useConfirm();
   const { orgId, orgTimeZone } = useOrg();
   const { can } = usePermissions();
-  const canManageHousing = can("manage_housing");
+  // Rooms, stays and rent stay with the officers who run the house. A housing seat alone handles repairs here.
+  const canManageHousing = can("manage_housing") && can("handle_repairs");
   const canHandleMaintenance = REPAIR_PERMISSIONS.some((p) => can(p));
   const [today, setToday] = useState(() => todayInZone(orgTimeZone));
   const [rooms, setRooms] = useState<Room[]>([]);

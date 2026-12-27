@@ -50,6 +50,34 @@ SELECT is(pg_temp.can(n, s), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, f
 SET LOCAL ROLE anon;
 SELECT is(pg_temp.can(NULL, s), 'no', 'a signed-out person never ' || what) FROM acts;
 
+-- ── Photos: a housing seat opens them, and removes none ──────
+RESET ROLE;
+INSERT INTO maintenance_requests (id, org_id, submitted_by, description, priority, status) VALUES
+  ('a3601111-0000-0000-0000-000000000002', 'a360aaaa-0000-0000-0000-000000000000', 'a3600000-0000-0000-0000-000000000009', 'My own window', 'medium', 'open');
+-- 1e by person 10 and 2e by the seat holder are attached. 3e by the seat holder was never sent.
+INSERT INTO storage.objects (bucket_id, name, owner, owner_id)
+SELECT 'photos', 'a360aaaa-0000-0000-0000-000000000000/maintenance/' || f || 'e4c2b8a-1d3f-4a5b-9c6d-7e8f9a0b1c2d.jpg', o::uuid, o
+FROM (VALUES (1, 'a3600000-0000-0000-0000-000000000010'), (2, 'a3600000-0000-0000-0000-000000000009'), (3, 'a3600000-0000-0000-0000-000000000009')) AS v(f, o);
+INSERT INTO maintenance_photos (request_id, org_id, path)
+SELECT ('a3601111-0000-0000-0000-00000000000' || CASE f WHEN 1 THEN 1 ELSE 2 END)::uuid, 'a360aaaa-0000-0000-0000-000000000000', 'a360aaaa-0000-0000-0000-000000000000/maintenance/' || f || 'e4c2b8a-1d3f-4a5b-9c6d-7e8f9a0b1c2d.jpg'
+FROM generate_series(1, 2) f;
+-- Newer storage versions refuse a direct delete unless this is on. The app removes files through the storage service.
+SELECT set_config('storage.allow_delete_query', 'true', true);
+CREATE TEMP TABLE photo_acts (photo int, opens int[], removes int[]);
+INSERT INTO photo_acts VALUES
+  (1, ARRAY[1, 2, 3, 4, 9, 10], ARRAY[1, 2, 3, 4]),
+  (2, ARRAY[1, 2, 3, 4, 9], ARRAY[1, 2, 3, 4]),
+  (3, ARRAY[9], ARRAY[9]);
+GRANT SELECT ON photo_acts TO authenticated;
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.can(n, format('SELECT 1 FROM storage.objects WHERE name LIKE %L', 'a360aaaa%/maintenance/' || photo || 'e%')), CASE WHEN n = ANY (opens) THEN 'yes' ELSE 'no' END, format('person %s opens photo %s', n, photo))
+FROM photo_acts, generate_series(1, 10) n ORDER BY photo, n;
+-- The seat holder's own photo, once sent, is like everyone else's: only an officer role removes it.
+SELECT is(pg_temp.can(n, format('DELETE FROM storage.objects WHERE name LIKE %L', 'a360aaaa%/maintenance/' || photo || 'e%')), CASE WHEN n = ANY (removes) THEN 'yes' ELSE 'no' END, format('person %s removes photo %s', n, photo))
+FROM photo_acts, generate_series(1, 10) n ORDER BY photo, n;
+RESET ROLE;
+SELECT ok(qual ~ 'is_org_officer' AND qual ~ 'is_attached_repair_photo' AND qual !~ 'manage_housing', 'removing a photo keeps the rule from migration 287') FROM pg_policies WHERE schemaname = 'storage' AND policyname = 'repair_photos_delete';
+
 -- ── Every role keeps exactly what it had ─────────────────────
 RESET ROLE;
 CREATE FUNCTION pg_temp.as_role(p_role text) RETURNS text LANGUAGE plpgsql AS $$

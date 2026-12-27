@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => {
 vi.mock("@/lib/notifications", () => ({
   createNotification: async (_s: unknown, p: { userId: string }) => { told.sent.push(p.userId); return { error: null }; },
   notify: async (n: { to: unknown }) => { told.asked.push(n.to); return { recipients: 1 }; },
-  resolveNotifyRecipients: async (_s: unknown, _o: string, to: unknown) => { told.asked.push(to); return ["u1", "u-manager"]; },
+  resolveNotifyRecipients: async (_s: unknown, _o: string, to: unknown) => { told.asked.push(to); return (to as { permission: string }).permission === "manage_housing" ? ["u1", "u-manager", "u-seat"] : ["u1", "u-manager", "u-secretary"]; },
 }));
 vi.mock("@/lib/budget-auto-sync", () => ({ triggerBudgetSyncForOrg: async () => {} }));
 vi.mock("@/lib/org-time-zone", () => ({ loadOrgTimeZone: async () => "America/New_York" }));
@@ -73,7 +73,7 @@ describe("filing a repair request", () => {
   it("tells the people who run the house, but not the person who filed it", async () => {
     signInAs(db, "general_member");
     expect((await file()).status).toBe(201);
-    expect(told.asked).toEqual([{ permission: "manage_housing" }]);
+    // A housing seat alone, or an officer who doesn't run the house, isn't told.
     expect(told.sent).toEqual(["u-manager"]);
   });
   it("for a room they don't live in is only for those who handle repairs", async () => {
@@ -85,7 +85,8 @@ describe("filing a repair request", () => {
     }
     expect(may.sort()).toEqual([...officers].sort());
     signInAs(reset(), "general_member");
+    // A housing seat reads and moves requests. Filing for someone else's room isn't part of it.
     db.seats = ["manage_housing"];
-    expect((await file(ROOM)).status).toBe(201);
+    expect((await file(ROOM)).status).toBe(403);
   });
 });

@@ -5,7 +5,7 @@ import { createNotification, resolveNotifyRecipients } from "@/lib/notifications
 import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL, repairPhotoPath } from "@/lib/housing-charges";
 import { logError } from "@/lib/api/errors";
 import { REPAIR_PERMISSIONS } from "@/lib/housing-access";
-import { requireAnyPermission } from "@/lib/api-org-role";
+import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
 import { createServiceClient } from "@/lib/supabase/server";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
@@ -33,7 +33,7 @@ export const POST = orgRoute(
     }
 
     // Members file for a room they live in (or the common areas); officers for any room.
-    const handles = body.roomId ? await requireAnyPermission(supabase, orgId, REPAIR_PERMISSIONS) : null;
+    const handles = body.roomId ? await requirePermission(supabase, orgId, "handle_repairs") : null;
     if (handles?.status === 503) return handles;
     if (handles) {
       const today = todayInZone(await loadOrgTimeZone(supabase, orgId));
@@ -74,7 +74,11 @@ export const POST = orgRoute(
 
     // Tell the people who run the house.
     // The request is saved, so a problem here must not look like it wasn't.
-    const managers = await createServiceClient().then((service) => resolveNotifyRecipients(service, orgId, { permission: "manage_housing" }))
+    const managers = await createServiceClient().then(async (service) => {
+      // The officers who run the house, as before: both permissions together come only from a role.
+      const [house, repairs] = await Promise.all((["manage_housing", "handle_repairs"] as const).map((permission) => resolveNotifyRecipients(service, orgId, { permission })));
+      return house.filter((id) => repairs.includes(id));
+    })
       .catch((err: unknown) => { logError("housing.maintenance.notify", err); return []; });
     for (const uid of managers) {
       if (uid === user.id) continue;

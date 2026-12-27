@@ -2,7 +2,8 @@
 -- keeps the access it has today (#319).
 --
 --   handle_repairs     see and move repair requests: every officer role, as before.
---                      A seat uses manage_housing, such as House Manager.
+--                      A seat with manage_housing, such as House Manager, sees
+--                      and moves them and opens their photos, nothing more.
 --   review_dues_help   see and decide requests for help with dues: owner, president
 --                      and treasurer, as before.
 --   record_gifts       write down a cash or check gift: owner, president, vice
@@ -68,11 +69,9 @@ $$;
 REVOKE ALL ON FUNCTION public.can_open_repair_photo(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.can_open_repair_photo(text) TO authenticated, service_role;
 
-DROP POLICY IF EXISTS repair_photos_delete ON storage.objects;
-CREATE POLICY repair_photos_delete ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated
-  USING (bucket_id <> 'photos' OR lower(split_part(name, '/', 2)) <> 'maintenance'
-    OR (coalesce(owner::text, owner_id) = (SELECT auth.uid())::text AND NOT public.is_attached_repair_photo(name))
-    OR public.storage_object_org_id(name) IN (SELECT public.my_orgs_with(ARRAY['handle_repairs', 'manage_housing']::text[])));
+-- Removing a photo stays exactly as in migration 287: an officer role, or the
+-- uploader before it is sent. A housing seat reads and moves requests and opens
+-- their photos, nothing more.
 
 -- ── Help with dues ───────────────────────────────────────────
 -- Asking stays as it is (migration 075).
