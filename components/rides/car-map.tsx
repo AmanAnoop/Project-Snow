@@ -9,8 +9,9 @@ const NEW_PICTURE_MS = 30_000;
 export function lastSeen(seenAt: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(seenAt)) / 1000));
   if (seconds < 20) return "just now";
-  if (seconds < 90) return `${Math.round(seconds / 10) * 10} seconds ago`;
-  return `${Math.round(seconds / 60)} minutes ago`;
+  if (seconds < 55) return `${Math.round(seconds / 10) * 10} seconds ago`;
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
 }
 
 /** A map picture, when there is a map. `changed` asks for a new one, at most every half minute. */

@@ -49,7 +49,7 @@ export function RideLinks({ eventId, code, links, onChange }: { eventId: string;
   }
 
   return (
-    <Section title="Ways to ask" action={<Button size="sm" variant="secondary" onClick={() => setMaking("choose")}>New link</Button>}>
+    <Section title="Ways to ask" action={<Button className="min-h-11" variant="secondary" onClick={() => setMaking("choose")}>New link</Button>}>
       {code ? (
         <p className="text-sm">No link? Go to <span className="font-semibold">/ride</span> and enter <span className="font-semibold tracking-[0.2em]">{code}</span></p>
       ) : <p className="text-sm text-muted">Save the pickup point again to get a new code.</p>}

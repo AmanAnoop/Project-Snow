@@ -44,6 +44,13 @@ async function noteWayBack(service: SupabaseClient, eventId: string, driverId: s
 
 /** Does it, sends cars where the line changed, and answers with the driver's screen as it is now. */
 export async function driverAction(client: SupabaseClient, service: SupabaseClient, key: DriverKey, ask: DriverAction): Promise<DriverView | null> {
+  const view = await act(client, service, key, ask);
+  if (!view) return null;
+  const { data } = await service.rpc("ride_event_settings", { p_event_id: view.event_id });
+  return { ...view, no_show_minutes: readRideSettings(data).noShowMinutes };
+}
+
+async function act(client: SupabaseClient, service: SupabaseClient, key: DriverKey, ask: DriverAction): Promise<DriverView | null> {
   if (ask.action === "view") {
     const view = await readView(client, key);
     if (view) await matchIfDue(service, view.event_id);
