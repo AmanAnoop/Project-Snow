@@ -113,5 +113,20 @@ INSERT INTO timing SELECT 'before', pg_temp.time_roster();
 RESET ROLE;
 SELECT diag(format('A member reads 500 roster entries: %s ms with the earlier check, %s ms now', (SELECT ms FROM timing WHERE which = 'before'), (SELECT ms FROM timing WHERE which = 'now')));
 
+-- The same for a recruitment chair and 500 recruits, whose rules came with 299.
+INSERT INTO pnm_leads (org_id, full_name) SELECT 'a312aaaa-0000-0000-0000-000000000000', 'Recruit ' || g FROM generate_series(1, 500) g;
+CREATE FUNCTION pg_temp.time_recruits() RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v_start timestamptz; v_rows int;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"sub":"a3120000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+  v_start := clock_timestamp();
+  EXECUTE 'SELECT count(full_name) FROM pnm_leads' INTO v_rows;
+  RETURN round(extract(epoch FROM clock_timestamp() - v_start) * 1000);
+END;
+$$;
+SET LOCAL ROLE authenticated;
+SELECT diag(format('A president reads 500 recruits: %s ms', pg_temp.time_recruits()));
+RESET ROLE;
+
 SELECT * FROM finish();
 ROLLBACK;

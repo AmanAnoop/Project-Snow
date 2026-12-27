@@ -55,7 +55,7 @@ BEGIN
     ) AS t(tablename, seat) ON t.tablename = p.tablename
     WHERE p.schemaname = 'public' AND coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') ~ v_old
   LOOP
-    v_new := format('(\1 IN (SELECT public.my_orgs_with(ARRAY[%L%s]::text[])))', 'keep_point_records', coalesce(format(', %L', pol.seat), ''));
+    v_new := format('(\1 IN (SELECT public.my_orgs_with(ARRAY[%L%s]::text[])))', 'keep_point_records', coalesce(', ' || quote_literal(pol.seat), ''));
     EXECUTE format('ALTER POLICY %I ON public.%I', pol.policyname, pol.tablename)
       || coalesce(' USING (' || regexp_replace(pol.qual, v_old, v_new, 'g') || ')', '')
       || coalesce(' WITH CHECK (' || regexp_replace(pol.with_check, v_old, v_new, 'g') || ')', '');
