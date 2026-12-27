@@ -20,12 +20,6 @@ UPDATE public.sports_waivers w SET form_response_id = (
     SELECT r.id FROM public.form_responses r WHERE r.member_id = w.member_id AND '/forms/' || r.form_id || '/fill' = w.document_url ORDER BY r.submitted_at DESC NULLS LAST, r.id LIMIT 1)
 WHERE w.form_response_id IS NULL AND w.document_url LIKE '/forms/%/fill';
 
-CREATE OR REPLACE FUNCTION public.org_today(p_org_id uuid)
-RETURNS date LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT (now() AT TIME ZONE coalesce((SELECT o.timezone FROM public.organizations o WHERE o.id = p_org_id), 'America/Chicago'))::date;
-$$;
-REVOKE ALL ON FUNCTION public.org_today(uuid) FROM PUBLIC, anon, authenticated;
-
 CREATE OR REPLACE FUNCTION public.has_signed_travel_authorization(p_org_id uuid, p_member_id uuid, p_through date)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (
@@ -98,7 +92,8 @@ BEGIN
   ELSE
     NEW.form_response_id := OLD.form_response_id;
     NEW.expires_at := OLD.expires_at;
-    IF OLD.status = 'completed' THEN NEW.signed_at := OLD.signed_at; END IF;
+    -- Other waivers can be signed without a form, also over a paper copy (330). When they end stays as it was.
+    IF OLD.status = 'completed' AND NEW.waiver_type = 'travel_authorization' THEN NEW.signed_at := OLD.signed_at; END IF;
   END IF;
   RETURN NEW;
 END;

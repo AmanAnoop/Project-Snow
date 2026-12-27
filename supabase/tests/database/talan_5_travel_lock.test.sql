@@ -129,7 +129,8 @@ SELECT is(pg_temp.officer('status = ''missing'''), '1', 'an officer takes it bac
 SELECT is(pg_temp.saves(), '42501', 'the player can''t complete it again without signing');
 SELECT is(pg_temp.act(2, $$DELETE FROM sports_waivers WHERE waiver_type = 'travel_authorization'$$) || pg_temp.saves(), '142501', 'removing and making it again included');
 SELECT pg_temp.answer('10 minutes');
-SELECT is(pg_temp.saves() || ' ' || pg_temp.covers('2027-03-07'), '1 true', 'a fresh signature counts');
+SELECT is(pg_temp.saves(), '1', 'a fresh signature is saved');
+SELECT is(pg_temp.covers('2027-03-07'), true, 'and counts');
 SELECT pg_temp.ends('2027-03-06');
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'one that ends before the team is back doesn''t confirm anyone');
 SELECT pg_temp.ends('2027-03-07');
