@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
-import { canUploadPhotos, getOrgPhotoPermissions } from "@/lib/photo-permissions";
-
-const MAX_BYTES = 12 * 1024 * 1024;
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+import { withoutPhotoDetails } from "@/lib/photo-details";
+import { refusalFor, uploadType } from "@/lib/upload-rules";
+import { canUploadPhotos, getOrgPhotoPermissions, PHOTO_RULES_UNKNOWN } from "@/lib/photo-permissions";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -34,28 +34,30 @@ export async function POST(request: Request) {
 
   const role = await getMemberRole(supabase, user.id, orgId);
   const perms = await getOrgPhotoPermissions(supabase, orgId);
-  if (!role || !canUploadPhotos(role, perms)) {
+  if (!perms) return NextResponse.json({ error: PHOTO_RULES_UNKNOWN }, { status: 503 });
+  const mayUpload = role ? await canUploadPhotos(supabase, String(orgId), perms) : false;
+  if (mayUpload === null) return NextResponse.json({ error: "Couldn't check your access. Try again." }, { status: 503 });
+  if (!mayUpload) {
     return NextResponse.json({ error: "Your chapter restricts photo uploads to officers or the PR team" }, { status: 403 });
   }
 
-  const mime = file.type || "image/jpeg";
-  if (!ALLOWED.has(mime)) {
-    return NextResponse.json({ error: "Unsupported image type" }, { status: 400 });
-  }
-  if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "Image must be under 12 MB" }, { status: 400 });
-  }
+  const refusal = refusalFor(file, "photo");
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+  const mime = uploadType(file, "photo")!;
 
   const name = file instanceof File ? file.name : "upload.jpg";
   const path = `${orgId}/${user.id}/${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
+  // Where it was taken stays out of the stored file, whichever app or browser sent it.
+  const clean = withoutPhotoDetails(new Uint8Array(await file.arrayBuffer()));
+  if (!clean) return NextResponse.json({ error: "This photo is damaged. Open it on your device, save a copy and try that one." }, { status: 400 });
+  const buffer = Buffer.from(clean);
 
   const { data: stored, error } = await supabase.storage.from("photos").upload(path, buffer, {
     contentType: mime,
     upsert: false,
   });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "photos.upload", fallback: "The photo wasn't uploaded. Try again." });
 
   return NextResponse.json({ storagePath: stored.path, bucket: "photos" }, { status: 201 });
 }
