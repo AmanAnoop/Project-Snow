@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { dbError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { BALLOT_CHOICES } from "@/lib/recruitment-vote";
 
@@ -20,7 +21,7 @@ export const POST = orgRoute(
     if (error) {
       if (error.code === "23505") return jsonError("You have already voted on this PNM.", 409);
       if (error.code === "42501") return jsonError("This vote is closed, or you are not eligible to vote in it.", 403);
-      return jsonError(error.message, 500);
+      return dbError(error, { where: "pnm.bid-votes.ballot", fallback: "Your vote wasn't saved. Try again." });
     }
     return NextResponse.json({ ok: true, choice: body.choice }, { status: 201 });
   },
