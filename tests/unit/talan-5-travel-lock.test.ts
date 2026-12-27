@@ -18,6 +18,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 import { POST } from "@/app/api/sports/travel/[tripId]/roster/route";
+import { formTypesFor, templateTypeFor } from "@/lib/form-types";
+import { SPORTS_WAIVER_TYPES } from "@/lib/sports-waiver-types";
 
 const send = (body: object) => POST(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ orgId: "o1", memberId: "m1", ...body }) }), { params: Promise.resolve({ tripId: "t1" }) });
 beforeEach(() => { state.error = null; vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -37,5 +39,19 @@ describe("confirming a player for a trip", () => {
     const res = await send({ action });
     expect(res.status).toBe(500);
     expect((await res.json()).error).not.toMatch(/relation/);
+  });
+});
+
+describe("the forms a team can publish", () => {
+  it("include every waiver a player can be asked for, once each", () => {
+    const team = formTypesFor("club_sports").map((t) => t.value);
+    for (const waiver of SPORTS_WAIVER_TYPES) expect(team).toContain(waiver.key);
+    expect(new Set(team).size).toBe(team.length);
+    expect(formTypesFor("fraternity").map((t) => t.value)).not.toContain("travel_authorization");
+  });
+  it("make the travel template the authorization a trip needs", () => {
+    expect(templateTypeFor("club_sports", "travel_form")).toBe("travel_authorization");
+    expect(templateTypeFor("fraternity", "travel_form")).toBe("travel_form");
+    expect(templateTypeFor("club_sports", "code_of_conduct")).toBe("code_of_conduct");
   });
 });

@@ -12,6 +12,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { formatInZone, isPastDateKey } from "@/lib/datetime";
 import { isPublicFormClosed } from "@/lib/form-public";
 import { SignaturePad } from "@/components/forms/signature-pad";
+import { formTypesFor, templateTypeFor } from "@/lib/form-types";
 import type { ScannedFormDraft } from "@/lib/form-ai";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
@@ -46,20 +47,6 @@ interface FormField {
   page?: number;
   showWhen?: { fieldId: string; equals: string | boolean };
 }
-
-const FORM_TYPES = [
-  { value: "waiver", label: "Waiver" },
-  { value: "emergency_contact", label: "Emergency contact" },
-  { value: "code_of_conduct", label: "Code of conduct" },
-  { value: "travel_form", label: "Travel form" },
-  { value: "risk_form", label: "Risk form" },
-  { value: "recruitment_interest", label: "Recruitment interest" },
-  { value: "reimbursement_form", label: "Reimbursement form" },
-  { value: "hardship_request", label: "Hardship request" },
-  { value: "housing_form", label: "Housing form" },
-  { value: "event_approval", label: "Event approval form" },
-  { value: "general", label: "General" },
-];
 
 const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }> = [
   {
@@ -98,7 +85,7 @@ const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }
 ];
 
 export default function FormsPage() {
-  const { orgId, orgTimeZone } = useOrg();
+  const { orgId, orgType, orgTimeZone } = useOrg();
   const { can } = usePermissions();
   const isOfficer = can("manage_org_settings") || can("manage_documents");
   const [signersFormId, setSignersFormId] = useState<string | null>(null);
@@ -286,7 +273,7 @@ export default function FormsPage() {
       body: JSON.stringify({
         orgId,
         title: template.title,
-        type: template.type,
+        type: templateTypeFor(orgType, template.type),
         fields: template.fields,
         isRequired: true,
       }),
@@ -506,7 +493,7 @@ export default function FormsPage() {
             <p className="text-xs font-medium text-muted-foreground mb-3">Form settings</p>
             <div className="space-y-3">
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
-              <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={FORM_TYPES} />
+              <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={formTypesFor(orgType)} />
               <Input label="Due date (optional)" hint="The public link closes after this day. Members can still submit late." type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
               <label className="flex items-center gap-2 cursor-pointer min-h-[44px]">
                 <input type="checkbox" className="rounded" checked={newForm.isRequired} onChange={(e) => setNewForm({ ...newForm, isRequired: e.target.checked })} />
