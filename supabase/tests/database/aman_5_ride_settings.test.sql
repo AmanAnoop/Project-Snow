@@ -80,7 +80,7 @@ SELECT is(pg_temp.saves(n, '{"noShowMinutes": 7}'), '42501', who || ' can''t cha
 SELECT is(pg_temp.ask(n, 'ride_read_settings(''a350aaaa-0000-0000-0000-000000000000'')'), '42501', 'person ' || n || ' can''t read them') FROM unnest(ARRAY[0, 2, 4, 5]) AS n;
 SELECT is(pg_temp.saves(1, '{"noShowMinutes": 7}')::jsonb, '{"noShowMinutes": 7}'::jsonb, 'an officer changes one');
 SELECT is(pg_temp.saves(1, '{"longWaitMinutes": 30}')::jsonb, '{"noShowMinutes": 7, "longWaitMinutes": 30}'::jsonb, 'and another, and keeps the first');
-SELECT is(pg_temp.saves(1, c), 'P0001', c || ' is refused') FROM unnest(ARRAY['{"noShowMinutes": 0}', '{"noShowMinutes": "7"}', '{"seats": 40}', '[]']::jsonb[]) AS c;
+SELECT is(pg_temp.saves(1, c), 'P0001', c::text || ' is refused') FROM unnest(ARRAY['{"noShowMinutes": 0}', '{"noShowMinutes": "7"}', '{"seats": 40}', '[]']::jsonb[]) AS c;
 SELECT is(ride_event_settings('a3500000-0000-0000-0000-000000000001'), '{"noShowMinutes": 7, "longWaitMinutes": 30}'::jsonb, 'the night goes by them');
 SELECT is(pg_temp.saves(1, '{"driverPoints": 20}')::jsonb ->> 'driverPoints', '20', 'someone who manages points sets the points');
 UPDATE org_members SET role = 'safety_officer' WHERE user_id = 'a3500000-0000-0000-0001-000000000003';
