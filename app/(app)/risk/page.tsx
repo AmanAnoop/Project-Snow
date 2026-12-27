@@ -10,7 +10,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
 import {
   Alert, Badge, Button, Card, CardHeader, Select,
-  EmptyState, Modal, PageHeader, ProgressBar, StatCard,
+  EmptyState, ErrorState, Modal, PageHeader, ProgressBar, StatCard,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import {
@@ -44,6 +44,8 @@ export default function RiskPage() {
   const { can, loading: permLoading } = usePermissions();
   const [checklists, setChecklists] = useState<RiskChecklist[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [incidentsMissing, setIncidentsMissing] = useState(false);
   const { orgId } = useOrg();
   const [planOpen, setPlanOpen] = useState(false);
   const [planBusy, setPlanBusy] = useState(false);
@@ -62,10 +64,16 @@ export default function RiskPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
+    setFailed(false);
+    // An empty list here must mean there is nothing, so a list that didn't load says so.
+    const missing = () => null;
+    // A plain "not for you" isn't a failure: there is nothing to show this person.
+    const list = (r: Response) => (r.ok ? r.json() : r.status === 403 ? [] : missing());
     const [ckRes, evRes, incRes] = await Promise.all([
-      fetch(`/api/risk/checklists?org_id=${encodeURIComponent(oid)}`),
+      fetch(`/api/risk/checklists?org_id=${encodeURIComponent(oid)}`).then(list).catch(missing),
       fetch(`/api/events?org_id=${encodeURIComponent(oid)}`).then(async (r) => {
-        if (!r.ok) return { data: [] };
+        if (r.status === 403) return { data: [] };
+        if (!r.ok) throw new Error(String(r.status));
         const all = (await r.json()) as Array<{ id: string; title: string; starts_at: string }>;
         const now = new Date().toISOString();
         return {
@@ -74,12 +82,14 @@ export default function RiskPage() {
             .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
             .slice(0, 20),
         };
-      }),
-      fetch(`/api/incidents?org_id=${oid}`).then((r) => (r.ok ? r.json() : [])),
+      }).catch(() => { toast.error("The events didn't load, so you can't pick one yet."); return { data: [] }; }),
+      fetch(`/api/incidents?org_id=${oid}`).then(list).catch(missing),
     ]);
-    setChecklists(ckRes.ok ? ((await ckRes.json()) as RiskChecklist[]) : []);
+    setFailed(!Array.isArray(ckRes));
+    if (Array.isArray(ckRes)) setChecklists(ckRes as RiskChecklist[]);
     setEvents((evRes.data ?? []) as Array<{ id: string; title: string; starts_at: string }>);
-    setIncidents(Array.isArray(incRes) ? incRes : []);
+    setIncidentsMissing(!Array.isArray(incRes));
+    if (Array.isArray(incRes)) setIncidents(incRes);
     setLoading(false);
   }, []);
 
@@ -236,6 +246,8 @@ export default function RiskPage() {
 
       {loading ? (
         <div className="space-y-3">{[1,2,3].map((i) => <Card key={i} className="h-24 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && checklists.length === 0 ? (
+        <ErrorState title="The risk checklists didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : checklists.length === 0 ? (
         <EmptyState
           icon={<Shield size={24} />}
@@ -333,7 +345,9 @@ export default function RiskPage() {
             </div>
           }
         />
-        {incidents.length === 0 ? (
+        {incidentsMissing && incidents.length === 0 ? (
+          <ErrorState title="The incident reports didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
+        ) : incidents.length === 0 ? (
           <p className="text-sm text-muted-foreground">No incidents filed yet.</p>
         ) : (
           <div className="space-y-2">
