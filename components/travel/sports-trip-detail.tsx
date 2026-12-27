@@ -159,7 +159,7 @@ export function SportsTripDetail({ tripId }: SportsTripDetailProps) {
     if (res.ok) {
       load(orgId);
       setAddMemberId("");
-    }
+    } else void toastResponseError(res, "The roster wasn't saved. Try again.");
   }
 
   const totalCost = Object.values(costs).reduce((a, b) => a + b, 0);
