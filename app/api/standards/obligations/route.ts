@@ -2,19 +2,19 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { logError } from "@/lib/api/errors";
+import { CASE_UNAVAILABLE, caseForOfficer, STANDARDS_ROLES } from "@/lib/standards-access";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
  * Sanction obligations for a standards case. Officers with standards access
- * only (the policies in migration 080 enforce it too). A fine becomes a real
+ * only, and never on a case that names them (the database enforces both). A fine becomes a real
  * charge on the member's dues: it carries no case details, just "Standards
  * fine", and the obligation completes when it is paid (database trigger).
  */
-const STANDARDS_ROLES = ["owner", "president", "vice_president", "standards_chair", "advisor"] as const;
-
 export const GET = orgRoute(
   { roles: STANDARDS_ROLES, query: z.object({ org_id: uuid, case_id: uuid }) },
-  async ({ supabase, orgId, query }) => {
+  async ({ supabase, user, orgId, query }) => {
+    if (!(await caseForOfficer(supabase, orgId, query.case_id, user.id))) return jsonError(CASE_UNAVAILABLE, 404);
     const { data, error } = await supabase
       .from("sanction_obligations")
       .select("*, payments(id, status, amount, paid_amount)")
@@ -40,13 +40,8 @@ export const POST = orgRoute(
     }),
   },
   async ({ supabase, user, orgId, body }) => {
-    const { data: caseRow } = await supabase
-      .from("standards_cases")
-      .select("id, respondent_id")
-      .eq("id", body.caseId)
-      .eq("org_id", orgId)
-      .maybeSingle();
-    if (!caseRow) return jsonError("Case not found", 404);
+    const caseRow = await caseForOfficer(supabase, orgId, body.caseId, user.id);
+    if (!caseRow) return jsonError(CASE_UNAVAILABLE, 404);
     if (body.kind === "fine" && !body.amount) return jsonError("A fine needs an amount", 400);
     if (body.kind === "fine" && !caseRow.respondent_id) return jsonError("Link the case to a member before adding a fine", 400);
 
@@ -127,6 +122,17 @@ export const PATCH = orgRoute(
     body: z.object({ orgId: uuid, id: uuid, status: z.enum(["open", "done", "waived"]) }),
   },
   async ({ supabase, user, orgId, body }) => {
+    const { data: current, error: findError } = await supabase
+      .from("sanction_obligations")
+      .select("case_id")
+      .eq("id", body.id)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (findError) throw findError;
+    if (!current || !(await caseForOfficer(supabase, orgId, String(current.case_id), user.id))) {
+      return jsonError("Not found, or you can't change your own obligations", 404);
+    }
+
     const { data, error } = await supabase
       .from("sanction_obligations")
       .update({
