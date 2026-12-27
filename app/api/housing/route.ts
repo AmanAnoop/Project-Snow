@@ -35,7 +35,7 @@ export const GET = orgRoute(
         : Promise.resolve({ data: [] }),
       supabase
         .from("maintenance_requests")
-        .select("*")
+        .select("*, maintenance_photos(request_id)")
         .eq("org_id", orgId)
         .order("created_at", { ascending: false })
         .limit(100),

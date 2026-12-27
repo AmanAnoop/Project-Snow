@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import {
   ActionMenu, Button, EmptyState, ErrorState, Input, Modal,
   PageHeader, SearchInput, Tabs, Textarea,
+  useConfirm,
 } from "@/components/ui";
 import { downloadCsv } from "@/lib/utils";
 import { can } from "@/lib/permissions";
@@ -17,9 +18,12 @@ import { MemberTable } from "@/components/roster/member-table";
 import { SportsEligibilitySummary } from "@/components/roster/sports-eligibility-summary";
 import { RosterImportDialog } from "@/components/roster/roster-import-dialog";
 import { summarizePlan, type ImportPlan } from "@/components/roster/roster-import-plan";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { clearLastImport, describeImport, readLastImport, saveLastImport, type LastImport } from "@/components/roster/last-import";
 import { isSportsOrg } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { AddMemberSheet } from "@/components/members/add-member-sheet";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -38,7 +42,10 @@ const PAYMENT_OPTIONS = [
 ];
 
 export default function RosterPage() {
-  const { orgId, orgType, role: myRole, loading: orgLoading } = useOrg();
+  const { orgId, userId, orgType, orgTimeZone, role: myRole, loading: orgLoading } = useOrg();
+  // Behind short_menu: one sheet to add a member (#280).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quickInvite = quickSheets?.canInvite === true;
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [invitedMembers, setInvitedMembers] = useState<MemberProfile[]>([]);
   const [rosterTab, setRosterTab] = useState<"roster" | "invited">("roster");
@@ -50,6 +57,7 @@ export default function RosterPage() {
   const [paymentFilter, setPaymentFilter] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [massInviteOpen, setMassInviteOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
   const [bulkEmails, setBulkEmails] = useState("");
@@ -60,10 +68,13 @@ export default function RosterPage() {
   const [importing, setImporting] = useState(false);
   const [importRows, setImportRows] = useState<Array<Record<string, unknown>> | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPlan | null>(null);
-  const [lastImportId, setLastImportId] = useState<string | null>(null);
+  const [lastImport, setLastImport] = useState<LastImport | null>(null);
   const [undoing, setUndoing] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
+  const confirm = useConfirm();
   const router = useRouter();
+  // Home's "Import members" link asks for the import buttons in plain sight.
+  const showImport = useSearchParams().get("import") === "1";
 
   const loadMembers = useCallback(async (oid: string) => {
     setLoading(true);
@@ -115,6 +126,11 @@ export default function RosterPage() {
   const showPayment = can(myRole, "view_payments") || can(myRole, "manage_payments");
   const permissions = usePermissions();
   const canEditRoster = !permissions.loading && permissions.can("edit_roster");
+
+  // Offer undo for this officer's last import on this device, even after leaving the page.
+  useEffect(() => {
+    setLastImport(userId && orgId ? readLastImport(userId, orgId) : null);
+  }, [userId, orgId]);
 
   const filtered = members.filter((m) => {
     const q = query.toLowerCase();
@@ -180,26 +196,48 @@ export default function RosterPage() {
 
   function handleImported(plan: ImportPlan) {
     closeImport();
-    setLastImportId(plan.batch_id);
+    const made = plan.batch_id
+      ? { batchId: plan.batch_id, at: new Date().toISOString(), added: (plan.counts.add ?? 0) + (plan.counts.restore ?? 0) }
+      : null;
+    setLastImport(made);
+    if (made && userId && orgId) saveLastImport(userId, orgId, made);
     toast.success(summarizePlan(plan));
     if (orgId) loadMembers(orgId);
   }
 
   async function undoLastImport() {
-    if (!lastImportId || !orgId) return;
+    if (!lastImport || !orgId || !userId) return;
+    const undone = lastImport;
+    if (!(await confirm({
+      title: "Undo this import?",
+      description: describeImport(undone, orgTimeZone ?? undefined),
+      confirmLabel: "Undo import",
+      danger: true,
+    }))) return;
+    const forget = () => {
+      // A newer import made meanwhile is still offered.
+      setLastImport((now) => (now?.batchId === undone.batchId ? null : now));
+      clearLastImport(userId, orgId, undone.batchId);
+    };
     setUndoing(true);
     const res = await fetch("/api/members/import/undo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ batchId: lastImportId }),
-    });
+      body: JSON.stringify({ batchId: undone.batchId }),
+    }).catch(() => null);
     setUndoing(false);
-    const data = await res.json().catch(() => ({})) as { error?: string; undone?: number; kept?: number };
+    if (!res) {
+      toast.error("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
+    const data = await res.json().catch(() => ({})) as { error?: string; undone?: number; kept?: number; gone?: boolean };
     if (!res.ok) {
+      // Undone elsewhere or too old: stop offering it on this device.
+      if (data.gone) forget();
       toast.error(data.error ?? "Could not undo the import.");
       return;
     }
-    setLastImportId(null);
+    forget();
     toast.success(
       data.kept
         ? `Took ${data.undone ?? 0} people back off the roster. ${data.kept} stayed because they already joined or were edited.`
@@ -264,17 +302,37 @@ export default function RosterPage() {
         action={canEditRoster ? (
           <div className="flex gap-2 flex-wrap">
             <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvImport(f); e.target.value = ""; }} />
-            <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
-              Invite members
-            </Button>
+            {showImport && (
+              <>
+                <Button size="sm" variant="secondary" loading={importing} onClick={() => importRef.current?.click()}>
+                  Import from CSV
+                </Button>
+                {lastImport && (
+                  <Button size="sm" variant="secondary" loading={undoing} onClick={undoLastImport}>
+                    Undo last import
+                  </Button>
+                )}
+              </>
+            )}
+            {quickInvite ? (
+              <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setAddOpen(true)}>
+                {isSportsOrg(orgType) ? "Add a player" : "Add a member"}
+              </Button>
+            ) : (
+              <Button size="sm" icon={<UserPlus size={14} />} onClick={() => setMassInviteOpen(true)}>
+                Invite members
+              </Button>
+            )}
             <ActionMenu
               label="More"
               variant="secondary"
               items={[
-                { label: "Invite one person", onClick: () => setInviteOpen(true) },
+                quickInvite
+                  ? { label: "Invite several people", onClick: () => setMassInviteOpen(true) }
+                  : { label: "Invite one person", onClick: () => setInviteOpen(true) },
                 { label: "Join night QR code", onClick: () => router.push("/roster/join-night") },
                 { label: importing ? "Reading the file…" : "Import from CSV", onClick: () => importRef.current?.click(), disabled: importing },
-                ...(lastImportId ? [{ label: undoing ? "Undoing…" : "Undo last import", onClick: undoLastImport, disabled: undoing }] : []),
+                ...(lastImport ? [{ label: undoing ? "Undoing…" : "Undo last import", onClick: undoLastImport, disabled: undoing }] : []),
                 { label: "Export roster (CSV)", onClick: exportRoster },
               ]}
             />
@@ -363,6 +421,21 @@ export default function RosterPage() {
           preview={importPreview}
           onClose={closeImport}
           onImported={handleImported}
+        />
+      )}
+
+      {orgId && quickInvite && (
+        <AddMemberSheet
+          key={orgId}
+          open={addOpen}
+          onClose={() => setAddOpen(false)}
+          orgId={orgId}
+          role={isSportsOrg(orgType) ? "player" : "general_member"}
+          canText={twilioLive === true}
+          onInvited={(message) => {
+            toast.success(message);
+            loadMembers(orgId);
+          }}
         />
       )}
 

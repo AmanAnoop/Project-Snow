@@ -9,13 +9,14 @@ import { Calendar, ChevronLeft, DollarSign, Image as ImageIcon, Users } from "lu
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import { LocationFields, type LocationFieldValues } from "@/components/location/location-fields";
-import { Button, Input, PageHeader, Select, Textarea, Alert } from "@/components/ui";
+import { Button, Input, PageHeader, PageSkeleton, Select, Textarea, Alert } from "@/components/ui";
 
 import { eventTypesForOrgType } from "@/lib/org-product";
 import { eventTemplatesForOrgType, getEventTemplateById } from "@/lib/event-templates";
 import { formatCurrency } from "@/lib/utils";
+import { FastNewEvent, type FastStart } from "@/components/events/fast-new-event";
 
-export default function NewEventPage() {
+function FullNewEventPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { orgId, orgType } = useOrg();
@@ -499,4 +500,35 @@ export default function NewEventPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * /events/new: the fast page when this chapter has `fast_events` and the
+ * person can manage events (the server decides), otherwise the full form.
+ * "?full=1" always opens the full form.
+ */
+export default function NewEventPage() {
+  const searchParams = useSearchParams();
+  const { orgId, orgType, orgTimeZone, loading } = useOrg();
+  const wantsFull = searchParams.get("full") === "1" || searchParams.has("type") || searchParams.has("invite_only");
+  // Kept with the chapter it was read for, so switching chapters never shows another chapter's start.
+  const [fast, setFast] = useState<{ orgId: string; start: FastStart | null } | null>(null);
+
+  useEffect(() => {
+    if (wantsFull || !orgId) return;
+    let current = true;
+    fetch(`/api/events/fast?org_id=${encodeURIComponent(orgId)}`)
+      .then((res) => (res.ok ? res.json() : { enabled: false }))
+      .then((data: { enabled?: boolean } & Partial<FastStart>) => {
+        if (current) setFast({ orgId, start: data.enabled ? { usualPlace: data.usualPlace ?? null, last: data.last ?? null } : null });
+      })
+      .catch(() => { if (current) setFast({ orgId, start: null }); });
+    return () => { current = false; };
+  }, [orgId, wantsFull]);
+
+  if (wantsFull || (!loading && !orgId)) return <FullNewEventPage />;
+  const ready = fast && fast.orgId === orgId ? fast : null;
+  if (!ready || !orgId) return <PageSkeleton />;
+  if (!ready.start) return <FullNewEventPage />;
+  return <FastNewEvent key={orgId} orgId={orgId} orgType={orgType || "general_org"} timeZone={orgTimeZone} start={ready.start} />;
 }

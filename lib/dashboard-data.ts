@@ -39,6 +39,8 @@ export interface DashboardData {
    * what they can see, so chapter-wide dues totals must not be shown.
    */
   financeComplete: boolean;
+  /** Reads that failed, so a screen doesn't treat their empty lists as facts. */
+  readFailed: { events: boolean; budgets: boolean };
   members: MemberProfile[];
   events: Event[];
   payments: Payment[];
@@ -461,6 +463,7 @@ export async function loadDashboardData(
   return {
     finance: financeSnapshot,
     financeComplete,
+    readFailed: { events: Boolean(eventsRes.error), budgets: Boolean(budgetsRes.error) },
     members,
     events,
     payments,

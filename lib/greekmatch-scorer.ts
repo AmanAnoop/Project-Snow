@@ -10,7 +10,7 @@ function normalizeInterest(s: string): string {
   return s.trim().toLowerCase();
 }
 
-/** Score 0–100 for how well two GreekMatch profiles align. */
+/** Score 0–90 for how much two GreekMatch profiles share. Gender plays no part. */
 export function scoreGreekMatch(
   viewer: GreekMatchProfile,
   candidate: GreekMatchProfile,
@@ -38,12 +38,7 @@ export function scoreGreekMatch(
     else if (diff <= 2) yearScore = 5;
   }
 
-  let genderScore = 0;
-  if (viewer.gender && candidate.gender && viewer.gender === candidate.gender) {
-    genderScore = 10;
-  }
-
-  const raw = interestScore + majorScore + yearScore + genderScore;
+  const raw = interestScore + majorScore + yearScore;
   return {
     score: Math.min(100, Math.round(raw)),
     sharedInterests: shared,
