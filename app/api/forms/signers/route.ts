@@ -29,7 +29,7 @@ export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supa
     fetchAllRows<{ id: string; full_name: string | null; membership_status: string | null }>(() =>
       supabase.from("member_profiles").select("id, full_name, membership_status").eq("org_id", orgId)),
     fetchAllRows<{ id: string; form_id: string; member_id: string | null }>(() =>
-      service.from("form_responses").select("id, form_id, member_id").in("form_id", tracked.map((f) => f.id))),
+      service.from("form_responses").select("id, form_id, member_id").in("form_id", tracked.map((f) => f.id)).is("superseded_at", null)),
     eventIds.length
       ? fetchAllRows<{ id: string; event_id: string; member_id: string | null }>(() =>
         supabase.from("event_rsvps").select("id, event_id, member_id").in("event_id", eventIds).eq("status", "going"))
