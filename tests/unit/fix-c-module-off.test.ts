@@ -15,6 +15,11 @@ vi.mock("@/lib/supabase/server", () => {
     let data: unknown = table === "interchapter_workspaces" && state.workspace
       ? { id: "w1", org_ids: state.workspace }
       : rows[table] ?? null;
+    // The accepted proposal between the same two chapters.
+    if (table === "interchapter_proposals") {
+      const [proposing_org_id, target_org_id] = state.workspace ?? ["off", "partner"];
+      data = { proposing_org_id, target_org_id, status: "accepted", event_name: "Event" };
+    }
     const q: Record<string, unknown> = {};
     q.select = q.order = q.or = q.not = q.neq = q.limit = () => q;
     q.eq = (col: string, value: string) => { if (col === "id") id = value; return q; };

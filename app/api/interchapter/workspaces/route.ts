@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
   if (id) {
     const { data, error } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 404 });
+    if (error) return NextResponse.json({ error: "We couldn't find that workspace." }, { status: 404 });
     const off = await workspaceOff(supabase, (data.org_ids as string[]) ?? []);
     if (off) return off;
     return NextResponse.json({ workspace: data });
@@ -53,30 +53,42 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { proposalId, title, orgIds } = await request.json();
-  if (!proposalId || !orgIds?.length) {
-    return NextResponse.json({ error: "proposalId and orgIds required" }, { status: 400 });
-  }
+  const { proposalId, title } = await request.json();
+  if (!proposalId) return NextResponse.json({ error: "proposalId required" }, { status: 400 });
+
+  // The two chapters come from the proposal, never from the browser.
+  const { data: proposal, error: proposalError } = await supabase
+    .from("interchapter_proposals")
+    .select("proposing_org_id, target_org_id, status, event_name")
+    .eq("id", proposalId)
+    .maybeSingle();
+  if (proposalError) return cantCheck(proposalError);
+  if (!proposal) return NextResponse.json({ error: "We couldn't find that proposal." }, { status: 404 });
+  const orgIds = [proposal.proposing_org_id as string, proposal.target_org_id as string];
+
+  const off = await workspaceOff(supabase, orgIds);
+  if (off) return off;
+
   const { data: existing, error: existingError } = await supabase
     .from("interchapter_workspaces")
-    .select("id, org_ids")
+    .select("id")
     .eq("proposal_id", proposalId)
     .maybeSingle();
   if (existingError) return cantCheck(existingError);
-
-  // A workspace that exists is judged by its own chapters, not the ones sent.
-  const off = await workspaceOff(supabase, (existing?.org_ids as string[] | undefined) ?? orgIds);
-  if (off) return off;
   if (existing) return NextResponse.json({ workspace: { id: existing.id } });
+
+  if (proposal.status !== "accepted") {
+    return NextResponse.json({ error: "A workspace opens once the proposal is accepted." }, { status: 409 });
+  }
 
   const { data, error } = await supabase.from("interchapter_workspaces").insert({
     proposal_id: proposalId,
     org_ids: orgIds,
-    title: title ?? "Joint event workspace",
+    title: title || proposal.event_name || "Joint event workspace",
     status: "active",
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.workspaces.POST", fallback: "Couldn't open the workspace. Try again." });
   return NextResponse.json({ workspace: data });
 }
 
@@ -163,6 +175,6 @@ export async function PATCH(request: Request) {
   }
 
   const { data, error } = await supabase.from("interchapter_workspaces").update(updates).eq("id", id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.workspaces.PATCH", fallback: "That wasn't saved. Try again." });
   return NextResponse.json({ workspace: data });
 }
