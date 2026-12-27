@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api-org-role";
 import { dbError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { removeFilesNow } from "@/lib/removed-files";
 import { privatePathOf } from "@/lib/supabase/private-files";
 
 interface Asset { id: string; org_id: string; file_url: string | null }
@@ -50,5 +51,6 @@ export const DELETE = orgRoute({ query: z.object({ org_id: uuid, id: uuid }) }, 
   const { data, error } = await supabase.from("social_assets").delete().eq("id", query.id).eq("org_id", orgId).select("id");
   if (error) return dbError(error, { where: "social-assets.DELETE", fallback: "The file wasn't removed. Try again." });
   if (!data?.length) return jsonError("We couldn't find that file.", 404);
+  await removeFilesNow();
   return NextResponse.json({ success: true });
 });

@@ -174,10 +174,9 @@ export default function DocumentsPage() {
     load(orgId);
   }
 
-  async function deleteDocument(id: string, storagePath: string) {
+  async function deleteDocument(id: string) {
     if (!confirm("Delete this document?")) return;
-    const params = new URLSearchParams({ id, storage_path: storagePath });
-    const res = await fetch(`/api/documents?${params}`, { method: "DELETE" });
+    const res = await fetch(`/api/documents?${new URLSearchParams({ id })}`, { method: "DELETE" });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       toast.error(err.error ?? "Delete failed");
@@ -281,6 +280,7 @@ export default function DocumentsPage() {
             if (res.ok) window.open(link.url, "_blank", "noopener");
             else toast.error(link.error ?? "Couldn't open that file. Try again.");
           }}
+          onVersions={setVersionDoc}
           onDelete={canManageDocs ? deleteDocument : undefined}
         />
       )}
@@ -375,7 +375,7 @@ export default function DocumentsPage() {
         <DocumentVersionHistory
           doc={versionDoc}
           orgId={orgId}
-          userId={userId}
+          canManage={canManageDocs}
           open={Boolean(versionDoc)}
           onClose={() => setVersionDoc(null)}
           onUpdated={() => { if (orgId) load(orgId); setVersionDoc(null); }}
