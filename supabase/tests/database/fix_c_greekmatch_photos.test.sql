@@ -31,5 +31,9 @@ SELECT throws_ok($$UPDATE greekmatch_profiles SET photos = ARRAY['greekmatch/c32
 SELECT throws_ok($$UPDATE greekmatch_profiles SET photos = ARRAY['https://example.com/a.jpg']$$,
   '42501', NULL, 'nor a web address');
 
+SELECT throws_ok($$SELECT * FROM greekmatch_photo_files$$, '42501', NULL, 'which files were processed is not for members');
+SELECT throws_ok($$INSERT INTO greekmatch_photo_files (path) VALUES ('greekmatch/c3240000-0000-0000-0000-000000000001/own.jpg')$$,
+  '42501', NULL, 'and a member cannot vouch for one');
+
 SELECT * FROM finish();
 ROLLBACK;
