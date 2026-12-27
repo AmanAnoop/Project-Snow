@@ -3,6 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { dbError } from "@/lib/api/errors";
 import { checkFastEvent, sendForApproval } from "@/app/api/events/fast-event";
 import { requireAnyPermission } from "@/app/api/events/permission-check";
+import { readCoHosts, sameCoHosts } from "@/lib/event-cohosts";
 import { resolveEventCoverUrl } from "@/lib/event-cover";
 import { applyEventBlueprint } from "@/lib/event-hub";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
@@ -26,7 +27,8 @@ function sameFastEvent(made: Record<string, unknown>, details: Record<string, un
     && time(made.ends_at) === time(details.ends_at)
     && Boolean(made.alcohol) === Boolean(details.alcohol)
     && Boolean(made.off_campus) === Boolean(details.off_campus)
-    && (made.expected_attendance ?? null) === (details.expected_attendance ?? null);
+    && (made.expected_attendance ?? null) === (details.expected_attendance ?? null)
+    && sameCoHosts(made.co_host_org_ids, details.co_host_org_ids);
 }
 
 export async function GET(request: Request) {
@@ -70,7 +72,7 @@ export async function POST(request: Request) {
     rsvpEnabled, rsvpLimit, waitlistEnabled, showGuestList, alcohol,
     riskLevel, budgetAmount, dresscode, playlistUrl, theme, isPrivate,
     coverImageUrl, isPointOpportunity, pointValue, pointCategory,
-    expectedAttendance, offCampus, repeatWeeks, suggestedPrice,
+    expectedAttendance, offCampus, repeatWeeks, suggestedPrice, coHostOrgIds,
   } = body;
   // Only kinds of event the database has; anything else would fail on save.
   if (type != null && type !== "" && !isEventType(type)) {
@@ -78,6 +80,8 @@ export async function POST(request: Request) {
   }
   const price = parseSuggestedPrice(suggestedPrice);
   if (!price.ok) return NextResponse.json({ error: price.error }, { status: 400 });
+  const coHosts = await readCoHosts(() => createServiceClient(), orgId, coHostOrgIds);
+  if (!coHosts.ok) return NextResponse.json({ error: coHosts.error }, { status: coHosts.status });
   // Weekly repeats: the number of weeks including the first (2 to 26).
   const weeks = Number.isInteger(repeatWeeks) && repeatWeeks >= 2
     ? Math.min(MAX_WEEKLY_REPEATS, repeatWeeks as number)
@@ -123,6 +127,7 @@ export async function POST(request: Request) {
     theme,
     is_private: isPrivate ?? false,
     cover_image_url: resolvedCover,
+    ...(coHosts.ids.length ? { co_host_org_ids: coHosts.ids } : {}),
     status: "upcoming",
     is_point_opportunity: Boolean(isPointOpportunity),
     point_value: pointValue != null ? Number(pointValue) : null,

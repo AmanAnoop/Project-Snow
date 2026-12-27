@@ -5,7 +5,9 @@ import { randomUUID } from "node:crypto";
 import { logError } from "@/lib/api/errors";
 import { loadPaymentProvider } from "@/lib/payments/provider";
 import { loadCardPaymentStatus } from "@/lib/payments/switch";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { getPlatformSecretSync } from "@/lib/platform-secrets";
+import { campaignStatus } from "@/lib/status";
 import { createServiceClient } from "@/lib/supabase/server";
 
 let stripeClient: { key: string; client: Stripe } | null = null;
@@ -63,13 +65,15 @@ export async function createPhilanthropyCheckout(opts: {
   if (opts.connectedAccountId !== ready.accountId) throw new Error("Donations must go to this chapter's own account.");
 
   const service = await createServiceClient();
-  const { data: campaign, error } = await service.from("philanthropy_campaigns").select("id")
+  const { data: campaign, error } = await service.from("philanthropy_campaigns").select("id, start_date, end_date, is_active")
     .eq("id", opts.campaignId).eq("org_id", opts.orgId).eq("is_active", true).maybeSingle();
   if (error) {
     logError("payments.donation", error);
     throw new Error("We couldn't check this campaign. Try again in a minute.");
   }
-  if (!campaign) throw new Error("This campaign is not open for donations.");
+  if (!campaign || campaignStatus(campaign, await loadOrgTimeZone(service, opts.orgId)) !== "active") {
+    throw new Error("This campaign is not open for donations.");
+  }
 
   return provider.createCheckout({
     ref: randomUUID(),
