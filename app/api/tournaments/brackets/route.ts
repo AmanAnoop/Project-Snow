@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { buildBracket, type BracketType } from "@/lib/tournament-bracket";
 
 export async function GET(request: Request) {
@@ -62,12 +63,17 @@ export async function PATCH(request: Request) {
 
   const updates: Record<string, unknown> = {};
   if (rounds) {
-    const { data: existing } = await supabase.from("tournament_brackets").select("bracket_data").eq("id", id).single();
-    updates.bracket_data = { ...(existing?.bracket_data as object ?? {}), rounds };
+    // Without the saved bracket, writing would drop its type and teams.
+    const { data: existing, error: readError } = await supabase.from("tournament_brackets").select("bracket_data").eq("id", id).maybeSingle();
+    if (readError) return dbError(readError, { where: "tournaments.brackets.read", fallback: "Couldn't save that. Try again." });
+    if (!existing) return NextResponse.json({ error: "We couldn't find that bracket." }, { status: 404 });
+    updates.bracket_data = { ...(existing.bracket_data as object ?? {}), rounds };
   }
   if (status) updates.status = status;
 
-  const { error } = await supabase.from("tournament_brackets").update(updates).eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // The database can refuse a write by changing no row, so ask for the row back.
+  const { data: saved, error } = await supabase.from("tournament_brackets").update(updates).eq("id", id).select("id").maybeSingle();
+  if (error) return dbError(error, { where: "tournaments.brackets.PATCH", fallback: "Couldn't save that. Try again." });
+  if (!saved) return NextResponse.json({ error: "You don't have permission to change this bracket." }, { status: 403 });
   return NextResponse.json({ success: true });
 }

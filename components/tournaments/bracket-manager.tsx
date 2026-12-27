@@ -44,6 +44,8 @@ export function TournamentBracketManager({ orgId }: { orgId: string }) {
   const [bracketType, setBracketType] = useState<BracketType>("single_elimination");
   const [teamsText, setTeamsText] = useState("");
   const [selected, setSelected] = useState<Bracket | null>(null);
+  /** The played match whose result is being changed. */
+  const [correcting, setCorrecting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/tournaments/brackets?orgId=${orgId}`);
@@ -99,6 +101,7 @@ export function TournamentBracketManager({ orgId }: { orgId: string }) {
       b.id === bracketId ? { ...b, bracket_data: { ...b.bracket_data, rounds } } : b,
     ));
     setSelected((open) => (open?.id === bracketId ? { ...open, bracket_data: { ...open.bracket_data, rounds } } : open));
+    setCorrecting(null);
     toast.success("Score updated");
   }
 
@@ -174,7 +177,10 @@ export function TournamentBracketManager({ orgId }: { orgId: string }) {
                           <span>{m.team2}</span>
                           {m.score2 !== null && <span>{m.score2}</span>}
                         </div>
-                        {matchPlayable(m) && (
+                        {m.winner && m.team1 !== "BYE" && m.team2 !== "BYE" && correcting !== m.id && (
+                          <Button size="sm" variant="ghost" className="w-full text-xs" aria-label={`Correct the result of ${m.team1} v ${m.team2}`} onClick={() => setCorrecting(m.id)}>Correct</Button>
+                        )}
+                        {(matchPlayable(m) || correcting === m.id) && (
                           <div className="flex gap-1 pt-1">
                             <Button size="sm" variant="secondary" className="flex-1 text-xs" onClick={() => reportScore(selected.id, ri, m.id, m.team1, 1, 0)}>{m.team1.split(" ")[0]} W</Button>
                             <Button size="sm" variant="secondary" className="flex-1 text-xs" onClick={() => reportScore(selected.id, ri, m.id, m.team2, 0, 1)}>{m.team2.split(" ")[0]} W</Button>
