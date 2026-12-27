@@ -57,6 +57,7 @@ import { GET as dues } from "@/app/api/cron/recurring-dues/route";
 import { GET as rent } from "@/app/api/cron/recurring-housing-rent/route";
 import { GET as recurringTasks } from "@/app/api/cron/recurring-tasks/route";
 import { GET as social } from "@/app/api/cron/social-calendar-reminders/route";
+import { GET as rideCleanup } from "@/app/api/cron/ride-cleanup/route";
 import { GET as stripeSync } from "@/app/api/cron/sync-stripe-connect/route";
 import { GET as nudges } from "@/app/api/cron/task-nudges/route";
 import { GET as dueSoon } from "@/app/api/cron/tasks-due-soon/route";
@@ -84,7 +85,7 @@ const jobs = [
   ["event-reminders", eventReminders], ["forms-due", forms], ["overdue-dues", overdueDues],
   ["process-scheduled", scheduledMessages], ["recurring-dues", dues], ["recurring-housing-rent", rent],
   ["recurring-tasks", recurringTasks], ["social-calendar-reminders", social], ["sync-stripe-connect", stripeSync],
-  ["task-nudges", nudges], ["tasks-due-soon", dueSoon],
+  ["ride-cleanup", rideCleanup], ["task-nudges", nudges], ["tasks-due-soon", dueSoon],
 ] as const;
 
 describe("scheduled job routes", () => {
