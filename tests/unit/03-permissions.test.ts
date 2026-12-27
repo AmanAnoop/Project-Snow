@@ -51,7 +51,7 @@ beforeEach(() => {
 
 describe("the app map and the database seed", () => {
   it("contain the same permission catalog and every role grant", () => {
-    const migration = ["100_permission_catalog", "299_recruitment_permissions", "307_lists_and_events_permissions"]
+    const migration = ["100_permission_catalog", "299_recruitment_permissions", "307_lists_and_events_permissions", "311_points_permissions"]
       .map((name) => readFileSync(resolve(`supabase/migrations/${name}.sql`), "utf8")).join("\n");
     const keys = [...migration.matchAll(/^  \('([a-z_]+)', '([^']+)', (?:true|false), (?:true|false)\)/gm)];
     expect(keys.map(([, key]) => key).sort()).toEqual([...PERMISSION_KEYS].sort());
