@@ -12,6 +12,9 @@ import {
 import { downloadCsv, formatCurrency } from "@/lib/utils";
 import { computeBudgetAlerts } from "@/lib/budget-alerts";
 import { BudgetAlerts } from "@/components/budget/budget-alerts";
+import { mutate } from "@/lib/client/mutate";
+import { BudgetReview } from "@/components/budget/budget-review";
+import type { KeptLine } from "@/lib/budget-sync";
 import { BudgetOverview } from "@/components/budget/budget-overview";
 import { CashFlowForecastPanel } from "@/components/budget/cash-flow-forecast";
 import { computeCashFlowForecast } from "@/lib/cash-flow-forecast";
@@ -70,6 +73,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
   const [payments, setPayments] = useState<PaymentSummary[]>([]);
   const [paymentsForMembers, setPaymentsForMembers] = useState<PaymentForCost[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [toReview, setToReview] = useState<KeptLine[]>([]);
   const [ledger, setLedger] = useState<FinanceLedger | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [tab, setTab] = useState("overview");
@@ -201,15 +205,12 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       setBudgets((prev) => prev.map((b) => (b.id === normalized.id ? normalized : b)));
     }
     if (data.ledger) setLedger(data.ledger);
+    setToReview((data.kept ?? []) as KeptLine[]);
     const s = data.summary;
     if (!opts?.silent) {
       toast.success(
         `Synced ${formatCurrency(s?.totalCollected ?? 0)} collected · ${formatCurrency(s?.reimbursementsPaid ?? 0)} reimbursements paid`,
       );
-      const kept = (data.kept ?? []) as Array<{ category: string }>;
-      if (kept.length > 0) {
-        toast(`Left as entered: ${kept.map((l) => l.category).join(", ")}. To let the sync fill a line again, delete it and sync.`, { duration: 8000 });
-      }
     }
   }, [orgId, selectedBudget?.id]);
 
@@ -223,6 +224,12 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
     if (orgId) load(orgId, { includeArchived: showArchived });
     else if (!orgLoading) setLoading(false);
   }, [orgId, orgLoading, showArchived, load]);
+
+  async function handToSync(line: KeptLine) {
+    if (!orgId) return;
+    const r = await mutate("/api/budget", { method: "PATCH", body: { orgId, action: "hand_to_sync", lineId: line.lineId, actual: line.entered } }, { failure: "That wasn't changed. Try again." });
+    if (r.ok || r.status === 409) await syncFullBudget({ silent: true });
+  }
 
   async function createBudget() {
     if (!orgId || !budgetForm.label) return;
@@ -605,6 +612,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
         </Card>
       ) : (
         <>
+          <BudgetReview kept={toReview} canEdit={canEditBudget} onUse={(line) => { void handToSync(line); }} />
           <BudgetAlerts alerts={alerts} />
           <FinanceLedgerPanel ledger={ledger} loading={ledgerLoading} showHousing={showHousingLink} />
           <BudgetOverview

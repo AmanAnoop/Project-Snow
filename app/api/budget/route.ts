@@ -241,6 +241,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ deleted: true });
   }
 
+  // An officer lets the sync keep a line from now on. `actual` is the amount they saw: if it changed since, they look again.
+  if (action === "hand_to_sync" && lineId) {
+    const { data, error } = await db.from("budget_lines").update({ synced_amount: actual, actual_typed_at: null }).eq("id", lineId).eq("actual", actual).select("id");
+    if (error) return dbError(error, { where: "budget.PATCH" });
+    if (!data?.length) return NextResponse.json({ error: "This amount changed. Look at it again first." }, { status: 409 });
+    return NextResponse.json({ handed: true });
+  }
+
   if (action === "add" && budgetId) {
     const { data, error } = await db.from("budget_lines").insert({
       budget_id: budgetId,

@@ -10,8 +10,8 @@
 --
 -- budget_lines.synced_amount is what the budget sync last wrote on a line, and
 -- actual_typed_at is when a person last typed one. The sync only ever changes
--- an amount it wrote itself. Both start empty: for amounts from before this,
--- the log each sync left (audit_logs, budget_synced) says what it wrote.
+-- an amount it wrote itself. Both start empty: an amount from
+-- before this has no such record, so it stays as it is for an officer to review.
 ALTER TABLE public.budget_lines ADD COLUMN IF NOT EXISTS synced_amount numeric(12,2);
 COMMENT ON COLUMN public.budget_lines.synced_amount IS 'What the budget sync last wrote as the actual amount. Different from actual when someone has changed it since.';
 ALTER TABLE public.budget_lines ADD COLUMN IF NOT EXISTS actual_typed_at timestamptz;

@@ -245,6 +245,8 @@ type BudgetLineRow = {
 
 const PAYMENTS_LINE = "Synced from Payments module";
 const APPROVED_LINE = "Approved reimbursements not yet paid";
+/** The lines payments, late fees and donations are recorded on. */
+const PAYMENT_LINES = new Set([...Object.values(PAYMENT_INCOME_LINE), LATE_FEE_LINE, "Philanthropy & donations"]);
 const sameAmount = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) <= 0.009;
 
 /** A line the sync left alone, because the amount on it isn't the sync's own. */
@@ -253,47 +255,48 @@ export interface KeptLine {
   category: string;
   entered: number;
   calculated: number;
+  /** What an old activity entry says the sync wrote. Only a hint for whoever reviews it: it is never a reason to change the line. */
+  lastSynced: number | null;
 }
 
 /**
  * Whether the amount on a line is the sync's own, so the sync may change it.
- * Only what was recorded decides, never the line's name or description. When
- * nothing shows the sync wrote it, a person may have, so it stays.
+ * Only what the line itself records decides (migration 320), never its name,
+ * its description or the activity log. An older amount has no such record, so
+ * it stays as it is, for an officer to review.
  */
-function isSyncsOwn(line: BudgetLineRow, logged: Map<string, number>): boolean {
+function isSyncsOwn(line: BudgetLineRow): boolean {
   if (line.actual_typed_at) return false;
   if (line.synced_amount !== null && line.synced_amount !== undefined) return sameAmount(line.synced_amount, line.actual);
-  if (sameAmount(line.actual, 0)) return true; // Nothing on it yet.
-  return logged.has(line.id) && sameAmount(logged.get(line.id), line.actual);
+  return sameAmount(line.actual, 0); // Nothing on it yet.
 }
 
-/**
- * What earlier syncs wrote on these lines, from the log each one left. Needed
- * for amounts from before the lines themselves recorded it.
- */
-async function loadLoggedAmounts(supabase: SupabaseClient, orgId: string, budgetId: string, lineIds: string[]): Promise<Map<string, number>> {
-  const logged = new Map<string, number>();
-  const PAGE = 200;
-  for (let first = 0; logged.size < lineIds.length; first += PAGE) {
+/** What old activity entries say about these lines, to help a review. A log that can't be read gives no hints, and never stops the sync. */
+async function loadSyncHints(supabase: SupabaseClient, orgId: string, budgetId: string, lineIds: string[]): Promise<Map<string, number>> {
+  const hints = new Map<string, number>();
+  if (lineIds.length === 0) return hints;
+  try {
     const { data, error } = await supabase
       .from("audit_logs")
-      .select("id, metadata, created_at")
+      .select("metadata, created_at")
       .eq("org_id", orgId)
       .eq("resource_id", budgetId)
       .eq("action", "budget_synced")
       .order("created_at", { ascending: false })
-      .order("id")
-      .range(first, first + PAGE - 1);
+      .limit(200);
     if (error) throw error;
     for (const entry of data ?? []) {
-      const written = (entry.metadata as { updates?: Array<{ lineId?: string; next?: number }> } | null)?.updates ?? [];
-      for (const u of written) {
-        if (u.lineId && lineIds.includes(u.lineId) && !logged.has(u.lineId)) logged.set(u.lineId, Number(u.next));
+      const written: unknown = (entry.metadata as { updates?: unknown } | null)?.updates;
+      for (const u of (Array.isArray(written) ? written : []) as Array<{ lineId?: unknown; next?: unknown } | null>) {
+        const id = String(u?.lineId ?? "");
+        const amount = Number(u?.next);
+        if (lineIds.includes(id) && Number.isFinite(amount) && !hints.has(id)) hints.set(id, amount);
       }
     }
-    if ((data ?? []).length < PAGE) break;
+  } catch (err) {
+    console.error("[budget-sync] no hints from the activity log", err instanceof Error ? err.message : (err as { message?: string })?.message);
   }
-  return logged;
+  return hints;
 }
 
 export async function applyBudgetSync(
@@ -337,11 +340,8 @@ export async function applyBudgetSync(
   const updates: Array<{ lineId: string; category: string; previous: number; next: number }> = [];
 
   const kept: KeptLine[] = [];
-  const unrecorded = lines.filter((l) => !l.actual_typed_at && (l.synced_amount === null || l.synced_amount === undefined) && !sameAmount(l.actual, 0));
-  const logged = unrecorded.length > 0 ? await loadLoggedAmounts(supabase, orgId, budgetId, unrecorded.map((l) => l.id)) : new Map<string, number>();
-
   function keep(line: BudgetLineRow, calculated: number) {
-    if (!sameAmount(line.actual, calculated)) kept.push({ lineId: line.id, category: line.category, entered: Number(line.actual ?? 0), calculated });
+    if (!sameAmount(line.actual, calculated)) kept.push({ lineId: line.id, category: line.category, entered: Number(line.actual ?? 0), calculated, lastSynced: null });
   }
 
   /**
@@ -350,7 +350,7 @@ export async function applyBudgetSync(
    * never look like one that was.
    */
   async function save(line: BudgetLineRow, amount: number) {
-    if (!isSyncsOwn(line, logged)) return keep(line, amount);
+    if (!isSyncsOwn(line)) return keep(line, amount);
     const read = line.actual;
     const previous = Number(read ?? 0);
     const moved = !sameAmount(previous, amount);
@@ -373,7 +373,7 @@ export async function applyBudgetSync(
 
   async function upsertLine(category: string, type: "income" | "expense", amount: number, description: string) {
     const named = lines.filter((l) => l.category === category && l.type === type);
-    const line = named.find((l) => isSyncsOwn(l, logged)) ?? named[0];
+    const line = named.find((l) => isSyncsOwn(l)) ?? named[0];
     if (line) return save(line, Math.max(amount, 0));
     if (amount <= 0) return;
     const { data: created, error } = await supabase
@@ -391,9 +391,9 @@ export async function applyBudgetSync(
     for (const [lineName, amount] of incomeMap.entries()) {
       await upsertLine(lineName, "income", amount, lineName === LATE_FEE_LINE ? "Late fees paid with card payments" : PAYMENTS_LINE);
     }
-    // Income the sync recorded before and that has all gone back since. Lines it never wrote on aren't its concern.
+    // Income that has all gone back since, on the lines payments go to. An older amount there is listed for review.
     for (const line of lines.filter((l) => l.type === "income" && !incomeMap.has(l.category) && Number(l.actual) > 0)) {
-      if (line.synced_amount !== null && line.synced_amount !== undefined || logged.has(line.id)) await save(line, 0);
+      if ((line.synced_amount !== null && line.synced_amount !== undefined) || PAYMENT_LINES.has(line.category)) await save(line, 0);
     }
   }
 
@@ -408,6 +408,9 @@ export async function applyBudgetSync(
     if (Number(line.actual) > 0) await save(line, 0);
   }
   await upsertLine("Reimbursements (approved, unpaid)", "expense", approvedUnpaid, APPROVED_LINE);
+
+  const hints = await loadSyncHints(supabase, orgId, budgetId, kept.map((k) => k.lineId));
+  for (const line of kept) line.lastSynced = hints.get(line.lineId) ?? null;
 
   if (opts?.actorId) {
     const { error: auditError } = await supabase.from("audit_logs").insert({

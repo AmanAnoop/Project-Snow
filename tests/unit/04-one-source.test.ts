@@ -247,10 +247,16 @@ describe("a budget after its only payment is refunded", () => {
     ];
   };
 
-  it("clears a line from before 320 when the log says the sync wrote that amount", async () => {
-    before320(100, 100);
+  it.each([["the log matches the amount", 100], ["the log is someone's own entry", 100], ["the log says another amount", 40]])("an older amount stays and is listed for review when %s", async (_what, logged) => {
+    before320(100, logged);
+    const { updates, kept } = await sync();
+    expect(updates).toEqual([]);
+    expect(kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 100, calculated: 0, lastSynced: logged }]);
+    expect(lines()).toEqual({ "Chapter dues": 100 });
+    // A payment doesn't change it either, and the other lines are still synced.
+    await pay();
     await sync();
-    expect(lines()).toEqual({ "Chapter dues": 0 });
+    expect(lines()).toEqual({ "Chapter dues": 100, "Late fees": 25 });
   });
 
   it("keeps an older line edited from $100 to $60, whatever its description says", async () => {
@@ -258,10 +264,10 @@ describe("a budget after its only payment is refunded", () => {
     const { updates, kept } = await sync();
     expect(lines()).toEqual({ "Chapter dues": 60 });
     expect(updates).toEqual([]);
-    expect(kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 0 }]);
+    expect(kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 0, lastSynced: 100 }]);
     // Nor does a new payment change it.
     await pay();
-    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 100 }]);
+    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 60, calculated: 100, lastSynced: 100 }]);
     expect(lines()).toEqual({ "Chapter dues": 60, "Late fees": 25 });
   });
 
@@ -283,7 +289,7 @@ describe("a budget after its only payment is refunded", () => {
   it("keeps a typed amount on a line reimbursements were filed against", async () => {
     before320(45, undefined, { category: "Food", type: "expense", description: "Groceries" });
     db.tables.reimbursements = [{ id: "r1", org_id: ORG, status: "paid", amount: 30, category: "other", budget_line_id: "old" }];
-    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Food", entered: 45, calculated: 30 }]);
+    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Food", entered: 45, calculated: 30, lastSynced: null }]);
     expect(lines()).toEqual({ Food: 45 });
   });
 
@@ -321,11 +327,33 @@ describe("a budget after its only payment is refunded", () => {
     expect(kept).toMatchObject([{ category: "Chapter dues", entered: 60, calculated: 0 }]);
   });
 
-  it("changes nothing when the log can't be read", async () => {
+  it.each([["can't be read", () => { db.failOn.add("audit_logs.select"); }], ["holds nonsense", () => { db.tables.audit_logs = [{ org_id: ORG, action: "budget_synced", resource_id: "b1", created_at: "x", metadata: { updates: "nonsense" } }, { org_id: ORG, action: "budget_synced", resource_id: "b1", created_at: "x", metadata: null }]; }]])("still finishes when the log %s", async (_what, broken) => {
     before320(100, 100);
-    db.failOn.add("audit_logs.select");
-    await expect(sync()).rejects.toBeTruthy();
-    expect(lines()).toEqual({ "Chapter dues": 100 });
+    await pay();
+    broken();
+    const { kept } = await sync();
+    expect(lines()).toEqual({ "Chapter dues": 100, "Late fees": 25 });
+    expect(kept).toEqual([]);
+    await refund();
+    expect((await sync()).kept).toEqual([{ lineId: "old", category: "Chapter dues", entered: 100, calculated: 0, lastSynced: null }]);
+  });
+
+  it("goes back to the sync only when an officer hands the line over", async () => {
+    before320(60, 100);
+    Object.assign(line("Chapter dues"), { "budgets.org_id": ORG });
+    await pay();
+    await sync();
+    const hand = (seen: number) => editBudget(new Request("https://t.test/api", { method: "PATCH", body: JSON.stringify({ orgId: ORG, action: "hand_to_sync", lineId: "old", actual: seen }) }));
+    // Someone typed another amount since this officer looked.
+    expect((await hand(75)).status).toBe(409);
+    await sync();
+    expect(lines()).toMatchObject({ "Chapter dues": 60 });
+    expect((await hand(60)).status).toBe(200);
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 100, "Late fees": 25 });
+    await refund();
+    await sync();
+    expect(lines()).toEqual({ "Chapter dues": 0, "Late fees": 0 });
   });
 
   it("takes an approved reimbursement off its line once it is paid", async () => {
