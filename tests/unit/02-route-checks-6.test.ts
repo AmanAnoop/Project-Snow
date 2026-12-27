@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/notifications", () => ({ createNotification: async () => ({ error: null }) }));
 vi.mock("@/lib/org-time-zone", () => ({ loadOrgTimeZone: async () => "America/New_York" }));
 // The fake client has no paging; fetchAllRows has its own tests.
-vi.mock("@/lib/supabase/paging", () => ({ fetchAllRows: async () => ({ data: [], error: null }) }));
+vi.mock("@/lib/supabase/paging", () => ({ fetchAllRows: async (build: () => PromiseLike<{ data: unknown[] | null; error: unknown }>) => build() }));
 
 import * as points from "@/app/api/member-points/route";
 import * as pointsFile from "@/app/api/member-points/export/route";

@@ -95,6 +95,9 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       delete: write("delete"),
       eq: (c: string, v: unknown) => where(c, (x) => x === v),
       neq: (c: string, v: unknown) => where(c, (x) => x !== v),
+      lt: (c: string, v: string) => where(c, (x) => x != null && String(x) < v),
+      gte: (c: string, v: string) => where(c, (x) => x != null && String(x) >= v),
+      lte: (c: string, v: string) => where(c, (x) => x != null && String(x) <= v),
       in: (c: string, v: unknown[]) => where(c, (x) => v.includes(x)),
       is: (c: string, v: boolean | null) => where(c, (x) => (v === null ? x == null : x === v)),
       not: (c: string, _op: "in" | "is", list: string | null) =>
