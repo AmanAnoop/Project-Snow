@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFakeDb, fakeClient } from "./02-fake-db";
+import { POST } from "@/app/api/pnm/route";
 import { QuickAddSheet } from "@/components/pnm/quick-add-sheet";
+
+const db = createFakeDb();
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient(db, "user"), createServiceClient: async () => fakeClient(db, "service") }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -81,4 +86,29 @@ describe("retries and the full form", () => {
     fireEvent.click(screen.getByRole("button", { name: "More details" }));
     expect(more).toHaveBeenCalledWith({ fullName: "Sample", phone: "555" });
   });
+});
+
+it("after a lost reply, More details and a full save make one recruit, with the details", async () => {
+  db.tables = {};
+  db.unique = { pnm_leads: ["id"] };
+  let calls = 0;
+  const route = (body: unknown) => POST(new Request("https://t.test/api/pnm", { method: "POST", body: JSON.stringify(body) }));
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    const res = await route(JSON.parse(String(init.body)));
+    // The first save arrives, but its reply is lost.
+    if ((calls += 1) === 1) throw new TypeError("network");
+    return res;
+  }));
+  const more = vi.fn();
+  render(<QuickAddSheet orgId="o1" open onClose={() => {}} onAdded={() => {}} onMore={more} />);
+  fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Sample" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await screen.findByRole("status");
+  expect((screen.getByLabelText(/name/i) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "More details" }));
+  await waitFor(() => expect(more).toHaveBeenCalled());
+  const draft = more.mock.calls[0][0] as { fullName: string; clientKey: string };
+  await route({ orgId: "o1", fullName: draft.fullName, major: "Biology", clientKey: draft.clientKey, finish: true });
+  expect(db.tables.pnm_leads).toHaveLength(1);
+  expect(db.tables.pnm_leads[0]).toMatchObject({ full_name: "Sample", major: "Biology", status: "lead" });
 });

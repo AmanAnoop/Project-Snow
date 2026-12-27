@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
+import { TextConsent } from "@/components/pnm/text-consent";
+import { textConsentOf } from "@/lib/pnm-text-consent";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -53,6 +55,11 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   const [addOpen, setAddOpen] = useState(false);
   const [quickOn, setQuickOn] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  /** One key for the recruit in the full form, so a retry can't add them twice. */
+  const fullKey = useRef<string | null>(null);
+  const [savingLead, setSavingLead] = useState(false);
+  /** No reply came: the form stays as it is until a retry settles it. */
+  const [leadUnsure, setLeadUnsure] = useState(false);
   /** A new number clears the quick sheet. */
   const [quickDraft, setQuickDraft] = useState(0);
   const [textOpen, setTextOpen] = useState(false);
@@ -120,12 +127,15 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   const numbers = recruitmentNumbers(leads);
 
   async function addLead() {
-    if (!orgId || !newLead.fullName) return;
+    if (!orgId || !newLead.fullName || savingLead) return;
+    setSavingLead(true);
     const res = await fetch("/api/pnm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         orgId,
+        clientKey: (fullKey.current ??= crypto.randomUUID()),
+        finish: true,
         fullName: newLead.fullName,
         email: newLead.email,
         phone: newLead.phone,
@@ -138,11 +148,17 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         communicationConsent: newLead.communicationConsent,
         consentSource: newLead.communicationConsent ? "manual_entry" : null,
       }),
-    });
-    if (!res.ok) {
-      toast.error((await res.json()).error ?? "Failed to add recruit");
+    }).catch(() => null);
+    setSavingLead(false);
+    if (!res?.ok) {
+      const lost = !res || res.status >= 500;
+      if (!lost) fullKey.current = null;
+      setLeadUnsure(lost);
+      toast.error((await res?.json().catch(() => null))?.error ?? "No reply. Save again to check; it won't be added twice.");
       return;
     }
+    fullKey.current = null;
+    setLeadUnsure(false);
     toast.success("Recruit added");
     setAddOpen(false);
     setQuickDraft((n) => n + 1);
@@ -164,7 +180,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
 
   async function sendMassText() {
     const opted = leads.filter(
-      (l) => selectedLeads.includes(l.id) && l.communication_consent && !l.opted_out && l.phone,
+      (l) => selectedLeads.includes(l.id) && textConsentOf(l) === "yes",
     );
     if (opted.length === 0) {
       toast.error("No opted-in leads selected with valid phone numbers");
@@ -187,7 +203,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
     <div className="ds-page-stack">
       <PageHeader
         title="Recruitment"
-        description={`${leads.length} ${leads.length === 1 ? "recruit" : "recruits"} (potential new members, or PNMs) · ${leads.filter((l) => l.communication_consent).length} agreed to texts`}
+        description={`${leads.length} ${leads.length === 1 ? "recruit" : "recruits"} (potential new members, or PNMs) · ${leads.filter((l) => textConsentOf(l) === "yes").length} agreed to texts`}
         action={
           <div className="flex gap-2">
             <Button
@@ -195,11 +211,11 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
               size="sm"
               icon={<MessageSquare size={14} />}
               onClick={() => setTextOpen(true)}
-              disabled={leads.filter((l) => l.communication_consent && !l.opted_out).length === 0}
+              disabled={leads.filter((l) => textConsentOf(l) === "yes").length === 0}
             >
               Mass text
             </Button>
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => (quickOn ? setQuickOpen(true) : setAddOpen(true))}>
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => (quickOn && !leadUnsure ? setQuickOpen(true) : setAddOpen(true))}>
               Add recruit
             </Button>
           </div>
@@ -282,7 +298,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                       {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                       {(attendance?.invited[lead.id] ?? 0) > 0 ? ` · ${attendance?.invited[lead.id]} invited` : ""}
                     </p>
-                    {lead.communication_consent && (
+                    {textConsentOf(lead) === "yes" && (
                       <div className="mt-1 flex items-center gap-1 text-[10px] text-success">
                         <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         SMS opt-in
@@ -333,7 +349,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-medium text-foreground">{lead.full_name}</p>
                     <Badge label={STAGE_LABEL[stageOf(lead)]} color={STAGE_COLOR[stageOf(lead)]} />
-                    {lead.communication_consent && !lead.opted_out && (
+                    {textConsentOf(lead) === "yes" && (
                       <Badge label="SMS opt-in" color="green" dot />
                     )}
                   </div>
@@ -343,6 +359,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <p className="text-xs text-muted-foreground">
                     {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                   </p>
+                  <TextConsent lead={lead} timeZone={orgTimeZone} onChange={(next) => setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)))} />
                   {lead.referral_source && (
                     <p className="text-xs text-muted-foreground">
                       Referred by: {lead.referral_source}
@@ -387,7 +404,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
           open={quickOpen}
           onClose={() => setQuickOpen(false)}
           onAdded={() => loadLeads(orgId)}
-          onMore={({ fullName, phone }) => {
+          onMore={({ fullName, phone, clientKey }) => {
+            fullKey.current = clientKey ?? null;
             setQuickOpen(false);
             // Only what was just typed: nothing left over from an earlier recruit, and no consent.
             setNewLead({ fullName, phone, email: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnections: [], communicationConsent: false });
@@ -398,17 +416,18 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
 
       <Modal
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => { if (!savingLead) setAddOpen(false); }}
         title="Add recruit"
         description="All contact info is voluntary. SMS requires explicit opt-in."
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button onClick={addLead} disabled={!newLead.fullName}>Add recruit</Button>
+            <Button variant="secondary" disabled={savingLead} onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button onClick={addLead} loading={savingLead} disabled={!newLead.fullName}>{leadUnsure ? "Save again" : "Add recruit"}</Button>
           </>
         }
       >
+        <fieldset disabled={savingLead || leadUnsure}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <Input label="Full name" required value={newLead.fullName} onChange={(e) => setNewLead({ ...newLead, fullName: e.target.value })} placeholder="Jane Smith" />
@@ -448,6 +467,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
             </label>
           </div>
         </div>
+        </fieldset>
       </Modal>
 
       
@@ -521,7 +541,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         open={textOpen}
         onClose={() => setTextOpen(false)}
         title="Send mass text"
-        description={`Only sends to recruits who have opted in. ${leads.filter((l) => l.communication_consent && !l.opted_out && l.phone).length} eligible.`}
+        description={`Only sends to recruits who have opted in. ${leads.filter((l) => textConsentOf(l) === "yes").length} eligible.`}
         footer={
           <>
             <Button variant="secondary" onClick={() => setTextOpen(false)}>Cancel</Button>

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isTwilioConfigured } from "@/lib/integrations";
-import { sendMassSms, isOrgInQuietHours } from "@/lib/twilio";
+import { sendMassSms, isOrgInQuietHours, mayTextRecruit } from "@/lib/twilio";
 import { requireAnyPermission } from "@/lib/chat-access";
 import { getOrgSmsDisplayName } from "@/lib/sms-branding";
 
@@ -52,6 +52,11 @@ export async function POST(request: Request) {
 
   if (eligible.length === 0) {
     return NextResponse.json({ error: "No eligible opted-in recipients" }, { status: 400 });
+  }
+
+  // Asked once before anything is sent or written down. Every text is checked again as it goes.
+  if ((await mayTextRecruit(orgId, String(eligible[0].phone))) === null) {
+    return NextResponse.json({ error: "We couldn't check whether these people agreed to texts. Nothing was sent. Try again in a few minutes." }, { status: 503 });
   }
 
   // Audit log before sending
