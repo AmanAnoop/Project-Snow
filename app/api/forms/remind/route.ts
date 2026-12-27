@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import { createNotification } from "@/lib/notifications";
 import { requireAnyPermission } from "@/lib/api-org-role";
 
@@ -15,17 +16,12 @@ export async function POST(request: Request) {
   const denied = await requireAnyPermission(supabase, orgId, ["manage_org_settings", "manage_documents"]);
   if (denied) return denied;
 
-  let formsQuery = supabase
-    .from("forms")
-    .select("id, title, is_required")
-    .eq("org_id", orgId)
-    .eq("is_required", true);
-
-  if (formId) formsQuery = formsQuery.eq("id", formId);
-
-  const { data: requiredForms, error: formsError } = await formsQuery;
+  const { data: requiredForms, error: formsError } = await fetchAllRows<{ id: string; title: string }>(() => {
+    const required = supabase.from("forms").select("id, title").eq("org_id", orgId).eq("is_required", true);
+    return formId ? required.eq("id", formId) : required;
+  });
   if (formsError) return dbError(formsError, { where: "forms.remind.forms" });
-  if (!requiredForms?.length) {
+  if (!requiredForms.length) {
     return NextResponse.json({ reminded: 0, message: "No required forms to remind about." });
   }
 
@@ -33,38 +29,37 @@ export async function POST(request: Request) {
 
   // The server reads who has answered, so nobody who already did gets a reminder.
   const service = await createServiceClient();
-  const [{ data: members, error: membersError }, { data: responses, error: responsesError }] = await Promise.all([
-    supabase
+  const [members, responses] = await Promise.all([
+    fetchAllRows<{ id: string; user_id: string }>(() => supabase
       .from("member_profiles")
-      .select("id, user_id, full_name")
+      .select("id, user_id")
       .eq("org_id", orgId)
       .in("membership_status", ["active", "new_member"])
-      .not("user_id", "is", null),
-    service
+      .not("user_id", "is", null)),
+    fetchAllRows<{ id: string; form_id: string; member_id: string | null }>(() => service
       .from("form_responses")
-      .select("form_id, member_id")
-      .in("form_id", formIds),
+      .select("id, form_id, member_id")
+      .in("form_id", formIds)),
   ]);
-  const readError = membersError ?? responsesError;
-  if (readError) return dbError(readError, { where: "forms.remind.answers", fallback: "Couldn't check who has answered. Nobody was reminded. Try again." });
+  if (members.error || responses.error) return dbError(members.error ?? responses.error, { where: "forms.remind.answers", fallback: "Couldn't check who has answered. Nobody was reminded. Try again." });
 
   const submitted = new Set(
-    (responses ?? []).map((r) => `${r.form_id}:${r.member_id}`),
+    responses.data.map((r) => `${r.form_id}:${r.member_id}`),
   );
 
   let reminded = 0;
 
-  for (const member of members ?? []) {
+  for (const member of members.data) {
     const missing = requiredForms.filter(
       (f) => !submitted.has(`${f.id}:${member.id}`),
     );
-    if (!missing.length || !member.user_id) continue;
+    if (!missing.length) continue;
 
     const titles = missing.map((f) => f.title).slice(0, 3).join(", ");
     const more = missing.length > 3 ? ` +${missing.length - 3} more` : "";
 
     const { error } = await createNotification(service, {
-      userId: String(member.user_id),
+      userId: member.user_id,
       orgId,
       type: "form_missing",
       title: "Form completion reminder",
