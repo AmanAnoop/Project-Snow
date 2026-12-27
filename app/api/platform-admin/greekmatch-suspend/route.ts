@@ -18,8 +18,8 @@ export async function POST(request: Request) {
   const { data: profile, error: profileError } = await service
     .from("greekmatch_profiles")
     // suspended_at is the one the person cannot change (migration 302).
-    // Restoring also undoes a suspension made before that field existed.
-    .update(suspend ? { suspended_at: new Date().toISOString() } : { suspended_at: null, paused: false, is_active: true })
+    // Restoring leaves the person's own pause or opt-out as it was.
+    .update({ suspended_at: suspend ? new Date().toISOString() : null })
     .eq("user_id", userId)
     .select("id, display_name, user_id, paused, is_active, suspended_at")
     .maybeSingle();
