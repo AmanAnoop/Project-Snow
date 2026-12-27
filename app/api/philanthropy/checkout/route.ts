@@ -56,7 +56,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ url: session.url });
   } catch (err: unknown) {
-    if (err instanceof DonationRefusedError) return NextResponse.json({ error: err.message }, { status: 409 });
+    if (err instanceof DonationRefusedError) return NextResponse.json({ error: err.reason }, { status: 409 });
     return dbError(err, { where: "philanthropy.checkout", fallback: "The payment page didn't open. Nothing was charged. Try again." });
   }
 }

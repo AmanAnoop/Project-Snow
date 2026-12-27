@@ -43,8 +43,10 @@ export const stripe = new Proxy({} as Stripe, {
 });
 
 /** Throws with a sentence the donor can read when the gift can't be taken. */
-/** The donation page can't open, and the message says why in words for the donor. */
-export class DonationRefusedError extends Error {}
+/** The donation page can't open. `reason` says why, in words for the donor. */
+export class DonationRefusedError extends Error {
+  constructor(readonly reason: string) { super(reason); }
+}
 
 export async function createPhilanthropyCheckout(opts: {
   campaignId: string;
