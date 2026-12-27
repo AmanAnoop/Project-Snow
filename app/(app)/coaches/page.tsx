@@ -5,6 +5,8 @@ import { BarChart2, Plus, Target, Trophy, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
+import { useTeamEligibility } from "@/hooks/use-team-eligibility";
+import { eligibilityIssueLabel } from "@/lib/sports-eligibility";
 import {
   AVAILABILITY_STATUSES,
   PRACTICE_BLOCKS,
@@ -130,6 +132,7 @@ export default function CoachesPage() {
     toast.success("Availability updated");
   }
 
+  const eligibility = new Map((useTeamEligibility(orgId) ?? []).map((p) => [p.id, p]));
   const positions = [...new Set(players.map((p) => p.position).filter(Boolean))];
   const avgAttendance = players.length > 0 ? Math.round(players.reduce((s, p) => s + p.attendance_rate, 0) / players.length) : 0;
   const unavailable = players.filter((p) => p.is_unavailable);
@@ -180,6 +183,11 @@ export default function CoachesPage() {
                       </Button>
                     ))}
                   </div>
+                  {eligibility.get(player.id)?.eligible === false && (
+                    <p className="w-full text-xs text-muted-foreground">
+                      Not travel-ready: {eligibility.get(player.id)!.issues.map(eligibilityIssueLabel).join(", ")}
+                    </p>
+                  )}
                 </div>
               );
             })}
