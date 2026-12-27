@@ -233,8 +233,8 @@ SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-0000000
 SELECT throws_ok($$ DELETE FROM member_profiles WHERE id = 'a2000000-0000-0000-0000-000000000020' $$,
   '42501', 'Only finance officers can delete a charge.', 'a PR chair cannot delete a charge by deleting the roster entry');
 RESET ROLE;
-SELECT is((SELECT count(*) || '/' || sum(amount)::int FROM payments), '3/330', 'after all of that no charge was changed or deleted');
-SELECT is((SELECT count(*) || '/' || sum(amount)::int FROM payment_items), '1/100', 'and neither was the charge type');
+SELECT is((SELECT count(*) || '/' || sum(amount)::int FROM payments WHERE org_id = 'aaaaaaaa-0000-0000-0000-000000000000'), '3/330', 'after all of that no charge was changed or deleted');
+SELECT is((SELECT count(*) || '/' || sum(amount)::int FROM payment_items WHERE org_id = 'aaaaaaaa-0000-0000-0000-000000000000'), '1/100', 'and neither was the charge type');
 SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
 SELECT is((SELECT count(*) FROM payments), 0::bigint, 'signed-out visitors see no charges');

@@ -67,6 +67,9 @@ INSERT INTO public.payments(org_id, member_id, amount, due_date)
 SELECT '06000000-0000-0000-0000-000000000002',
   CASE WHEN n = 1 THEN '06000000-0000-0000-0000-000000000003'::uuid END, 1, '2026-01-01'::date
 FROM generate_series(1, 1001) AS n;
+-- As the scheduled job runs it: signed in as the server, over every chapter's charges.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+SET LOCAL ROLE service_role;
 DO $$
 DECLARE remaining integer;
 BEGIN
@@ -78,6 +81,8 @@ END;
 $$;
 SELECT is((SELECT count(*)::integer FROM public.payments WHERE org_id = '06000000-0000-0000-0000-000000000002' AND status = 'overdue'), 1001, 'overdue processing crosses the API row cap');
 SELECT is((SELECT marked FROM public.mark_overdue_dues_batch('2026-01-02')), 0, 'overdue replay is a no-op');
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{"sub":"06000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT is((SELECT count(*)::integer FROM public.notifications
   WHERE org_id = '06000000-0000-0000-0000-000000000002' AND title = 'Payment overdue'),
   1, 'one status change yields one in-app reminder through the existing trigger');
