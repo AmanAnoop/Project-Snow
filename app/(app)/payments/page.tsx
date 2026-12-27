@@ -246,7 +246,7 @@ export default function PaymentsPage() {
               <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : formatCurrency(totalCollected)}</dd>
               {totalExpected > 0 && (
                 <dd className="m-0">
-                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
+                  <ProgressBar ariaLabel="Dues collected" value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
                   <span className="mt-1.5 block text-xs text-muted">
                     {summary.collectionRate ?? 0}% of {formatCurrency(totalExpected)}
                   </span>
@@ -304,7 +304,7 @@ export default function PaymentsPage() {
               </div>
               {totalExpected > 0 && (
                 <>
-                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-3 max-w-sm" />
+                  <ProgressBar ariaLabel="Dues collected" value={totalCollected} max={totalExpected} className="mt-3 max-w-sm" />
                   <p className="m-0 mt-1.5 text-xs text-muted">
                     {formatCurrency(totalCollected)} of {formatCurrency(totalExpected)} paid
                   </p>

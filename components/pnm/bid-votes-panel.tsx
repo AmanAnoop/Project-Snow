@@ -143,10 +143,10 @@ function ChapterBidVotes({ orgId, timeZone, leads, onChanged }: Props) {
           <p className="text-sm font-semibold mb-3">Open a bid vote</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select
-              label="PNM"
+              label="Recruit"
               value={pnmId}
               onChange={(e) => setPnmId(e.target.value)}
-              placeholder={candidates.length ? "Choose a PNM" : "No PNMs ready for a vote"}
+              placeholder={candidates.length ? "Choose a recruit" : "No recruits ready for a vote"}
               options={candidates.map((l) => ({ value: l.id, label: l.full_name }))}
             />
             <Select
@@ -174,7 +174,7 @@ function ChapterBidVotes({ orgId, timeZone, leads, onChanged }: Props) {
       )}
 
       {open.length === 0 ? (
-        <EmptyState icon={<Gavel size={20} />} title="No open bid votes" description={isLead ? "Open a vote for a PNM above." : "When a vote opens, it shows up here."} />
+        <EmptyState icon={<Gavel size={20} />} title="No open bid votes" description={isLead ? "Open a vote for a recruit above." : "When a vote opens, it shows up here."} />
       ) : (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Open votes</p>

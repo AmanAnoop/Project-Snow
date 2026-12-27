@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireFinanceOfficer } from "@/lib/finance-api";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
 import { dbError } from "@/lib/api/errors";
-import { loadFinanceSnapshot } from "@/lib/metrics/finance";
+import { loadBankSpending, loadDuesTotals } from "@/lib/finance-totals";
 import { loadCardPaymentStatus } from "@/lib/payments/switch";
 import { isBankSyncOn } from "@/lib/plaid";
 import { fetchAllRows } from "@/lib/supabase/paging";
@@ -29,19 +29,17 @@ export async function GET(request: Request) {
     loaded = await Promise.all([
       loadCardPaymentStatus(orgId),
       // The same numbers Dues, Home, Admin and Health show.
-      loadFinanceSnapshot(auth.supabase, orgId),
+      loadDuesTotals(auth.supabase, orgId),
       fetchAllRows<{ id: string; status: string }>(() => auth.supabase.from("payments").select("id, status").eq("org_id", orgId)),
-      fetchAllRows<{ id: string; amount: number; category_key: string | null; source: string }>(() => auth.supabase.from("finance_transactions")
-        .select("id, amount, category_key, source").eq("org_id", orgId).gte("occurred_at", since.toISOString())),
+      loadBankSpending(auth.supabase, orgId, since),
     ]);
   } catch (err) {
     return dbError(err, { where: "GET /api/finance/dashboard" });
   }
-  const [cards, { summary }, charges, transactions] = loaded;
-  const failed = charges.error ?? transactions.error;
-  if (failed) return dbError(failed, { where: "GET /api/finance/dashboard" });
+  const [cards, summary, charges, { total: totalSpent, byCategory: spendByCategory }] = loaded;
+  if (charges.error) return dbError(charges.error, { where: "GET /api/finance/dashboard" });
 
-  const count = (...statuses: string[]) => (charges.data ?? []).filter((p) => statuses.includes(p.status)).length;
+  const count = (...statuses: string[]) => charges.data.filter((p) => statuses.includes(p.status)).length;
   const memberStats = {
     paid: count("paid"),
     unpaid: count("pending", "overdue"),
@@ -49,17 +47,6 @@ export async function GET(request: Request) {
     waived: count("waived"),
     failed: count("failed"),
   };
-
-  let totalSpent = 0;
-  const spendByCategory: Record<string, number> = {};
-  for (const t of transactions.data ?? []) {
-    if (t.source === "plaid" && Number(t.amount) < 0) {
-      const spend = Math.abs(Number(t.amount));
-      totalSpent += spend;
-      const key = t.category_key ?? "misc";
-      spendByCategory[key] = (spendByCategory[key] ?? 0) + spend;
-    }
-  }
 
   const { data: budget } = await auth.supabase
     .from("budgets")

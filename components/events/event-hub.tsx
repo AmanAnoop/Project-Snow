@@ -11,6 +11,7 @@ import { APPROVAL_ROLES, itemBlocker, type ProofKind } from "@/lib/risk-model";
 import { formatCurrency } from "@/lib/utils";
 import { canDebrief, eventPhase } from "@/lib/event-phase";
 import { DayOfPanel, DebriefPanel } from "@/components/events/event-day-of";
+import { RideChecklistLink } from "@/components/rides/ride-card";
 import { TripFromEventButton } from "@/components/travel/trip-from-event-button";
 
 interface Item {
@@ -301,6 +302,7 @@ function RiskTab({ hub, reload }: { hub: Hub; reload: () => void }) {
                     </p>
                     {i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}
                     <ProofControl item={i} orgId={orgId} checklistId={c.id} canManage={hub.canManage} roster={roster} onSaved={reload} />
+                    {i.key === "transportation" && !i.done && <RideChecklistLink eventId={hub.event.id} />}
                     {blocker && i.required && <p className="text-xs text-amber-700 dark:text-amber-300">Needed: {blocker}</p>}
                   </div>
                 </li>

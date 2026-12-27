@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { dbError } from "@/lib/api/errors";
-import { interchapterThreadId } from "@/lib/interchapter-thread";
+import { withEntries } from "@/app/api/interchapter/workspaces/entries";
 
 /**
  * A workspace belongs to two chapters. One of them has to give the caller the
@@ -21,6 +21,12 @@ async function workspaceOff(supabase: Awaited<ReturnType<typeof createClient>>, 
   return moduleOff(mine, "interchapter");
 }
 
+async function reply(supabase: Awaited<ReturnType<typeof createClient>>, workspace: Record<string, unknown>) {
+  const { workspace: full, error } = await withEntries(supabase, workspace);
+  if (error) return dbError(error, { where: "interchapter.workspaces.entries", fallback: "Couldn't load the workspace. Try again." });
+  return NextResponse.json({ workspace: full });
+}
+
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -35,7 +41,7 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: "We couldn't find that workspace." }, { status: 404 });
     const off = await workspaceOff(supabase, (data.org_ids as string[]) ?? []);
     if (off) return off;
-    return NextResponse.json({ workspace: data });
+    return reply(supabase, data);
   }
 
   if (proposalId) {
@@ -105,76 +111,52 @@ export async function PATCH(request: Request) {
   const off = await workspaceOff(supabase, (ws.org_ids as string[]) ?? []);
   if (off) return off;
 
-  const updates: Record<string, unknown> = {};
+  const failed = (error: { code?: string; message: string }) =>
+    dbError(error, { where: "interchapter.workspaces.PATCH", fallback: "That wasn't saved. Try again." });
+  // One row for each thing, so another person's change is never written over.
+  const add = async (kind: string, data: Record<string, unknown>) =>
+    (await supabase.from("interchapter_workspace_entries").insert({ workspace_id: id, kind, data })).error;
 
+  // The workspace and the two chapters' thread, in one step (migrations 339 and 341).
   if (chatMessage) {
-    const messages = (ws.chat_messages as unknown[]) ?? [];
-    const entry = {
-      id: crypto.randomUUID(),
-      sender: senderName ?? "Officer",
-      body: chatMessage,
-      created_at: new Date().toISOString(),
-    };
-    updates.chat_messages = [...messages, entry];
+    const { error } = await supabase.rpc("send_workspace_message", {
+      p_workspace_id: id, p_sender_name: senderName ?? "Officer", p_message: String(chatMessage),
+    });
+    if (error) return failed(error);
+  }
 
-    // One message, from the writer's own chapter; both chapters' officers read it (migration 339).
-    const orgIds = (ws.org_ids as string[]) ?? [];
-    if (orgIds.length >= 2) {
-      const [orgA, orgB] = orgIds;
-      const { data: first, error: permissionError } = await supabase.rpc("has_permission", { p_org_id: orgA, p_permission: "manage_events" });
-      if (permissionError) return cantCheck(permissionError);
-      const [from, to] = first === true ? [orgA, orgB] : [orgB, orgA];
-      const { error: sendError } = await supabase.from("messages").insert({
-        org_id: from,
-        sender_id: user.id,
-        sender_name: senderName ?? "Officer",
-        thread_id: interchapterThreadId(orgA, orgB),
-        body: `[Workspace: ${ws.title}] ${chatMessage}`,
-        recipient_org_id: to,
-        audience: "interchapter",
-      });
-      if (sendError) return dbError(sendError, { where: "interchapter.workspaces.chat", fallback: "Your message wasn't sent. Try again." });
-    }
-  }
-  if (task) {
-    const tasks = (ws.shared_tasks as unknown[]) ?? [];
-    updates.shared_tasks = [...tasks, { id: crypto.randomUUID(), ...task, done: false }];
-  }
-  if (taskToggle?.id !== undefined) {
-    const tasks = ((ws.shared_tasks as Array<{ id: string; done?: boolean }>) ?? []).map((t) =>
-      t.id === taskToggle.id ? { ...t, done: Boolean(taskToggle.done) } : t,
-    );
-    updates.shared_tasks = tasks;
-  }
-  if (budgetLine) {
-    const budget = (ws.shared_budget as { line_items?: unknown[] }) ?? {};
-    updates.shared_budget = {
-      ...budget,
-      line_items: [...(budget.line_items ?? []), budgetLine],
-    };
-  }
-  if (guest) {
-    const guests = (ws.guest_list as unknown[]) ?? [];
-    updates.guest_list = [...guests, guest];
-  }
-  if (riskItem) {
-    updates.risk_checklist = { ...(ws.risk_checklist as object ?? {}), ...riskItem };
-  }
+  const added: Array<[string, Record<string, unknown>]> = [];
+  if (task) added.push(["task", { title: String(task.title ?? ""), ...(task.assignee ? { assignee: String(task.assignee) } : {}) }]);
+  if (budgetLine) added.push(["budget_line", budgetLine]);
+  if (guest) added.push(["guest", guest]);
   if (sharedDocument) {
-    const docs = (ws.shared_documents as unknown[]) ?? [];
-    updates.shared_documents = [
-      ...docs,
-      {
-        id: crypto.randomUUID(),
-        title: String(sharedDocument.title ?? "Document"),
-        url: String(sharedDocument.url ?? ""),
-        uploaded_by: senderName ?? "Officer",
-        created_at: new Date().toISOString(),
-      },
-    ];
+    added.push(["document", {
+      title: String(sharedDocument.title ?? "Document"),
+      url: String(sharedDocument.url ?? ""),
+      uploaded_by: senderName ?? "Officer",
+    }]);
+  }
+  for (const [kind, data] of added) {
+    const error = await add(kind, data);
+    if (error) return failed(error);
   }
 
-  const { data, error } = await supabase.from("interchapter_workspaces").update(updates).eq("id", id).select().single();
-  if (error) return dbError(error, { where: "interchapter.workspaces.PATCH", fallback: "That wasn't saved. Try again." });
-  return NextResponse.json({ workspace: data });
+  if (taskToggle?.id !== undefined) {
+    const { data: ticked, error } = await supabase.from("interchapter_workspace_entries")
+      .update({ done: Boolean(taskToggle.done) })
+      .eq("id", taskToggle.id).eq("workspace_id", id).eq("kind", "task").select("id");
+    if (error) return failed(error);
+    if (!ticked?.length) return NextResponse.json({ error: "We couldn't find that task." }, { status: 404 });
+  }
+  for (const [key, value] of Object.entries((riskItem ?? {}) as Record<string, unknown>)) {
+    // Make the item if it is new, then set its tick.
+    const made = await supabase.from("interchapter_workspace_entries")
+      .upsert({ workspace_id: id, kind: "risk", key }, { onConflict: "workspace_id,kind,key", ignoreDuplicates: true });
+    if (made.error) return failed(made.error);
+    const { error } = await supabase.from("interchapter_workspace_entries")
+      .update({ done: Boolean(value) }).eq("workspace_id", id).eq("kind", "risk").eq("key", key);
+    if (error) return failed(error);
+  }
+
+  return reply(supabase, ws);
 }
