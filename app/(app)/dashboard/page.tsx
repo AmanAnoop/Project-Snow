@@ -151,7 +151,7 @@ export default async function DashboardPage() {
   const mine = finance.members.find((m) => m.memberId === myProfile?.id);
   const balance = mine
     ? { owed: mine.outstanding, overdue: mine.overdueAmount > 0, nextDue: mine.nextDueDate }
-    : memberBalance([], myProfile?.id);
+    : memberBalance([], myProfile?.id, activeMembership.orgTimeZone);
   const timeZone = activeMembership.orgTimeZone;
   // One to-do list from every module, for members and officers alike.
   const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, role: myRole, timeZone });
