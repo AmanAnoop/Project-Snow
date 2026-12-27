@@ -14,17 +14,17 @@ export async function GET() {
     await warmIntegrationSecrets();
     const jobs = await refreshJobAlerts(service);
     const [errors, alerts, ...latest] = await Promise.all([
-      service.from("scheduled_job_runs").select("id, job, finished_at").eq("outcome", "failed")
+      service.from("scheduled_job_runs").select("id, job, finished_at, error").eq("outcome", "failed")
         .order("finished_at", { ascending: false }).limit(50),
-      service.from("scheduled_job_alerts").select("id, job, opened_at").is("resolved_at", null)
+      service.from("scheduled_job_alerts").select("id, job, opened_at, reason").is("resolved_at", null)
         .order("opened_at", { ascending: false }),
-      ...jobs.map(({ job }) => service.from("scheduled_job_runs").select("finished_at")
+      ...jobs.map(({ job }) => service.from("scheduled_job_runs").select("finished_at, counts")
         .eq("job", job).eq("outcome", "completed").order("finished_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     if (errors.error || alerts.error || latest.some((row) => row.error)) throw new Error();
     return NextResponse.json({
       missing: getLaunchEnvChecks().filter((item) => !item.ok).map(({ key, label }) => ({ key, label })),
-      jobs: jobs.map((job, index) => ({ ...job, lastRun: latest[index].data?.finished_at ?? null })),
+      jobs: jobs.map((job, index) => ({ ...job, lastRun: latest[index].data?.finished_at ?? null, counts: latest[index].data?.counts ?? null })),
       errors: errors.data,
       alerts: alerts.data,
     }, { headers: { "Cache-Control": "no-store" } });
