@@ -129,11 +129,27 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
     return { data: { created: written.length, skipped: (args.p_charges ?? []).length - written.length }, error: null };
   }
 
+  // return_team_equipment(), as migration 305 defines it: both tables change or neither does.
+  function returnEquipment(args: { p_org_id?: string; p_assignment_ids?: string[]; p_condition?: string }) {
+    if (db.failOn.has("rpc.return_team_equipment")) return { data: null, error: { message: "db failure" } };
+    const ours = (id: unknown) => (db.tables.sports_equipment ?? []).find((e) => e.id === id && e.org_id === args.p_org_id);
+    const found = (db.tables.sports_equipment_assignments ?? []).filter((a) => (args.p_assignment_ids ?? []).includes(String(a.id)) && ours(a.equipment_id));
+    const open = found.filter((a) => !a.returned_at);
+    for (const a of open) {
+      Object.assign(a, { returned_at: "2027-01-01", condition: args.p_condition });
+      const item = ours(a.equipment_id)!;
+      item.quantity_available = Number(item.quantity_available) + 1;
+    }
+    if (open.length > 0) db.writes.push({ client, table: "sports_equipment_assignments", op: "update", values: { returned_at: "2027-01-01" } });
+    return { data: { found: found.length, returned: open.length }, error: null };
+  }
+
   // has_permission(), as migration 101 defines it: the caller's role in
   // the org plus their seats (`db.seats`), skipping removed, invited and
   // suspended members.
   async function rpc(fn: string, args: { p_org_id?: string; p_permission?: string; p_item_id?: string; p_charges?: Row[] }) {
     if (fn === "post_housing_rent") return postRent(args);
+    if (fn === "return_team_equipment") return returnEquipment(args);
     if (fn !== "has_permission") return { data: null, error: { message: `unknown function ${fn}` } };
     if (db.failOn.has("rpc.has_permission")) return { data: null, error: { message: "db failure" } };
     const member = (db.tables.org_members ?? []).find((m) =>
