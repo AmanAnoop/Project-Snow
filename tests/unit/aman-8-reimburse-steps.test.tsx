@@ -264,7 +264,7 @@ describe("asking for money back in three steps (#294)", () => {
   });
 
   it("starts the full form with the amount only when the sheet would have taken it", () => {
-    const base = { file: null, later: true, description: "Plates", category: "Decorations", eventId: "e1" };
+    const base = { file: null, later: true, description: "Plates", category: "Decorations", eventId: "e1", byMiles: false, miles: "" };
     expect(fullFormFromSheet({ ...base, amount: "$1,200.50" }).form).toEqual({
       amount: "1200.50", category: "Decorations", description: "Plates", eventId: "e1", receiptUrl: "", budgetLineId: "",
     });

@@ -6,8 +6,9 @@ import {
   Alert, Badge, Button, Card, CardHeader,
   Input, Modal,
 } from "@/components/ui";
+import { GreekMatchAbout, type AboutYou } from "@/components/profile/greekmatch-about";
 
-export interface GreekMatchFormData {
+export interface GreekMatchFormData extends AboutYou {
   optedIn: boolean;
   /** Not shown to anyone until resumed. */
   paused: boolean;
@@ -144,6 +145,11 @@ export function GreekMatchSettings({
           </Card>
 
           <Card>
+            <CardHeader title="About you" description="Optional. A match score shows once you and they have enough in common to compare." />
+            <GreekMatchAbout form={form} onChange={onChange} />
+          </Card>
+
+          <Card>
             <CardHeader title="Privacy controls" />
             <div className="space-y-3">
               {PRIVACY_OPTS.map((opt) => (
@@ -208,6 +214,10 @@ export function GreekMatchSettings({
                   <button key={val} type="button" onClick={() => onToggleInterest(val)} className={`px-3 py-1.5 rounded-full text-sm border transition-colors capitalize ${form.interestedIn.includes(val) ? "bg-rose-500 text-white border-rose-500" : "border-border text-muted-foreground"}`}>{val}</button>
                 ))}
               </div>
+            </div>
+
+            <div className="mt-4">
+              <GreekMatchAbout form={form} onChange={onChange} />
             </div>
 
             <div className="mt-4 space-y-2">

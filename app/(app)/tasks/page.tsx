@@ -7,13 +7,13 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
-import { Badge, Button, Card, EmptyState, Input, Modal,
-  PageHeader, Select, StatCard, Tabs, Textarea,
+import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal,
+  PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { isPastDateKey } from "@/lib/datetime";
 import type { Task, TaskStatus, TaskPriority } from "@/types";
-import { STATUS_ICON, PRIORITY_DOT } from "@/components/tasks/task-card";
+import { STATUS_ICON, STATUS_WORD, PRIORITY_DOT } from "@/components/tasks/task-card";
 import { TASK_TYPES, taskTypeFromTags, taskTypeLabel, tagsWithType, type TaskTypeValue } from "@/lib/task-config";
 import { TaskDetailPanel } from "@/components/tasks/task-detail-panel";
 import { TaskKanbanBoard } from "@/components/tasks/task-kanban-board";
@@ -27,9 +27,11 @@ interface PositionOption {
 }
 
 export default function TasksPage() {
+  const confirm = useConfirm();
   const { orgId, userId, orgTimeZone, loading: orgLoading } = useOrg();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("board");
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -51,15 +53,15 @@ export default function TasksPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/tasks?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load tasks");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/tasks?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      setTasks(((await res.json()) ?? []) as Task[]);
+    } catch {
+      setFailed(true);
+      toast.error("The tasks didn't load. Try again.");
     }
-    const data = await res.json();
-    setTasks((data ?? []) as Task[]);
     setLoading(false);
   }, []);
 
@@ -208,7 +210,7 @@ export default function TasksPage() {
   }
 
   async function deleteTask(id: string) {
-    if (!confirm("Delete this completed task?")) return;
+    if (!(await confirm({ title: "Delete this task?", description: "This can't be undone.", confirmLabel: "Delete task", danger: true }))) return;
     const res = await fetch(`/api/tasks?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Could not delete task");
@@ -281,13 +283,9 @@ export default function TasksPage() {
         description={`${total - done} open · ${done} completed`}
         action={
           <div className="flex gap-2">
-            <button
-              onClick={() => setFilter((f) => f === "all" ? "mine" : "all")}
-              className={`flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm border transition-colors ${filter === "mine" ? "bg-greek-50 border-greek-300 text-greek-700" : "border-border text-muted-foreground hover:bg-surface-1"}`}
-            >
-              <User size={14} />
+            <Button size="sm" variant="secondary" aria-pressed={filter === "mine"} icon={<User size={14} aria-hidden />} onClick={() => setFilter((f) => f === "all" ? "mine" : "all")}>
               {filter === "mine" ? "My tasks" : "All tasks"}
-            </button>
+            </Button>
             <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => { setEditTask(null); setCreateOpen(true); }}>
               New task
             </Button>
@@ -314,7 +312,9 @@ export default function TasksPage() {
         onChange={setTab}
       />
 
-      {tab === "board" ? (
+      {failed && tasks.length === 0 ? (
+        <ErrorState title="The tasks didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
+      ) : tab === "board" ? (
         <TaskKanbanBoard
           columns={columns}
           loading={loading || orgLoading}
@@ -337,7 +337,7 @@ export default function TasksPage() {
               {[...byStatus.in_progress, ...byStatus.todo, ...byStatus.done].map((task) => {
                 return (
                 <div key={task.id} className="flex items-center gap-3 px-4 hover:bg-surface-1 transition-colors cursor-pointer" style={{ minHeight: 44 }} onClick={() => setDetailTask(task)}>
-                  <button onClick={(e) => { e.stopPropagation(); updateStatus(task.id, task.status === "done" ? "todo" : "done"); }}>
+                  <button type="button" className="-ml-3 inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-bg-subtle" aria-label={`${task.title}: ${STATUS_WORD[task.status]}. Mark as ${task.status === "done" ? "to do" : "done"}`} onClick={(e) => { e.stopPropagation(); updateStatus(task.id, task.status === "done" ? "todo" : "done"); }}>
                     {STATUS_ICON[task.status]}
                   </button>
                   <Badge label={taskTypeLabel(taskTypeFromTags(task.tags))} color="gray" />

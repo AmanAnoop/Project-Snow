@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => {
       insert: (row: Record<string, unknown>) => { inserted.push(row); return chain; },
       update: () => chain,
       eq: () => chain,
+      is: () => chain,
       gte: () => chain,
       lt: () => chain,
       lte: () => chain,
@@ -50,6 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: async () => ({ from: mock.from }),
 }));
 import { GET as eventReminders } from "@/app/api/cron/event-reminders/route";
+import { GET as expireSignatures } from "@/app/api/cron/expire-signatures/route";
 import { GET as forms } from "@/app/api/cron/forms-due/route";
 import { GET as overdueDues } from "@/app/api/cron/overdue-dues/route";
 import { GET as scheduledMessages } from "@/app/api/cron/process-scheduled/route";
@@ -57,6 +59,7 @@ import { GET as dues } from "@/app/api/cron/recurring-dues/route";
 import { GET as rent } from "@/app/api/cron/recurring-housing-rent/route";
 import { GET as recurringTasks } from "@/app/api/cron/recurring-tasks/route";
 import { GET as social } from "@/app/api/cron/social-calendar-reminders/route";
+import { GET as rideCleanup } from "@/app/api/cron/ride-cleanup/route";
 import { GET as stripeSync } from "@/app/api/cron/sync-stripe-connect/route";
 import { GET as nudges } from "@/app/api/cron/task-nudges/route";
 import { GET as cleanUpFiles } from "@/app/api/cron/clean-up-files/route";
@@ -82,10 +85,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const jobs = [
-  ["event-reminders", eventReminders], ["forms-due", forms], ["overdue-dues", overdueDues],
+  ["event-reminders", eventReminders], ["expire-signatures", expireSignatures], ["forms-due", forms], ["overdue-dues", overdueDues],
   ["process-scheduled", scheduledMessages], ["recurring-dues", dues], ["recurring-housing-rent", rent],
   ["recurring-tasks", recurringTasks], ["social-calendar-reminders", social], ["sync-stripe-connect", stripeSync],
-  ["task-nudges", nudges], ["tasks-due-soon", dueSoon], ["clean-up-files", cleanUpFiles],
+  ["ride-cleanup", rideCleanup], ["task-nudges", nudges], ["tasks-due-soon", dueSoon], ["clean-up-files", cleanUpFiles],
 ] as const;
 
 describe("scheduled job routes", () => {
