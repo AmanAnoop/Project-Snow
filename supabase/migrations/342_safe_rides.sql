@@ -148,7 +148,8 @@ CREATE TABLE IF NOT EXISTS public.ride_requests (
   picked_up_at timestamptz,
   ended_at timestamptz,
   FOREIGN KEY (event_id, run_id) REFERENCES public.ride_runs(event_id, id),
-  CHECK (num_nonnulls(address, lat, lng) IN (0, 3)),
+  -- With the map down a typed address has no point yet, and still gets a ride.
+  CHECK (num_nonnulls(lat, lng) IN (0, 2) AND (lat IS NULL OR address IS NOT NULL)),
   CHECK (status IN ('waiting', 'cancelled', 'no_show') OR (run_id IS NOT NULL AND drop_order IS NOT NULL)),
   CHECK (status <> 'waiting' OR (run_id IS NULL AND address IS NOT NULL)),
   UNIQUE (run_id, drop_order)

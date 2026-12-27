@@ -97,6 +97,7 @@ SELECT is(pg_temp.asks('friend', '+15550100010', 1, NULL, false, true), 'asked',
 SELECT is(pg_temp.asks('big', '+15550100011', 2, NULL, true), 'asked', 'a link counts people, not requests');
 SELECT is(pg_temp.asks('late', '+15550100012', 1, NULL, true), 'P0001', 'and stops at its limit');
 SELECT is(pg_temp.asks('late', '+15550100012'), 'asked', 'after which the code still works');
+SELECT is(length(pg_temp.ask(99, format('ride_request(''a3420000-0000-0000-0000-000000000001'', NULL, NULL, %L, ''No map'', NULL, false, 1, ''Typed by hand'', NULL, NULL)', pg_temp.h('no map')))), 36, 'an address the map couldn''t find still gets a ride, without a phone too');
 SELECT is(pg_temp.ask(n, format('ride_request(''a3420000-0000-0000-0000-000000000001'', NULL, NULL, %L, ''x'', NULL, false, 1, ''x'', 30, -96)', pg_temp.h('direct'))), '42501', 'only the server records a request: not person ' || n) FROM unnest(ARRAY[0, 1, 3]) AS n;
 
 -- ── Nobody reads the tables ──────────────────────────────────
