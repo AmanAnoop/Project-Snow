@@ -6,7 +6,7 @@ import { rideMapPicture } from "@/lib/rides/picture";
 
 /** The picture behind the pin picker. Answers with nothing when there is no map, and the page goes on without it. */
 export const POST = publicRoute(
-  { name: "ride-map", limit: { limit: 120, windowMs: 60_000 }, body: z.object({ ...rideDoor, lat: z.number().min(-85).max(85), lng: z.number().min(-180).max(180) }).refine(oneDoor) },
+  { name: "ride-map", limit: { limit: 600, windowMs: 60_000 }, body: z.object({ ...rideDoor, lat: z.number().min(-85).max(85), lng: z.number().min(-180).max(180) }).refine(oneDoor) },
   async ({ request, body }) => {
     const opened = await openRideEvent(request, body);
     if (opened instanceof Response) return opened;

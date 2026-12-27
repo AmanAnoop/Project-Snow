@@ -32,7 +32,13 @@ async function call<T>(service: SupabaseClient, fn: string, args: Record<string,
  * a seat is only taken in ride_reserve_run. Never throws. Whoever asked keeps
  * their place, and the next open page tries again.
  */
-export async function dispatchRides(service: SupabaseClient, eventId: string, { now = Date.now, durations = loadRideDurations }: Options = {}): Promise<void> {
+export async function dispatchRides(service: SupabaseClient, eventId: string, options: Options = {}): Promise<void> {
+  await fillCars(service, eventId, options);
+  // However that ended: whoever got a car just now, and whoever still has to hear about theirs.
+  await sendRideTexts(service, eventId);
+}
+
+async function fillCars(service: SupabaseClient, eventId: string, { now = Date.now, durations = loadRideDurations }: Options): Promise<void> {
   try {
     await ensurePlatformSecretsLoaded();
     for (let tries = 0; tries < MOST_TRIES; tries += 1) {
@@ -74,8 +80,6 @@ export async function dispatchRides(service: SupabaseClient, eventId: string, { 
   } catch (err) {
     console.error("[rides] dispatch", (err as { message?: string })?.message);
   }
-  // Everyone who got a car just now, and anyone still to hear about theirs.
-  await sendRideTexts(service, eventId);
 }
 
 /** Open pages call this as they refresh, so a car waiting for a second rider leaves on time without a clock. */

@@ -6,7 +6,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 /** Shows the event behind a link, a code or a member's event. It never asks for a ride. */
 export const POST = publicRoute(
-  { name: "ride-open", limit: { limit: 120, windowMs: 60_000 }, body: z.object(rideDoor).refine(oneDoor) },
+  { name: "ride-open", limit: { limit: 300, windowMs: 60_000 }, body: z.object(rideDoor).refine(oneDoor) },
   async ({ request, body }) => {
     const opened = await openRideEvent(request, body);
     if (opened instanceof Response) return opened;

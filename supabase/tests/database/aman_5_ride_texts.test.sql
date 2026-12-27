@@ -1,4 +1,4 @@
--- Safe Rides: texts, group totals and outside drivers (migration 349). Run with: supabase test db
+-- Safe Rides: texts, group totals and outside drivers (migration 346). Run with: supabase test db
 -- People: 1 risk manager, 2 member who drives, 3 another member, 4 suspended risk manager, 5 another chapter's president, 6 suspended member, 0 signed out, 99 the server.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
@@ -51,9 +51,15 @@ INSERT INTO ride_links (id, event_id, kind, label, token_hash, counts_link_id) V
   ('a3464000-0000-0000-0000-000000000002', 'a3460000-0000-0000-0000-000000000001', 'group', 'Theta', pg_temp.h('totals'), 'a3464000-0000-0000-0000-000000000001'),
   ('a3464000-0000-0000-0000-000000000003', 'a3460000-0000-0000-0000-000000000001', 'driver', 'Theta', pg_temp.h('drivers'), NULL);
 UPDATE ride_requests SET link_id = 'a3464000-0000-0000-0000-000000000001', group_size = 2 WHERE rider_name IN ('Rider 1', 'Rider 2');
-SELECT is(ride_group_totals(pg_temp.h('totals')) - 'event_title', '{"label": "Theta", "officer_phone": null, "waiting": 2, "on_the_way": 2, "home": 0}'::jsonb, 'a contact sees how many, and nothing else');
+SELECT is(ride_group_totals(pg_temp.h('totals')), '{"waiting": 2, "on_the_way": 2, "home": 0}'::jsonb, 'a contact sees three numbers, and nothing else');
 SELECT ok(ride_group_totals(pg_temp.h('totals'))::text !~ '(Rider|Street|555|Dee|Civic)', 'no name, address, phone or car');
 SELECT is(ride_group_totals(pg_temp.h(t)), NULL, 'the ' || t || ' link shows no totals') FROM unnest(ARRAY['riders', 'drivers', 'made up']) AS t;
+
+UPDATE events SET starts_at = now() - interval '5 hours', ends_at = now() - interval '1 hour 59 minutes' WHERE id = 'a3460000-0000-0000-0000-000000000001';
+SELECT ok(ride_group_totals(pg_temp.h('totals')) IS NOT NULL, 'the page works until two hours after the event');
+UPDATE events SET ends_at = now() - interval '2 hours 1 minute' WHERE id = 'a3460000-0000-0000-0000-000000000001';
+SELECT is(ride_group_totals(pg_temp.h('totals')), NULL, 'and not after');
+UPDATE events SET starts_at = now() - interval '1 hour', ends_at = now() + interval '3 hours' WHERE id = 'a3460000-0000-0000-0000-000000000001';
 
 -- ── Outside drivers ──────────────────────────────────────────
 CREATE FUNCTION pg_temp.joins(p_link text, p_phone text DEFAULT 'oz', p_sure boolean DEFAULT true) RETURNS text LANGUAGE sql AS $$

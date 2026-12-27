@@ -19,18 +19,17 @@ LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
   JOIN public.ride_events v ON v.event_id = t.event_id JOIN public.organizations o ON o.id = v.org_id;
 $$;
 
--- A group contact's page: how many, and never who, where or which car.
+-- A group contact's page: three numbers and nothing else, until two hours after the event.
 CREATE OR REPLACE FUNCTION public.ride_group_totals(p_link_hash text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT jsonb_build_object('label', c.label, 'event_title', e.title, 'officer_phone', v.officer_phone,
-    'waiting', coalesce(sum(r.group_size) FILTER (WHERE r.status IN ('waiting', 'no_show')), 0),
+  SELECT jsonb_build_object('waiting', coalesce(sum(r.group_size) FILTER (WHERE r.status IN ('waiting', 'no_show')), 0),
     'on_the_way', coalesce(sum(r.group_size) FILTER (WHERE r.status IN ('assigned', 'arrived', 'picked_up')), 0),
     'home', coalesce(sum(r.group_size) FILTER (WHERE r.status = 'dropped_off'), 0))
-  FROM public.ride_links l JOIN public.ride_links c ON c.id = l.counts_link_id JOIN public.ride_events v ON v.event_id = l.event_id JOIN public.events e ON e.id = l.event_id
-  LEFT JOIN public.ride_requests r ON r.link_id = c.id
+  FROM public.ride_links l JOIN public.ride_events v ON v.event_id = l.event_id
+  LEFT JOIN public.ride_requests r ON r.link_id = l.counts_link_id
   WHERE l.token_hash = p_link_hash AND l.kind = 'group' AND l.revoked_at IS NULL AND public.ride_switch_on(v.org_id)
-    AND now() < public.ride_event_ends(l.event_id) + interval '24 hours'
-  GROUP BY c.label, e.title, v.officer_phone;
+    AND now() < public.ride_event_ends(l.event_id) + interval '2 hours'
+  GROUP BY l.id;
 $$;
 
 -- Someone from another group offers to drive, from a link an officer made. An officer still approves them.
