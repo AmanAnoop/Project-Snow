@@ -24,6 +24,8 @@ vi.mock("@/lib/supabase/server", () => {
   };
 });
 const sent = vi.hoisted(() => ({ notify: vi.fn(async () => ({ error: null })), text: vi.fn(async () => ({ sent: 1 })) }));
+// The fake client has no paging; 02-signers-paging has.
+vi.mock("@/lib/supabase/paging", () => ({ fetchAllRows: async (build: () => PromiseLike<{ data: unknown[] | null; error: unknown }>) => build() }));
 vi.mock("@/lib/notifications", () => ({ createNotification: sent.notify }));
 vi.mock("@/lib/task-sms", () => ({ notifyTaskAssigneesViaSms: sent.text }));
 
