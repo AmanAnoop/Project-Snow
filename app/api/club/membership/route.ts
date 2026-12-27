@@ -6,12 +6,7 @@ import { dbError, logError } from "@/lib/api/errors";
 import { notify } from "@/lib/notifications";
 import { sendOneEmail } from "@/lib/email";
 import { escapeHtml } from "@/lib/invite-links";
-
-const DECISIONS: Record<string, string> = {
-  accepted: "Your application was accepted.",
-  declined: "Your application was not accepted.",
-  waitlisted: "You're on the waiting list.",
-};
+import { APPLICANT_DECISIONS, applicantEmail, applicantEmailsOn } from "@/lib/club-applicant-email";
 
 /** An alert that can't be sent never undoes the saved application. */
 async function tellOfficers(orgId: string, addedBy: string) {
@@ -30,10 +25,10 @@ async function tellOfficers(orgId: string, addedBy: string) {
 }
 
 /** By email: an applicant has no account here yet. */
-async function tellApplicant(email: unknown, club: string, words: string): Promise<boolean> {
-  if (typeof email !== "string" || !email.includes("@")) return false;
-  const html = `<p style="font-family:sans-serif;font-size:14px;">${escapeHtml(club)}: ${escapeHtml(words)}</p>`;
-  return (await sendOneEmail(email, `Your application to ${club}`, html)).ok;
+async function tellApplicant(to: unknown, club: string, status: string): Promise<boolean> {
+  if (typeof to !== "string" || !to.includes("@")) return false;
+  const { subject, text } = applicantEmail(club, status);
+  return (await sendOneEmail(to, subject, `<p style="font-family:sans-serif;font-size:14px;">${escapeHtml(text)}</p>`)).ok;
 }
 
 export async function GET(request: Request) {
@@ -120,13 +115,13 @@ export async function PATCH(request: Request) {
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("organizations(type, name)")
+    .select("organizations(type, name, settings)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .not("status", "in", "(removed,pending_invite,suspended)")
     .single();
 
-  const organization = ((m?.organizations as unknown) ?? {}) as { type?: string; name?: string };
+  const organization = ((m?.organizations as unknown) ?? {}) as { type?: string; name?: string; settings?: unknown };
   if (getProductId(String(organization.type ?? "")) !== "club") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -152,7 +147,8 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return dbError(error, { where: "club.membership.PATCH" });
-  const words = DECISIONS[String(status)];
-  if (!words || before.status === status) return NextResponse.json(data);
-  return NextResponse.json({ ...data, applicantTold: await tellApplicant(data.email, organization.name ?? "the club", words) });
+  // Only for a chapter that has chosen to email applicants.
+  const decided = Object.hasOwn(APPLICANT_DECISIONS, String(status)) && before.status !== status;
+  if (!decided || !applicantEmailsOn(organization.settings)) return NextResponse.json(data);
+  return NextResponse.json({ ...data, applicantTold: await tellApplicant(data.email, organization.name ?? "the club", String(status)) });
 }

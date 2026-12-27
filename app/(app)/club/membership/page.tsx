@@ -22,12 +22,21 @@ interface Application {
   created_at: string;
 }
 
+interface EmailSetting {
+  on: boolean;
+  canChange: boolean;
+  preview: Array<{ status: string; subject: string; text: string }>;
+}
+
 export default function ClubMembershipPage() {
   const { orgId, orgType, role } = useOrg();
   const [apps, setApps] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ fullName: "", email: "", classYear: "", interests: "", notes: "" });
+  const [emails, setEmails] = useState<EmailSetting | null>(null);
+  /** The dialog that shows what will be sent, before it is turned on. */
+  const [previewing, setPreviewing] = useState(false);
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
@@ -42,6 +51,27 @@ export default function ClubMembershipPage() {
     if (isClubOrg(orgType)) load(orgId);
     else setLoading(false);
   }, [orgId, orgType, load]);
+
+  useEffect(() => {
+    if (!orgId || !isClubOrg(orgType)) return;
+    setEmails(null);
+    fetch(`/api/club/membership/emails?org_id=${orgId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => setEmails(Array.isArray(body?.preview) ? body : null))
+      .catch(() => setEmails(null));
+  }, [orgId, orgType]);
+
+  async function setApplicantEmails(on: boolean) {
+    const res = await fetch("/api/club/membership/emails", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, on }),
+    });
+    if (!res.ok) { void toastResponseError(res, "That wasn't saved"); return; }
+    setEmails((prev) => (prev ? { ...prev, on } : prev));
+    setPreviewing(false);
+    toast.success(on ? "Applicants will be emailed their decision" : "Applicants won't be emailed");
+  }
 
   const canManage = can(role, "edit_roster");
 
@@ -95,6 +125,25 @@ export default function ClubMembershipPage() {
         }
       />
 
+      {canManage && emails && (
+        <Card padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-semibold text-sm">Email applicants their decision</p>
+              <p className="text-xs text-muted-foreground">
+                {emails.on ? "On: accepting, declining or waitlisting emails the applicant." : "Off: nothing is sent to applicants."}
+                {!emails.canChange && " Someone who edits chapter settings can change this."}
+              </p>
+            </div>
+            {emails.canChange && (
+              <Button size="sm" variant="secondary" onClick={() => (emails.on ? setApplicantEmails(false) : setPreviewing(true))}>
+                {emails.on ? "Turn off" : "Turn on"}
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
       {loading ? (
         <div className="h-40 rounded-xl bg-surface-2 animate-pulse" />
       ) : apps.length === 0 ? (
@@ -135,6 +184,19 @@ export default function ClubMembershipPage() {
           ))}
         </div>
       )}
+
+      <Modal open={previewing} onClose={() => setPreviewing(false)} title="What applicants will be sent" footer={<><Button variant="secondary" onClick={() => setPreviewing(false)}>Cancel</Button><Button className="bg-club-600 hover:bg-club-700" onClick={() => setApplicantEmails(true)}>Turn on</Button></>}>
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Sent to the address on the application, when you change its status.</p>
+          {emails?.preview.map((p) => (
+            <div key={p.status} className="rounded-lg border border-border p-3">
+              <p className="text-xs text-muted-foreground capitalize">{p.status}</p>
+              <p className="text-sm font-semibold">{p.subject}</p>
+              <p className="text-sm">{p.text}</p>
+            </div>
+          ))}
+        </div>
+      </Modal>
 
       <Modal open={open} onClose={() => setOpen(false)} title="New membership applicant" footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button className="bg-club-600 hover:bg-club-700" onClick={addApplication}>Save</Button></>}>
         <div className="space-y-3">

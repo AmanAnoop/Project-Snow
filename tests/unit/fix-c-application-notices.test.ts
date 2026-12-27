@@ -8,6 +8,9 @@ const state = vi.hoisted(() => ({
   email: "sam@example.test" as string | null,
   allowed: true,
   notifyThrows: false,
+  on: true as unknown,
+  calls: [] as unknown[],
+  setting: "",
 }));
 
 vi.mock("@/lib/notifications", () => ({
@@ -25,13 +28,19 @@ vi.mock("@/lib/api-org-role", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "me" } } }) },
+    rpc: async (name: string, args: unknown) => {
+      state.calls.push([name, args]);
+      return name === "has_permission" ? { data: state.allowed, error: null }
+        : { data: null, error: state.setting === "refused" ? { code: "42501", message: "no" } : null };
+    },
     from(table: string) {
       let write: Record<string, unknown> | null = null;
       const q: Record<string, unknown> = {};
       q.select = q.eq = q.not = () => q;
       q.insert = q.update = (row: Record<string, unknown>) => { write = row; return q; };
       q.single = q.maybeSingle = async () => {
-        if (table === "org_members") return { data: { organizations: { type: "general_org", name: "Chess <Club>" } }, error: null };
+        if (table === "org_members") return { data: { organizations: { type: "general_org", name: "Chess <Club>", settings: { email_applicants: state.on } } }, error: null };
+        if (table === "organizations") return { data: { name: "Chess <Club>", settings: { email_applicants: state.on } }, error: null };
         if (!write) return { data: { status: state.before }, error: null };
         return { data: { id: "a1", email: state.email, full_name: "Sam", ...write }, error: null };
       };
@@ -41,12 +50,13 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { PATCH, POST } from "@/app/api/club/membership/route";
+import { GET as emailsSetting, PUT as setEmails } from "@/app/api/club/membership/emails/route";
 
 const send = (method: string, body: object) => new Request("http://t.test/api", { method, body: JSON.stringify(body) });
 const add = () => POST(send("POST", { orgId: "o1", fullName: "Sam", email: "sam@example.test" }));
 const decide = (status: string) => PATCH(send("PATCH", { id: "a1", orgId: "o1", status }));
 
-beforeEach(() => Object.assign(state, { notices: [], emails: [], before: "applied", emailWorks: true, email: "sam@example.test", allowed: true, notifyThrows: false }));
+beforeEach(() => Object.assign(state, { notices: [], emails: [], before: "applied", emailWorks: true, email: "sam@example.test", allowed: true, notifyThrows: false, on: true, calls: [], setting: "" }));
 
 describe("a new application", () => {
   it("tells the officers who can act on it, not the one who added it", async () => {
@@ -90,4 +100,39 @@ describe("a decision", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).applicantTold).toBe(false);
     });
+});
+
+describe("the chapter's choice", () => {
+  it.each([undefined, false, "true"])("sends nothing while it is %j", async (value) => {
+    state.on = value;
+    const res = await decide("accepted");
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("applicantTold");
+    expect(state.emails).toEqual([]);
+  });
+
+  const read = () => emailsSetting(new Request("http://t.test/api?org_id=o1"));
+
+  it("shows exactly what each decision sends", async () => {
+    state.on = false;
+    const body = await (await read()).json();
+    expect(body).toMatchObject({ on: false, canChange: true });
+    await (async () => { state.on = true; await decide("accepted"); })();
+    const accepted = body.preview.find((p: { status: string }) => p.status === "accepted");
+    expect(accepted.subject).toBe(state.emails[0][1]);
+    expect(state.emails[0][2]).toContain("Your application was accepted.");
+    expect(accepted.text).toBe("Chess <Club>: Your application was accepted.");
+    expect(body.preview).toHaveLength(3);
+  });
+
+  it("is saved through the database for the chapter named", async () => {
+    expect((await setEmails(send("PUT", { orgId: "o1", on: true }))).status).toBe(200);
+    expect(state.calls).toContainEqual(["set_applicant_emails", { p_org_id: "o1", p_on: true }]);
+  });
+
+  it("is refused to someone who can't edit chapter settings, and to anything but yes or no", async () => {
+    state.setting = "refused";
+    expect((await setEmails(send("PUT", { orgId: "o1", on: true }))).status).toBe(403);
+    expect((await setEmails(send("PUT", { orgId: "o1", on: "yes" }))).status).toBe(400);
+  });
 });
