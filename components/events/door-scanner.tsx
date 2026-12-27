@@ -16,10 +16,15 @@ interface Props {
   onCode: (code: string) => Promise<DoorAnswer>;
   timeOf: (iso: string | null) => string;
   onUseList: () => void;
+  /** Shown under a yellow "hold" answer, for someone who may decide. */
+  onDecide?: () => void;
+  /** Also a sound, or anything else, for each answer. */
+  onAnswer?: (answer: DoorAnswer) => void;
+  className?: string;
 }
 
 /** Opens the camera at once and shows one large answer for each ticket. */
-export function DoorScanner({ onCode, timeOf, onUseList }: Props) {
+export function DoorScanner({ onCode, timeOf, onUseList, onDecide, onAnswer, className = "h-[56vh] min-h-80 rounded-xl" }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [camera, setCamera] = useState<"opening" | "on" | "off">("opening");
   const [problem, setProblem] = useState("");
@@ -31,6 +36,8 @@ export function DoorScanner({ onCode, timeOf, onUseList }: Props) {
   // calls the newest handler instead of the one it started with.
   const onCodeRef = useRef(onCode);
   useEffect(() => { onCodeRef.current = onCode; }, [onCode]);
+  const onAnswerRef = useRef(onAnswer);
+  useEffect(() => { onAnswerRef.current = onAnswer; }, [onAnswer]);
   const busy = useRef(false);
   const lastRead = useRef({ owner: "", at: 0 });
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -50,14 +57,15 @@ export function DoorScanner({ onCode, timeOf, onUseList }: Props) {
     const said = await onCodeRef.current(code);
     setChecking(false);
     setAnswer(said);
+    onAnswerRef.current?.(said);
     if (said.state === "in" || said.state === "already") {
       lastRead.current = { owner, at: Date.now() };
-      navigator.vibrate?.(80);
+      if (!onAnswerRef.current) navigator.vibrate?.(80);
       clearTimer.current = setTimeout(clear, CLEAR_MS);
     } else {
       // Not saved: the same ticket can be tried again as soon as this is closed.
       lastRead.current = { owner: "", at: 0 };
-      navigator.vibrate?.([120, 80, 120]);
+      if (!onAnswerRef.current) navigator.vibrate?.([120, 80, 120]);
     }
   }, [clear]);
 
@@ -104,7 +112,7 @@ export function DoorScanner({ onCode, timeOf, onUseList }: Props) {
   }, []);
 
   return (
-    <div className="relative h-[56vh] min-h-80 overflow-hidden rounded-xl bg-black">
+    <div className={`relative overflow-hidden bg-black ${className}`}>
       <video ref={videoRef} playsInline muted aria-label="Camera" className="h-full w-full object-cover" />
 
       {camera === "on" && !answer && (
@@ -129,17 +137,32 @@ export function DoorScanner({ onCode, timeOf, onUseList }: Props) {
         </div>
       )}
 
-      {answer && <BigAnswer answer={answer} timeOf={timeOf} onClose={clear} onUseList={() => { clear(); onUseList(); }} />}
+      {answer && <BigAnswer answer={answer} timeOf={timeOf} onClose={clear} onUseList={() => { clear(); onUseList(); }} onDecide={onDecide && (() => { clear(); onDecide(); })} />}
     </div>
   );
 }
 
-function BigAnswer({ answer, timeOf, onClose, onUseList }: {
+function BigAnswer({ answer, timeOf, onClose, onUseList, onDecide }: {
   answer: DoorAnswer;
   timeOf: (iso: string | null) => string;
   onClose: () => void;
   onUseList: () => void;
+  onDecide?: () => void;
 }) {
+  if (answer.state === "hold") {
+    return (
+      <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-yellow-400 p-6 text-center text-black">
+        <Info size={72} strokeWidth={2.5} aria-hidden />
+        <p className="m-0 text-3xl font-semibold">{answer.title}</p>
+        {answer.name && <p className="m-0 text-xl font-medium">{answer.name}</p>}
+        <p className="m-0 max-w-xs text-base">{answer.message}</p>
+        <div className="mt-2 flex flex-wrap justify-center gap-2">
+          <Button className="min-h-11" variant="secondary" onClick={onClose}>Next person</Button>
+          {onDecide && <Button className="min-h-11" variant="secondary" onClick={onDecide}>Decide</Button>}
+        </div>
+      </div>
+    );
+  }
   if (answer.state === "in" || answer.state === "already") {
     const isNew = answer.state === "in";
     return (

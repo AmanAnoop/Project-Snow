@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ClipboardCheck, Phone, ShieldCheck, Users } from "lucide-react";
 import { Alert, Button, Card, CardHeader, Input, Select, Textarea } from "@/components/ui";
+import { IncidentForm } from "@/components/events/incident-form";
 import { mutate } from "@/lib/client/mutate";
 
 interface DayOfItem {
@@ -28,28 +29,9 @@ const name = (p: { full_name: string; preferred_name: string | null }) => p.pref
 /** What officers need on the night: who's on duty, the plans, and a way to report. */
 export function DayOfPanel({ eventId, orgId, items, people, approved, canManage }: Props) {
   const [reportOpen, setReportOpen] = useState(false);
-  const [report, setReport] = useState({ description: "", severity: "medium" });
-  const [sending, setSending] = useState(false);
   const byId = new Map(people.map((p) => [p.id, p]));
   const staffed = items.filter((i) => i.proof_kind === "people" && i.people.length > 0);
   const notes = items.filter((i) => i.proof_kind === "note" && (i.proof_note ?? "").trim());
-
-  async function sendReport() {
-    setSending(true);
-    const r = await mutate(
-      "/api/incidents",
-      {
-        method: "POST",
-        body: { orgId, eventId, description: report.description, severity: report.severity, reportType: "incident", isAnonymous: false },
-      },
-      { success: "Incident reported. Risk officers can see it now." },
-    );
-    setSending(false);
-    if (r.ok) {
-      setReport({ description: "", severity: "medium" });
-      setReportOpen(false);
-    }
-  }
 
   return (
     <div className="space-y-4">
@@ -66,27 +48,7 @@ export function DayOfPanel({ eventId, orgId, items, people, approved, canManage 
       </div>
 
       {reportOpen && (
-        <Card>
-          <CardHeader title="Report an incident" description="Goes to the risk officers right away. Stick to facts." />
-          <div className="space-y-3">
-            <Textarea label="What happened" value={report.description} onChange={(e) => setReport({ ...report, description: e.target.value })} />
-            <Select
-              label="How serious"
-              value={report.severity}
-              onChange={(e) => setReport({ ...report, severity: e.target.value })}
-              options={[
-                { value: "low", label: "Low" },
-                { value: "medium", label: "Medium" },
-                { value: "high", label: "High" },
-                { value: "critical", label: "Critical — someone needs help now" },
-              ]}
-            />
-            {report.severity === "critical" && (
-              <Alert type="error" title="If anyone is in danger, call 911 first." />
-            )}
-            <Button onClick={sendReport} loading={sending} disabled={!report.description.trim()}>Send report</Button>
-          </div>
-        </Card>
+        <IncidentForm orgId={orgId} eventId={eventId} onSent={() => setReportOpen(false)} />
       )}
 
       <Card>

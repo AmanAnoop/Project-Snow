@@ -10,7 +10,7 @@ import { coHostsOf } from "@/lib/event-cohosts";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { AvatarStack, Badge, ProgressBar } from "@/components/ui";
-import { ChevronLeft, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { EventHeroActions } from "@/components/events/event-hero-actions";
 import { EventDetailLocationSection } from "@/components/events/event-detail-location-section";
 import { eventCoverSrc } from "@/lib/event-cover";
@@ -22,6 +22,7 @@ import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
+import { MyGuests } from "@/components/party/my-guests";
 import { RideCard } from "@/components/rides/ride-card";
 import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
@@ -73,6 +74,11 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
     p_permission: "manage_events",
   });
   const canEditEvent = mayEdit === true;
+  // Behind party_door. A switch that can't be read counts as off.
+  const { data: partyOn } = await supabase.rpc("party_door_on", { p_org_id: membership.orgId });
+  const partyDoor = partyOn === true;
+  const { data: mayKeep } = partyDoor ? await supabase.rpc("has_permission", { p_org_id: membership.orgId, p_permission: "manage_guest_lists" }) : { data: false };
+  const runsParty = partyDoor && (canEditEvent || mayKeep === true);
   const canNameEventStaff = membership.role === "owner" || membership.role === "president";
 
   const start = new Date(String(event.starts_at));
@@ -195,6 +201,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {runsParty && (
+            <Link href={`/events/${id}/party`} className="flex min-h-14 items-center justify-between gap-3 border-y border-border text-sm font-medium text-foreground no-underline">
+              {isOver ? "How the night went" : "Party door: ready, inside now and staff"}<ChevronRight size={16} aria-hidden />
+            </Link>
+          )}
+          {!isOver && partyDoor && <MyGuests eventId={id} eventTitle={String(event.title)} />}
           {!isOver && <RideCard eventId={id} />}
           {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
