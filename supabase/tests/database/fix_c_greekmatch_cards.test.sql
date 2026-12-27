@@ -31,7 +31,23 @@ INSERT INTO greekmatch_interactions (actor_id, target_id, action)
 VALUES (auth.uid(), 'c3110000-0000-0000-0000-000000000002', 'pass');
 SELECT is((SELECT user_id FROM greekmatch_cards(NULL, 1)), 'c3110000-0000-0000-0000-000000000003'::uuid,
   'people already answered are left out before the page is cut');
+SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-000000000002']::uuid[])), 0::bigint,
+  'asking by id shows nobody you are not matched with');
+RESET ROLE;
+INSERT INTO greekmatch_matches (user_a_id, user_b_id) VALUES ('c3110000-0000-0000-0000-000000000001', 'c3110000-0000-0000-0000-000000000002');
+SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-000000000002']::uuid[])), 1::bigint, 'but a match can still be shown');
+RESET ROLE;
+UPDATE greekmatch_matches SET user_b_unmatched = true WHERE user_a_id = 'c3110000-0000-0000-0000-000000000001';
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-000000000002']::uuid[])), 0::bigint,
+  'and not once either has unmatched');
+-- A birthday since the profile was last saved.
+RESET ROLE;
+UPDATE greekmatch_birthdates SET birth_date = current_date - interval '22 years' WHERE user_id = 'c3110000-0000-0000-0000-000000000003';
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT age FROM greekmatch_cards() WHERE user_id = 'c3110000-0000-0000-0000-000000000003'), 22,
+  'the age is worked out when the card is read');
 
 SELECT * FROM finish();
 ROLLBACK;
