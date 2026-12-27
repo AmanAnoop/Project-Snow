@@ -92,5 +92,29 @@ SELECT is(pg_temp.can(2, pg_temp.choose(2, false), true), '1', 'the person chang
 SELECT is(pg_temp.status(1), 'do_not_post false', 'nothing is posted by itself');
 SELECT is(pg_temp.can(4, format('UPDATE photos SET status = ''approved'' WHERE id = %L', pg_temp.photo(1))), '1', 'an officer may approve it again');
 
+-- ── Whatever else an officer has marked the photo ────────────
+-- 5 flagged, 6 removed, each before and after the person asks.
+INSERT INTO photos (id, org_id, uploaded_by, storage_path, url, status)
+SELECT pg_temp.photo(n), 'a334aaaa-0000-0000-0000-000000000000', pg_temp.uid(1), 'a334aaaa-0000-0000-0000-000000000000/p' || n || '.jpg', 'x', (CASE n WHEN 5 THEN 'flagged' ELSE 'removed' END)::photo_status FROM generate_series(5, 6) n;
+INSERT INTO storage.objects (bucket_id, name, owner) SELECT 'photos', storage_path, uploaded_by FROM photos WHERE id IN (pg_temp.photo(5), pg_temp.photo(6));
+CREATE FUNCTION pg_temp.opens(n int, p_photo int) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.can(n, format('SELECT 1 FROM storage.objects WHERE bucket_id = ''photos'' AND name LIKE ''a334aaaa%%/p%s.jpg''', p_photo)) $$;
+CREATE FUNCTION pg_temp.held(n int) RETURNS text LANGUAGE sql AS $$ SELECT status || ' ' || held_for_person FROM public.photos WHERE id = pg_temp.photo(n) $$;
+SELECT is(pg_temp.opens(3, 5), '1', 'before the choice, a member can open a flagged photo''s file');
+SELECT pg_temp.can(4, pg_temp.tag(5, 2), true), pg_temp.can(4, pg_temp.tag(6, 2), true);
+SELECT is(pg_temp.held(5) || ', ' || pg_temp.held(6), 'flagged false, removed false', 'listing the person changes nothing yet');
+SELECT is(pg_temp.can(2, pg_temp.choose(2, true), true), '1', 'the person asks');
+SELECT is(pg_temp.held(5) || ', ' || pg_temp.held(6), 'flagged true, removed true', 'both are held, and keep the officer''s mark');
+SELECT is(pg_temp.opens(3, n), '0', 'a member opens neither file: ' || n) FROM unnest(ARRAY[5, 6]) AS n;
+SELECT is(pg_temp.opens(4, 5) || pg_temp.opens(1, 5), '11', 'the PR chair and the uploader still do');
+SELECT is(pg_temp.can(4, format('UPDATE photos SET held_for_person = false WHERE id = %L', pg_temp.photo(5)), true) || ' ' || pg_temp.held(5), '1 flagged true', 'nobody lifts it by hand');
+SELECT is(pg_temp.can(4, format('UPDATE photos SET status = ''approved'' WHERE id = %L', pg_temp.photo(5))), 'P0001', 'and it can''t be approved');
+SELECT is(pg_temp.can(4, format('UPDATE photos SET status = ''removed'' WHERE id = %L', pg_temp.photo(5)), true) || ' ' || pg_temp.held(5), '1 removed true', 'moving it to another mark keeps the hold');
+SELECT is(pg_temp.can(4, format('UPDATE photos SET status = ''flagged'' WHERE id = %L', pg_temp.photo(5)), true) || pg_temp.opens(3, 5), '10', 'and back');
+SELECT is(pg_temp.can(4, pg_temp.tag(6, 2, false), true) || ' ' || pg_temp.held(6), '1 removed false', 'taking the person off one photo lifts that one');
+SELECT is(pg_temp.can(2, pg_temp.choose(2, false), true) || ' ' || pg_temp.held(5), '1 flagged false', 'and the person can take it back');
+-- Listed for the first time on a photo that is already flagged.
+SELECT pg_temp.can(2, pg_temp.choose(2, true), true);
+SELECT is(pg_temp.can(4, pg_temp.tag(6, 2), true) || ' ' || pg_temp.held(6), '1 removed true', 'a photo they are added to after asking is held at once');
+
 SELECT * FROM finish();
 ROLLBACK;

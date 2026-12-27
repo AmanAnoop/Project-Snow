@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 
   const { data: found, error } = await supabase
     .from("photos")
-    .select("id, storage_path, url, caption, is_instagram_ready, status, do_not_post")
+    .select("id, storage_path, url, caption, is_instagram_ready, status, do_not_post, held_for_person")
     .eq("org_id", orgId)
     .in("id", photoIds);
 

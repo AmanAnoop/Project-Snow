@@ -6,8 +6,9 @@
 -- A photo with such a person in it always has the status do_not_post, which
 -- every screen that shows approved photos already leaves out. The database
 -- keeps it so: when someone is added to a photo, when someone asks, and when
--- anyone tries to approve it. If they change their mind the photo stays as it
--- is until an officer approves it again.
+-- anyone tries to approve it. A flagged or removed photo keeps that mark and is
+-- held all the same (held_for_person). If they change their mind the photo
+-- stays as it is until an officer approves it again.
 --
 -- Its stored file opens only for the person who uploaded it and the people who
 -- review photos (approve_photos, manage_events). Safe to run twice.
@@ -30,6 +31,8 @@ CREATE TABLE IF NOT EXISTS public.photo_choices (
 );
 CREATE INDEX IF NOT EXISTS idx_photo_choices_org ON public.photo_choices(org_id) WHERE do_not_post;
 CREATE INDEX IF NOT EXISTS idx_photos_storage_path ON public.photos(storage_path);
+-- True while someone in the photo has asked, whatever else an officer has marked it. The database fills it in.
+ALTER TABLE public.photos ADD COLUMN IF NOT EXISTS held_for_person boolean NOT NULL DEFAULT false;
 
 ALTER TABLE public.photo_people ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.photo_choices ENABLE ROW LEVEL SECURITY;
@@ -54,8 +57,9 @@ $$;
 CREATE OR REPLACE FUNCTION public.photos_keep_held_back()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  NEW.held_for_person := public.photo_has_person_not_to_post(NEW.id);
   IF NEW.status IN ('pending', 'approved', 'chapter_only') THEN
-    IF public.photo_has_person_not_to_post(NEW.id) THEN
+    IF NEW.held_for_person THEN
       IF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
         RAISE EXCEPTION 'Someone in this photo asked not to be posted, so it can''t be approved.' USING ERRCODE = 'P0001';
       END IF;
@@ -69,26 +73,26 @@ BEGIN
 END;
 $$;
 DROP TRIGGER IF EXISTS photos_keep_held_back ON public.photos;
-CREATE TRIGGER photos_keep_held_back BEFORE INSERT OR UPDATE OF status, do_not_post, is_instagram_ready ON public.photos
+CREATE TRIGGER photos_keep_held_back BEFORE INSERT OR UPDATE ON public.photos
   FOR EACH ROW EXECUTE FUNCTION public.photos_keep_held_back();
 
--- Setting the status to itself lets the rule above decide it again.
+-- Touching a photo lets the rule above decide it again, whatever its status.
 CREATE OR REPLACE FUNCTION public.photo_people_recheck()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF TG_TABLE_NAME = 'photo_people' THEN
-    UPDATE public.photos SET status = status WHERE id = NEW.photo_id AND status IN ('pending', 'approved', 'chapter_only');
-  ELSIF NEW.do_not_post THEN
-    UPDATE public.photos SET status = status
-    WHERE id IN (SELECT pp.photo_id FROM public.photo_people pp WHERE pp.member_id = NEW.member_id) AND status IN ('pending', 'approved', 'chapter_only');
+    UPDATE public.photos SET held_for_person = held_for_person WHERE id = CASE WHEN TG_OP = 'DELETE' THEN OLD.photo_id ELSE NEW.photo_id END;
+  ELSE
+    UPDATE public.photos SET held_for_person = held_for_person
+    WHERE id IN (SELECT pp.photo_id FROM public.photo_people pp WHERE pp.member_id = CASE WHEN TG_OP = 'DELETE' THEN OLD.member_id ELSE NEW.member_id END);
   END IF;
   RETURN NULL;
 END;
 $$;
 DROP TRIGGER IF EXISTS photo_people_recheck ON public.photo_people;
-CREATE TRIGGER photo_people_recheck AFTER INSERT ON public.photo_people FOR EACH ROW EXECUTE FUNCTION public.photo_people_recheck();
+CREATE TRIGGER photo_people_recheck AFTER INSERT OR DELETE ON public.photo_people FOR EACH ROW EXECUTE FUNCTION public.photo_people_recheck();
 DROP TRIGGER IF EXISTS photo_choices_recheck ON public.photo_choices;
-CREATE TRIGGER photo_choices_recheck AFTER INSERT OR UPDATE ON public.photo_choices FOR EACH ROW EXECUTE FUNCTION public.photo_people_recheck();
+CREATE TRIGGER photo_choices_recheck AFTER INSERT OR UPDATE OR DELETE ON public.photo_choices FOR EACH ROW EXECUTE FUNCTION public.photo_people_recheck();
 REVOKE ALL ON FUNCTION public.photo_has_person_not_to_post(uuid), public.photos_keep_held_back(), public.photo_people_recheck() FROM PUBLIC, anon, authenticated;
 
 -- Photos an officer already marked, and nothing else.
@@ -166,7 +170,7 @@ CREATE OR REPLACE FUNCTION public.can_open_photo_file(p_name text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT NOT EXISTS (
     SELECT 1 FROM public.photos p
-    WHERE p.storage_path = p_name AND p.status = 'do_not_post'
+    WHERE p.storage_path = p_name AND (p.held_for_person OR coalesce(p.do_not_post, false) OR p.status = 'do_not_post')
       AND p.uploaded_by IS DISTINCT FROM (SELECT auth.uid())
       AND p.org_id NOT IN (SELECT public.my_orgs_with(ARRAY['approve_photos', 'manage_events']::text[])));
 $$;
