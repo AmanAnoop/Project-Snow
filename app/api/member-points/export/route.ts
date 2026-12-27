@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManagePoints, getOrgRole } from "@/lib/point-access";
+import { dbError } from "@/lib/api/errors";
+import { requirePermission } from "@/lib/api-org-role";
 
 function lastName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
@@ -17,12 +18,10 @@ export async function GET(request: Request) {
   const category = searchParams.get("category");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManagePoints(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_points");
+  if (denied) return denied;
 
-  const [{ data: members }, { data: entries }] = await Promise.all([
+  const [{ data: members, error: membersError }, { data: entries, error: entriesError }] = await Promise.all([
     supabase
       .from("member_profiles")
       .select("id, full_name, membership_status")
@@ -33,6 +32,10 @@ export async function GET(request: Request) {
       .select("member_id, points, entry_type, category")
       .eq("org_id", orgId),
   ]);
+
+  // A file with missing points would look complete.
+  const failed = membersError ?? entriesError;
+  if (failed) return dbError(failed, { where: "member-points.export", fallback: "Couldn't make the file. Try again." });
 
   const totals = new Map<string, number>();
   const byCategory = new Map<string, Map<string, number>>();
