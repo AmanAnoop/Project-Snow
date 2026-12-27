@@ -78,9 +78,9 @@ export async function POST(request: Request) {
 
   if (action === "issue") {
     const { equipmentId, memberId, jerseyNumber, uniformSize } = body;
-    const result = await issueOne(supabase, equipmentId, memberId, jerseyNumber, uniformSize);
+    const result = await issueOne(supabase, orgId, equipmentId, memberId, jerseyNumber, uniformSize);
     if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json({ assignment: result.assignment }, { status: 201 });
   }
 
   if (action === "issue_bulk") {
@@ -91,30 +91,31 @@ export async function POST(request: Request) {
 
     const { data: equip } = await supabase
       .from("sports_equipment")
-      .select("quantity_available, item_name")
+      .select("item_name")
       .eq("id", equipmentId)
-      .single();
+      .eq("org_id", orgId)
+      .maybeSingle();
 
-    if (!equip) return NextResponse.json({ error: "Equipment not found" }, { status: 404 });
+    if (!equip) return NextResponse.json({ error: ISSUE_REFUSED.no_item.error }, { status: 404 });
 
-    const available = Number(equip.quantity_available);
-    const toIssue = memberIds.slice(0, available);
-    if (toIssue.length === 0) {
-      return NextResponse.json({ error: "No units available" }, { status: 400 });
-    }
-
-    const issued: unknown[] = [];
+    let issued = 0;
+    let tried = 0;
     const errors: string[] = [];
 
-    for (const memberId of toIssue) {
-      const result = await issueOne(supabase, equipmentId, memberId, jerseyNumber, uniformSize);
+    for (const memberId of memberIds) {
+      const result = await issueOne(supabase, orgId, equipmentId, memberId, jerseyNumber, uniformSize);
+      // Stock is out: nobody after this one can have it.
+      if ("outcome" in result && result.outcome === "none_left") break;
+      tried += 1;
       if ("error" in result) errors.push(result.error);
-      else issued.push(result.assignment);
+      else issued += 1;
     }
 
+    if (tried === 0) return NextResponse.json({ error: ISSUE_REFUSED.none_left.error }, { status: 400 });
+
     return NextResponse.json({
-      issued: issued.length,
-      skipped: memberIds.length - toIssue.length,
+      issued,
+      skipped: memberIds.length - tried,
       errors,
       itemName: equip.item_name,
     }, { status: 201 });
@@ -140,56 +141,40 @@ export async function POST(request: Request) {
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }
 
+const ISSUE_REFUSED: Record<string, { error: string; status: number }> = {
+  none_left: { error: "No units available", status: 400 },
+  already_has: { error: "Member already has this item", status: 409 },
+  no_item: { error: "We couldn't find that item in this team's equipment.", status: 404 },
+  not_on_team: { error: "That person is not on this team.", status: 404 },
+};
+
+/** Checked, recorded and counted in one locked step (migration 332). */
 async function issueOne(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
   equipmentId: string,
   memberId: string,
   jerseyNumber?: string,
   uniformSize?: string,
-): Promise<{ assignment: unknown } | { error: string; status: number }> {
-  const { data: equip } = await supabase
-    .from("sports_equipment")
-    .select("quantity_available")
-    .eq("id", equipmentId)
-    .single();
-
-  if (!equip || Number(equip.quantity_available) < 1) {
-    return { error: "No units available", status: 400 };
-  }
-
-  const { data: existing } = await supabase
-    .from("sports_equipment_assignments")
-    .select("id")
-    .eq("equipment_id", equipmentId)
-    .eq("member_id", memberId)
-    .is("returned_at", null)
-    .maybeSingle();
-
-  if (existing) {
-    return { error: "Member already has this item", status: 409 };
-  }
-
-  const { data: assignment, error } = await supabase
-    .from("sports_equipment_assignments")
-    .insert({
-      equipment_id: equipmentId,
-      member_id: memberId,
-      jersey_number: jerseyNumber || null,
-      uniform_size: uniformSize || null,
-      condition: "good",
-    })
-    .select("*, member_profiles(full_name), sports_equipment(item_name)")
-    .single();
-
+): Promise<{ assignment: unknown } | { error: string; status: number; outcome?: string }> {
+  const { data, error } = await supabase.rpc("issue_team_equipment", {
+    p_org_id: orgId,
+    p_equipment_id: equipmentId,
+    p_member_id: memberId,
+    p_jersey_number: jerseyNumber || null,
+    p_uniform_size: uniformSize || null,
+  });
   if (error) {
     const failed = plainError(error);
     return { error: failed.message, status: failed.status };
   }
+  const { outcome, assignment_id } = data as { outcome: string; assignment_id?: string };
+  if (outcome !== "issued") return { ...ISSUE_REFUSED[outcome], outcome };
 
-  await supabase
-    .from("sports_equipment")
-    .update({ quantity_available: Number(equip.quantity_available) - 1 })
-    .eq("id", equipmentId);
-
+  const { data: assignment } = await supabase
+    .from("sports_equipment_assignments")
+    .select("*, member_profiles(full_name), sports_equipment(item_name)")
+    .eq("id", assignment_id)
+    .maybeSingle();
   return { assignment };
 }
