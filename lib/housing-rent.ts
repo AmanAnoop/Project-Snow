@@ -123,8 +123,14 @@ export async function createHousingRentCharges(
 
   if (error) return { ...empty, failed: 1, message: "Couldn't load room assignments" };
 
+  /** What each stay was when its rent was planned. The database posts a charge only if it still is. */
+  const seen = new Map<string, Record<string, unknown>>();
   const assignments: AssignmentForRent[] = ((rows ?? []) as AssignmentRow[]).map((a) => {
     const room = Array.isArray(a.housing_rooms) ? a.housing_rooms[0] : a.housing_rooms;
+    seen.set(String(a.id), {
+      room_id: a.room_id, move_in: a.move_in, move_out: a.move_out, rent_amount: a.rent_amount, rent_period: a.rent_period,
+      room_rent: room?.monthly_rent ?? null,
+    });
     return {
       id: String(a.id),
       memberId: String(a.member_id),
@@ -153,7 +159,7 @@ export async function createHousingRentCharges(
   // of this term, and the months saved with every rent charge.
   const months = monthsBetween(term.start, term.end);
   const memberIds = [...new Set(assignments.map((a) => a.memberId))];
-  const [postedRes, monthsRes] = await Promise.all([
+  const [postedRes, monthsRes, checksRes] = await Promise.all([
     fetchAllRows<{ id: string; housing_assignment_id: string | null; rent_period: string | null }>(() =>
       charges
         .from("payments")
@@ -168,9 +174,16 @@ export async function createHousingRentCharges(
         .eq("org_id", orgId)
         .in("month", months)
         .in("member_id", memberIds)),
+    // Older semester charges whose months a person still has to confirm (migration 296).
+    fetchAllRows<{ payment_id: string; first_month: string; last_month: string; payments: { member_id: string | null } | Array<{ member_id: string | null }> | null }>(() =>
+      charges
+        .from("housing_rent_checks")
+        .select("payment_id, first_month, last_month, payments(member_id)")
+        .eq("org_id", orgId)
+        .is("confirmed_at", null), { key: "payment_id" }),
   ]);
   // Without these lists the plan could promise a month twice, so stop rather than guess.
-  if (postedRes.error || monthsRes.error) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
+  if (postedRes.error || monthsRes.error || checksRes.error) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
   const posted = postedRes.data ?? [];
   const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
   const chargedMonths = new Map((monthsRes.data ?? []).map((row) => {
@@ -178,7 +191,15 @@ export async function createHousingRentCharges(
     return [`${row.member_id}|${row.month}`, String(payment?.housing_assignment_id ?? "")];
   }));
 
-  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedMonths });
+  const waiting = (checksRes.data ?? []).map((row) => ({
+    member: String((Array.isArray(row.payments) ? row.payments[0] : row.payments)?.member_id ?? ""),
+    first: row.first_month,
+    last: row.last_month,
+  }));
+  const unconfirmed = (memberId: string, month: string) =>
+    waiting.some((w) => w.member === memberId && month >= w.first && month <= w.last);
+
+  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedMonths, unconfirmed });
   const plan = dueToday == null ? fullPlan : {
     charges: fullPlan.charges.filter((c) => dueToday.has(c.assignmentId)),
     skipped: fullPlan.skipped.filter((x) => dueToday.has(x.assignmentId)),
@@ -219,12 +240,14 @@ export async function createHousingRentCharges(
       amount: c.amount,
       due_date: c.dueDate,
       notes: `Rent: ${c.note}`,
+      seen: seen.get(c.assignmentId) ?? null,
     })),
   });
   if (postError) console.error("[housing-rent] not posted", postError.code);
-  const written = result as { created: number; skipped: number } | null;
+  const written = result as { created: number; skipped: number; changed?: number } | null;
   const created = postError ? 0 : written?.created ?? 0;
-  const raced = postError ? 0 : written?.skipped ?? 0;
+  // Left out: a month someone else charged first, or a room that changed since the plan.
+  const raced = postError ? 0 : (written?.skipped ?? 0) + (written?.changed ?? 0);
   const failed = postError ? plan.charges.length : 0;
 
   if (options.actorId) {
@@ -239,15 +262,26 @@ export async function createHousingRentCharges(
 
   if (created > 0) void triggerBudgetSyncForOrg(orgId, options.actorId ?? undefined);
 
-  const skipped = plan.alreadyCharged + raced;
+  // Someone posted rent or changed a room for the same people at the same moment.
+  // Plan again, so a charge that was left out isn't lost.
+  const after = raced > 0 ? await createHousingRentCharges(supabase, orgId, { ...options, preview: true }) : null;
+  const left = after && !after.failed ? after.planned.length : 0;
+  // What the other run left for an officer to charge by hand.
+  const known = new Set(plan.skipped.map((x) => `${x.assignmentId}|${x.reason}`));
+  const byHand = (after?.failed ? [] : after?.notCharged ?? []).filter((x) => /by hand$|confirmed first$/.test(x.reason) && !known.has(`${x.assignmentId}|${x.reason}`));
+  const alreadyPosted = Math.max(0, plan.alreadyCharged + raced - left - byHand.length);
+  const sentences = [`Created ${created} rent charge(s) for ${term.label}.`];
+  if (alreadyPosted > 0) sentences.push(`${alreadyPosted} already posted.`);
+  if (left > 0) sentences.push(`${left} still to charge, because rent or a room changed at the same moment. Preview and post again.`);
+  for (const { reason } of byHand.slice(0, 3)) sentences.push(`Not charged: ${reason}.`);
+  if (byHand.length > 3) sentences.push(`${byHand.length - 3} more to charge by hand. Preview to see them.`);
+  if (after?.failed) sentences.push("Rent or a room changed at the same moment. Preview again to see if anything is left.");
   return {
     created,
-    skipped,
+    skipped: plan.alreadyCharged + raced,
     failed,
     planned: plan.charges,
-    notCharged: plan.skipped,
-    message: failed > 0
-      ? "Couldn't create the rent charges. Try again."
-      : `Created ${created} rent charge(s) for ${term.label}.${skipped > 0 ? ` ${skipped} already posted.` : ""}`,
+    notCharged: after && !after.failed ? after.notCharged : plan.skipped,
+    message: failed > 0 ? "Couldn't create the rent charges. Try again." : sentences.join(" "),
   };
 }
