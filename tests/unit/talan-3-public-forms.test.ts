@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMoneyDb, moneyClient, rows, type MoneyDb } from "./04-fake-db";
 
@@ -11,10 +12,27 @@ import { addDaysToKey, todayInZone } from "@/lib/datetime";
 
 const TOKEN = "abcdef0123456789abcdef01";
 const ZONE = "America/Los_Angeles";
-const picture = (type: string, start: string, size = 90) => `data:image/${type};base64,${Buffer.from(start.padEnd(size, "x"), "latin1").toString("base64")}`;
-const PNG = "\x89PNG\r\n\x1a\n";
-const SIGNED = picture("png", PNG);
-const OTHER = picture("png", `${PNG}other`);
+const START = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
+const chunk = (type: string, content: Buffer) => {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), content]);
+  const size = Buffer.alloc(4), check = Buffer.alloc(4);
+  size.writeUInt32BE(content.length);
+  check.writeUInt32BE(crc32(body));
+  return Buffer.concat([size, body, check]);
+};
+const url = (file: Buffer, type = "png") => `data:image/${type};base64,${file.toString("base64")}`;
+/** A PNG like the pad's: see-through, with a line of `ink` across it. */
+function png({ ink = 200, width = 40, height = 20, rows = height, side = width }: { ink?: number; width?: number; height?: number; rows?: number; side?: number } = {}) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6;
+  const pixels = Buffer.alloc((1 + width * 4) * rows);
+  if (ink) pixels.fill(ink, (1 + width * 4) * 10 + 1, (1 + width * 4) * 11);
+  return Buffer.concat([START, chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
+}
+const WHOLE = png();
+const SIGNED = url(WHOLE);
+const OTHER = url(png({ ink: 90 }));
+const changed = (at: number) => { const file = Buffer.from(WHOLE); file[at] ^= 1; return file; };
 const FIELDS = [
   { id: "1", label: "Full name", type: "text", required: true },
   { id: "2", label: "I agree", type: "checkbox", required: true },
@@ -97,20 +115,25 @@ describe("required questions", () => {
   it.each([
     ["only the start of a picture", "data:image/png;base64,"],
     ["a few characters", "data:image/png;base64,AAAA"],
-    ["something else called a picture", picture("png", "Not a picture")],
-    ["a kind the pad doesn't make", picture("svg+xml", "<svg xmlns='http://www.w3.org/2000/svg'></svg>")],
-    ["a type that doesn't match the picture", picture("jpeg", PNG)],
+    ["a picture cut off in the pixels", url(WHOLE.subarray(0, 60))],
+    ["a picture missing its last byte", url(WHOLE.subarray(0, -1))],
+    ["a picture without its end marker", url(WHOLE.subarray(0, -12))],
+    ["a whole start with the rest made up", url(Buffer.concat([WHOLE.subarray(0, 33), Buffer.alloc(80, 7)]))],
+    ["a picture with something added", url(Buffer.concat([WHOLE, Buffer.from("more")]))],
+    ["a picture changed on the way", url(changed(45))],
+    ["fewer pixels than it says", url(png({ rows: 12 }))],
+    ["more pixels than it says", url(png({ rows: 30 }))],
+    ["an enormous picture in a small file", url(png({ side: 60_000 }))],
+    ["an empty pad", url(png({ ink: 0 }))],
+    ["something else called a picture", url(Buffer.from("Not a picture".repeat(10)))],
+    ["a kind the pad doesn't make", url(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(90, 1)]), "jpeg")],
     ["broken text", `${SIGNED}*`],
+    ["text with a character left out", SIGNED.slice(0, 80) + SIGNED.slice(81)],
   ])("doesn't take %s for a signature", async (_what, value) => {
-    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
-    await refused(await send({ responses: { "3": value } }), 400, /Electronic signature/);
-    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: false }];
-    await refused(await send({ responses: { "3": value } }), 400, /Sign again/);
-  });
-
-  it.each([["jpeg", "\xff\xd8\xff\xe0"], ["webp", "RIFFxxxxWEBPVP8 "]])("takes a %s signature", async (type, start) => {
-    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
-    expect((await send({ responses: { "3": picture(type, start) } })).status).toBe(201);
+    for (const required of [true, false]) {
+      form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required }];
+      await refused(await send({ responses: { "3": value } }), 400, /Electronic signature/);
+    }
   });
 
   it("keeps the signature of a built-in form, whose questions are numbered", async () => {
@@ -164,7 +187,7 @@ describe("size limits", () => {
 
   it("refuses a signature over the limit", async () => {
     form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
-    await refused(await send({ responses: { "3": picture("png", PNG, MAX_SIGNATURE) } }), 400, /too large/);
+    await refused(await send({ responses: { "3": `data:image/png;base64,${"A".repeat(MAX_SIGNATURE)}` } }), 400, /too large/);
   });
 
   it("refuses a whole submission over the limit, and anything unreadable", async () => {

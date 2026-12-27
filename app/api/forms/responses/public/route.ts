@@ -12,6 +12,7 @@ import {
   signatureFrom,
   type PublicFormField,
 } from "@/lib/form-public";
+import { isWholeSignature } from "@/lib/signature-image";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const submission = z.object({
@@ -60,7 +61,7 @@ export const POST = publicRoute(
     }
 
     const fields = (form.fields ?? []) as PublicFormField[];
-    const checked = checkPublicAnswers(fields, responses);
+    const checked = checkPublicAnswers(fields, responses, isWholeSignature);
     if (!checked.ok) return jsonError(checked.error, 400);
 
     const { data: row, error } = await supabase

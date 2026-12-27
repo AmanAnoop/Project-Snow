@@ -31,21 +31,12 @@ export function isPublicFormClosed(dueDate: string | null | undefined, timeZone?
   return isPastDateKey(dueDate, timeZone ?? undefined, now);
 }
 
-const SIGNATURE_IMAGE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
-/** The bytes each kind of picture starts with. */
-const STARTS_WITH: Record<string, (head: string) => boolean> = {
-  png: (head) => head.startsWith("\x89PNG\r\n\x1a\n"),
-  jpeg: (head) => head.startsWith("\xff\xd8\xff"),
-  webp: (head) => head.startsWith("RIFF") && head.slice(8, 12) === "WEBP",
-};
-/** Shorter than any real picture of a signature, in base64 characters. */
-const MIN_SIGNATURE = 80;
-
-/** A picture the signature pad can make: PNG, JPEG or WebP, with something in it. */
+/**
+ * Looks like a signature from the pad, which always saves a PNG. Quick enough
+ * for the page. The server also reads the whole picture (lib/signature-image.ts).
+ */
 export function isSignature(value: unknown): value is string {
-  const found = typeof value === "string" ? SIGNATURE_IMAGE.exec(value) : null;
-  if (!found || found[2].length < MIN_SIGNATURE || found[2].length % 4 !== 0) return false;
-  return STARTS_WITH[found[1]](atob(found[2].slice(0, 16)));
+  return typeof value === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]{40,}={0,2}$/.test(value);
 }
 
 /** The signature to keep with the answers: the first signed question that was on screen, whatever its id. */
@@ -71,11 +62,12 @@ export function missingRequired<T extends PublicFormField>(fields: T[], answers:
 
 /**
  * The answers to save, or a sentence saying what to fix. Only questions on the
- * form that were on screen are kept.
+ * form that were on screen are kept. `isWhole` reads a signature in full.
  */
 export function checkPublicAnswers(
   fields: PublicFormField[],
   raw: PublicAnswers,
+  isWhole: (signature: string) => boolean,
 ): { ok: true; answers: PublicAnswers } | { ok: false; error: string } {
   const missing = missingRequired(fields, raw);
   if (missing.length > 0) {
@@ -87,8 +79,8 @@ export function checkPublicAnswers(
     const value = Object.hasOwn(raw, field.id) ? raw[field.id] : undefined;
     if (value === undefined || value === "") continue;
     if (field.type === "signature") {
-      if (!isSignature(value)) return { ok: false, error: `Sign again: ${field.label}` };
-      if (value.length > MAX_SIGNATURE) return { ok: false, error: `That signature is too large. Clear it and sign again: ${field.label}` };
+      if (typeof value === "string" && value.length > MAX_SIGNATURE) return { ok: false, error: `That signature is too large. Clear it and sign again: ${field.label}` };
+      if (!isSignature(value) || !isWhole(value)) return { ok: false, error: `Sign again: ${field.label}` };
     } else if (typeof value === "string") {
       const max = field.type === "textarea" ? MAX_LONG_ANSWER : MAX_SHORT_ANSWER;
       if (value.length > max) {
