@@ -14,6 +14,21 @@ export function cantCheck(error: unknown): NextResponse {
   return NextResponse.json({ error: "Couldn't check that just now. Try again." }, { status: 503 });
 }
 
+/** The platform-wide switches. */
+async function platformFlags(service: Awaited<ReturnType<typeof createServiceClient>>) {
+  // Read here, not with getStoredFeatureFlags, which treats a failed read as "nothing saved".
+  const { data, error } = await service.from("platform_settings").select("value").eq("key", "feature_flags").maybeSingle();
+  const saved = data?.value;
+  return { error, flags: saved && typeof saved === "object" ? mergeFeatureFlags(saved as Record<string, boolean>) : flagsFromEnv() };
+}
+
+/** Of these chapters, the ones with shared events on: the only ones others can find. */
+export async function chaptersWithSharedEvents<T extends { settings?: unknown }>(chapters: T[]) {
+  const { flags, error } = await platformFlags(await createServiceClient());
+  if (error) return { off: cantCheck(error) };
+  return { chapters: chapters.filter((c) => resolveOrgFeatureFlags(flags, [c.settings]).interchapter) };
+}
+
 /**
  * The switch check for the chapter named in the request. The address check in
  * middleware passes when any of a person's chapters has the module, so each
@@ -22,16 +37,13 @@ export function cantCheck(error: unknown): NextResponse {
  */
 export async function moduleOff(orgIds: string[], flag: Flag): Promise<NextResponse | null> {
   const service = await createServiceClient();
-  // Read here, not with getStoredFeatureFlags, which treats a failed read as "nothing saved".
   const [platform, chapters] = await Promise.all([
-    service.from("platform_settings").select("value").eq("key", "feature_flags").maybeSingle(),
+    platformFlags(service),
     service.from("organizations").select("settings").in("id", orgIds),
   ]);
   if (platform.error || chapters.error) return cantCheck(platform.error ?? chapters.error);
-  const saved = platform.data?.value;
-  const flags = saved && typeof saved === "object" ? mergeFeatureFlags(saved as Record<string, boolean>) : flagsFromEnv();
   const settings = (chapters.data ?? []).map((org) => org.settings);
-  return resolveOrgFeatureFlags(flags, settings)[flag] === false ? refused() : null;
+  return resolveOrgFeatureFlags(platform.flags, settings)[flag] === false ? refused() : null;
 }
 
 /**
