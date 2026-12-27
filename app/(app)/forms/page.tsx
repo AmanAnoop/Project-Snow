@@ -6,6 +6,7 @@ import { Bell, ClipboardList, Copy, Download, Eye, Link2, MoreHorizontal, Pencil
 import { SortableFormFields, type FormFieldItem } from "@/components/forms/sortable-form-fields";
 import { FormCompletionGrid } from "@/components/forms/form-completion-grid";
 import { FormResponsesPanel } from "@/components/forms/form-responses-panel";
+import { useAiOn } from "@/components/ai/ai-only";
 import { FormScanPanel } from "@/components/forms/form-scan-panel";
 import { FormSignersModal } from "@/components/forms/form-signers-modal";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -95,6 +96,7 @@ export default function FormsPage() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("forms");
+  const aiOn = useAiOn(orgId);
   const [menuFormId, setMenuFormId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [previewForm, setPreviewForm] = useState<FormTemplate | null>(null);
@@ -320,9 +322,11 @@ export default function FormsPage() {
                 Remind missing
               </Button>
             )}
-            <Button size="sm" variant="secondary" icon={<ScanLine size={14} />} onClick={() => setTab("scan")}>
-              Scan with AI
-            </Button>
+            {aiOn && (
+              <Button size="sm" variant="secondary" icon={<ScanLine size={14} />} onClick={() => setTab("scan")}>
+                Scan with AI
+              </Button>
+            )}
             <Button size="sm" icon={<Plus size={14} />} onClick={() => { setEditingFormId(null); setFields([]); setCreateOpen(true); }}>
               Build form
             </Button>
@@ -341,7 +345,7 @@ export default function FormsPage() {
           { id: "forms", label: "My forms", count: forms.length },
           { id: "completion", label: "Completion" },
           { id: "responses", label: "Responses" },
-          { id: "scan", label: "Scan with AI" },
+          ...(aiOn ? [{ id: "scan" as const, label: "Scan with AI" }] : []),
           { id: "templates", label: "Templates" },
         ]}
         active={tab}
@@ -464,7 +468,7 @@ export default function FormsPage() {
 
       {tab === "responses" && orgId && <FormResponsesPanel orgId={orgId} forms={forms} />}
 
-      {tab === "scan" && (
+      {tab === "scan" && aiOn && (
         <FormScanPanel
           orgId={orgId}
           onApplyToBuilder={applyScannedDraft}

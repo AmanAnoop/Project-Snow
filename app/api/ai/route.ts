@@ -5,11 +5,24 @@ import { buildAiOrgContext } from "@/lib/ai-org-context";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
 import { prepareAiInput } from "@/lib/ai-input";
 import { reserveAiQuota } from "@/lib/ai-quota";
+import { aiRefused } from "@/lib/ai-gate";
 
 const SYSTEM_PROMPT = `You are TouseOS AI for campus organizations (Greek life, club sports, general clubs).
 Help with dues reminders, event recaps, philanthropy reports, and budget explanations.
+You only write drafts for a person to check. You cannot save, send, approve or change anything.
 Never make final decisions on discipline, risk, medical, or recruitment acceptance.
 Remind users to review and personalize generated content.`;
+
+/** Whether to show AI buttons for this chapter. */
+export async function GET(request: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const refused = (await requirePlatformFeature("ai_assistant")) ?? (await aiRefused(supabase, user.id, new URL(request.url).searchParams.get("org_id")));
+  // Off is an answer, not a failure; anything else is passed on.
+  if (refused && refused.status !== 403) return refused;
+  return NextResponse.json({ on: !refused });
+}
 
 export async function POST(request: Request) {
   const blocked = await requirePlatformFeature("ai_assistant");
@@ -25,18 +38,9 @@ export async function POST(request: Request) {
   const input = prepareAiInput(body.messages, body.task);
   if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
 
-  let orgContext = "";
-  if (orgId) {
-    const { data: membership } = await supabase
-      .from("org_members")
-      .select("role")
-      .eq("org_id", orgId)
-      .eq("user_id", user.id)
-      .neq("status", "removed")
-      .maybeSingle();
-    if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    orgContext = await buildAiOrgContext(supabase, orgId);
-  }
+  const refused = await aiRefused(supabase, user.id, orgId);
+  if (refused) return refused;
+  const orgContext = await buildAiOrgContext(supabase, orgId!);
 
   if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
 

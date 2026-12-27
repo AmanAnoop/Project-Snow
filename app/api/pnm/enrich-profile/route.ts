@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
-import { isAnthropicConfigured } from "@/lib/anthropic";
 import { extractInterestsFromBio } from "@/lib/interest-extractor";
 
 export async function POST(request: Request) {
@@ -89,7 +88,6 @@ export async function POST(request: Request) {
     resource_id: pnmId,
     metadata: {
       interestCount: mergedInterests.length,
-      usedAi: isAnthropicConfigured(),
     },
   });
 

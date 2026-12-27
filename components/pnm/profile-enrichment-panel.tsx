@@ -77,7 +77,7 @@ export function ProfileEnrichmentPanel({ orgId, pnm, onEnriched }: ProfileEnrich
       <Alert
         type="info"
         title="How this works"
-        description="Open the recruit's public Instagram in your browser, copy their bio, and paste it below. AI extracts hobbies and interests to match with brothers. Meta's terms prohibit unauthorized scraping; TouseOS never logs into Instagram or scrapes profiles automatically."
+        description="Open the recruit's public Instagram in your browser, copy their bio, and paste it below. TouseOS picks out hobbies and interests by keyword to match with members. Meta's terms prohibit unauthorized scraping; TouseOS never logs into Instagram or scrapes profiles automatically."
       />
 
       <div className="flex flex-wrap gap-2 items-end">

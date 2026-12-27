@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AiCallError, aiErrorResponse, claudeComplete, isAnthropicReady } from "@/lib/anthropic";
 import { requirePlatformFeature } from "@/lib/platform-api-guard";
 import { reserveAiQuota } from "@/lib/ai-quota";
+import { aiRefused } from "@/lib/ai-gate";
 import { starterChecklist, tripTypesForProduct, type TravelProduct } from "@/lib/travel-config";
 
 const SYSTEM = `You are a campus travel planner for Greek chapters and club sports teams.
@@ -48,15 +49,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Keep the trip description under 2000 characters." }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const refused = await aiRefused(supabase, user.id, orgId);
+  if (refused) return refused;
 
   if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
   if (!(await reserveAiQuota(user.id))) return aiErrorResponse("ai_quota");
