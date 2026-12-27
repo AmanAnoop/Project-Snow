@@ -5,14 +5,23 @@ import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { requires } from "@/lib/finance-permissions";
 import { buildInstallmentSchedule, clampInstallments } from "@/lib/payment-plan";
+import { INSTALLMENTS, installmentsOf, type InstallmentRow } from "@/lib/payments/installments";
 import { fetchAllRows } from "@/lib/supabase/paging";
 
+interface PlanRow {
+  id: string;
+  created_at: string;
+  payment_plan_installments: InstallmentRow[];
+}
+
 export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
-  const { data, error } = await fetchAllRows<{ id: string; created_at: string }>(() => supabase.from("payment_plans")
-    .select("*, payments!inner(id, org_id, member_id, amount, paid_amount, status, due_date, member_profiles(full_name, email))")
+  const { data, error } = await fetchAllRows<PlanRow>(() => supabase.from("payment_plans")
+    .select(`id, payment_id, installments, installment_amount, created_at, ${INSTALLMENTS}, payments!inner(id, org_id, member_id, amount, paid_amount, status, due_date, member_profiles(full_name, email))`)
     .eq("payments.org_id", orgId));
   if (error) throw error;
-  return NextResponse.json(data.sort((a, b) => b.created_at.localeCompare(a.created_at)));
+  return NextResponse.json(data
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map(({ payment_plan_installments, ...plan }) => ({ ...plan, schedule: installmentsOf({ payment_plan_installments }) })));
 });
 
 export const POST = orgRoute(
