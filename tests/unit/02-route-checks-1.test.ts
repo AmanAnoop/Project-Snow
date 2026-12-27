@@ -146,7 +146,7 @@ describe("saving a new document version", () => {
   });
 
   it("tells the second of two people who started from the same version", async () => {
-    const answers = await Promise.all([save(1, "mine.pdf"), save(1, "theirs.pdf")]);
+    const answers = await Promise.all([save(1, `${ORG}/mine.pdf`), save(1, `${ORG}/theirs.pdf`)]);
     expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
     const late = answers.find((a) => a.status === 409)!;
     expect(await late.json()).toEqual({ error: "Someone else saved a newer version. Reload to see it, then try again." });
