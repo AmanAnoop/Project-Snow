@@ -32,7 +32,7 @@ CREATE FUNCTION pg_temp.step(n int, f text, g int, p_more text DEFAULT '') RETUR
 SELECT is((SELECT concat_ws(' ', r ->> 'guests', r -> 'door', r ->> 'risk_open', r -> 'settings', r ->> 'keeps_list') FROM pg_temp.of(1, 'party_ready') r), '4 ["Helper"] false null true', 'the social chair sees the list, the door staff and that no rules are set');
 UPDATE events SET risk_level = 'high' WHERE id = 'a3693000-0000-0000-0000-000000000001';
 SELECT is(pg_temp.of(1, 'party_ready') ->> 'risk_open', 'true', 'high risk that nobody signed is still open');
-SELECT is(pg_temp.of(n, f), a, who || ': ' || f) FROM (VALUES (2, 'null'::jsonb, 'a one-night helper'), (3, 'null', 'a plain member'), (5, 'null', 'a suspended officer'), (6, 'null', 'another chapter'), (0, '{"code": "42501"}', 'someone signed out')) v(n, a, who), unnest(ARRAY['party_ready', 'party_report']) f;
+SELECT is(pg_temp.of(n, f), a, who || ': ' || f) FROM (VALUES (2, NULL::jsonb, 'a one-night helper'), (3, NULL, 'a plain member'), (5, NULL, 'a suspended officer'), (6, NULL, 'another chapter'), (0, '{"code": "42501"}', 'someone signed out')) v(n, a, who), unnest(ARRAY['party_ready', 'party_report']) f;
 
 -- ── The night ────────────────────────────────────────────────
 CREATE TEMP TABLE did (what text, id uuid);
