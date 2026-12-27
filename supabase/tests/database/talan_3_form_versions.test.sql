@@ -103,7 +103,7 @@ SELECT is((SELECT string_agg(form_version || CASE WHEN superseded_at IS NULL THE
 
 -- ── A chapter trip's waiver follows the same signature ───────
 INSERT INTO forms (id, org_id, title) VALUES ('a3316000-0000-0000-0000-000000000002', 'a331aaaa-0000-0000-0000-000000000000', 'Trip waiver');
-INSERT INTO greek_travel_trips (id, org_id, name, waiver_form_id) VALUES ('a3317000-0000-0000-0000-000000000001', 'a331aaaa-0000-0000-0000-000000000000', 'Formal', 'a3316000-0000-0000-0000-000000000002');
+INSERT INTO greek_travel_trips (id, org_id, name, start_date, end_date, waiver_form_id) VALUES ('a3317000-0000-0000-0000-000000000001', 'a331aaaa-0000-0000-0000-000000000000', 'Formal', '2027-04-01', '2027-04-03', 'a3316000-0000-0000-0000-000000000002');
 INSERT INTO form_responses (form_id, member_id, responses) VALUES ('a3316000-0000-0000-0000-000000000002', 'a3311000-0000-0000-0000-000000000003', '{}');
 UPDATE forms SET title = 'New trip waiver' WHERE id = 'a3316000-0000-0000-0000-000000000002';
 INSERT INTO greek_trip_rsvps (trip_id, member_id, status) VALUES ('a3317000-0000-0000-0000-000000000001', 'a3311000-0000-0000-0000-000000000003', 'attending');
