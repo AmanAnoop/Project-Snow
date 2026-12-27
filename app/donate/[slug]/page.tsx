@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { CreditCard, Heart } from "lucide-react";
 import toast from "react-hot-toast";
@@ -14,9 +14,14 @@ export default function PublicDonatePage() {
   const searchParams = useSearchParams();
   const slug = params.slug as string;
   const supabase = createClient();
-  const [campaign, setCampaign] = useState<Record<string, unknown> | null>(null);
+  // Each answer is kept with the address it was asked for, so a late one for
+  // another campaign is never shown or given to.
+  const [found, setFound] = useState<{ slug: string; campaign: Record<string, unknown> | null } | null>(null);
+  const loading = found?.slug !== slug;
+  const campaign = loading ? null : found.campaign;
+  const currentSlug = useRef(slug);
+  currentSlug.current = slug;
   const [form, setForm] = useState({ amount: "", donorName: "", donorEmail: "", message: "", isAnonymous: false });
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   /** Null until the server says whether this chapter takes card gifts. */
   const [cards, setCards] = useState<{ slug: string; on: boolean } | null>(null);
@@ -43,6 +48,8 @@ export default function PublicDonatePage() {
   }, [searchParams]);
 
   useEffect(() => {
+    let current = true;
+    setFound(null);
     async function load() {
       const { data } = await supabase
         .from("philanthropy_campaigns")
@@ -50,10 +57,10 @@ export default function PublicDonatePage() {
         .eq("public_page_slug", slug)
         .eq("is_active", true)
         .maybeSingle();
-      setCampaign(data);
-      setLoading(false);
+      if (current) setFound({ slug, campaign: data });
     }
     load();
+    return () => { current = false; };
   }, [supabase, slug]);
 
   async function donateWithCard() {
@@ -73,6 +80,7 @@ export default function PublicDonatePage() {
     });
     setSubmitting(false);
     const data = await res.json();
+    if (currentSlug.current !== slug) return;
     if (!res.ok) {
       toast.error(data.error ?? "Checkout failed");
       return;
@@ -97,12 +105,13 @@ export default function PublicDonatePage() {
     });
     setSubmitting(false);
     const data = await res.json();
+    if (currentSlug.current !== slug) return;
     if (!res.ok) {
       toast.error(data.error ?? "Donation failed");
       return;
     }
     toast.success("Thank you for your donation!");
-    setCampaign({ ...campaign, raised_amount: data.raisedAmount });
+    setFound({ slug, campaign: { ...campaign, raised_amount: data.raisedAmount } });
     setForm({ amount: "", donorName: "", donorEmail: "", message: "", isAnonymous: false });
   }
 
