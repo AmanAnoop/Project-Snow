@@ -42,6 +42,8 @@ INSERT INTO greekmatch_matches (user_a_id, user_b_id) VALUES ('c3110000-0000-000
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-000000000002']::uuid[])), 1::bigint, 'but a match can still be shown');
 RESET ROLE;
+-- No one signed in: this is the database's own change.
+SELECT set_config('request.jwt.claims', '', true);
 UPDATE greekmatch_matches SET user_b_unmatched = true WHERE user_a_id = 'c3110000-0000-0000-0000-000000000001';
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-000000000002']::uuid[])), 0::bigint,
@@ -50,6 +52,7 @@ SELECT is((SELECT count(*) FROM greekmatch_cards(ARRAY['c3110000-0000-0000-0000-
 RESET ROLE;
 UPDATE greekmatch_birthdates SET birth_date = current_date - interval '22 years' WHERE user_id = 'c3110000-0000-0000-0000-000000000003';
 SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"c3110000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT is((SELECT age FROM greekmatch_cards() WHERE user_id = 'c3110000-0000-0000-0000-000000000003'), 22,
   'the age is worked out when the card is read');
 

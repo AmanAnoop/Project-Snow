@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
+import { isSportsWaiverType } from "@/lib/sports-waiver-types";
+import { orgToday, waiverCounts } from "@/lib/waiver-status";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(
@@ -43,6 +45,14 @@ export async function GET(
         answers: last.responses, submittedAt: last.submitted_at, current: last.superseded_at === null,
       };
     }
+  }
+
+  // A team waiver that ended or was taken back is open to sign again, with what was signed before still shown.
+  if (signed?.current && mp && isSportsWaiverType(form.type)) {
+    const { data: waiver, error: waiverError } = await supabase.from("sports_waivers").select("status, expires_at")
+      .eq("org_id", form.org_id).eq("member_id", mp.id).eq("waiver_type", form.type).maybeSingle();
+    if (waiverError) return dbError(waiverError, { where: "forms.fill.waiver", fallback: "Couldn't load this form. Try again." });
+    if (waiver && !waiverCounts(waiver, await orgToday(supabase, form.org_id))) signed.current = false;
   }
 
   return NextResponse.json({ form, alreadySubmitted: Boolean(signed?.current), signed, memberId: mp?.id ?? null });

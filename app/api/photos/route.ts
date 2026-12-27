@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { attachPhotoDisplayUrls } from "@/lib/photo-access";
+import { dbError } from "@/lib/api/errors";
+import { attachPhotoDisplayUrls, OFFERED_FOR_POSTS } from "@/lib/photo-access";
 import { createClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
 import { getMemberRole } from "@/lib/api-org-role";
@@ -39,11 +40,13 @@ export async function GET(request: Request) {
     return NextResponse.json(await withDisplayUrls(supabase, (data ?? []) as Array<{ url?: string; storage_path?: string }>));
   }
 
+  // The whole chapter's photos are listed to choose some for a post.
   if (orgId) {
     const { data, error } = await supabase
       .from("photos")
       .select("id, url, storage_path, caption, uploader_name, created_at, status, album_id")
       .eq("org_id", orgId)
+      .in("status", OFFERED_FOR_POSTS)
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -116,6 +119,7 @@ export async function PATCH(request: Request) {
     if (status === "approved") {
       updates.approved_by = user.id;
       updates.approved_at = new Date().toISOString();
+      if (doNotPost === undefined) updates.do_not_post = false;
       if (isInstagramReady === undefined && perms?.auto_instagram_ready) {
         updates.is_instagram_ready = true;
       }
@@ -127,7 +131,8 @@ export async function PATCH(request: Request) {
   if (alcoholFlagged !== undefined) updates.alcohol_flagged = alcoholFlagged;
 
   const { data, error } = await supabase.from("photos").update(updates).eq("id", photoId).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // The database refuses when someone in the photo asked not to be posted, and says so.
+  if (error) return dbError(error, { where: "photos.PATCH", fallback: "The photo wasn't changed. Try again." });
 
   if (
     status === "approved"
