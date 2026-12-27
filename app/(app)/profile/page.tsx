@@ -13,6 +13,7 @@ import { ProfileForm } from "@/components/profile/profile-form";
 import { PrivacySettings } from "@/components/profile/privacy-settings";
 import { GreekMatchSettings, type GreekMatchFormData } from "@/components/profile/greekmatch-settings";
 import { deleteProfile, setPaused } from "@/components/profile/greekmatch-actions";
+import { aboutFields, aboutValues } from "@/components/profile/greekmatch-about";
 import { GreekMatchPhotos } from "@/components/profile/greekmatch-photos";
 import { AccountSettings } from "@/components/account/account-settings";
 
@@ -56,6 +57,10 @@ export default function ProfilePage() {
   const [gmSection, setGmSection] = useState<GreekMatchFormData>({
     optedIn: false,
     paused: false,
+    bio: "",
+    major: "",
+    graduationYear: "",
+    interests: "",
     displayName: "",
     birthDate: "",
     birthDateSaved: false,
@@ -149,6 +154,7 @@ export default function ProfilePage() {
         setGmSection({
           optedIn: true,
           paused: Boolean(gmRes.data.paused) || gmRes.data.is_active === false,
+          ...aboutFields(gmRes.data),
           displayName: String(gmRes.data.display_name ?? ""),
           birthDate: "",
           birthDateSaved: false,
@@ -276,6 +282,7 @@ export default function ProfilePage() {
       same_org_ok: gmSection.sameOrgOk,
       min_age: parseInt(gmSection.minAge),
       max_age: parseInt(gmSection.maxAge),
+      ...aboutValues(gmSection),
     };
 
     if (!gmSection.birthDateSaved) {
@@ -303,7 +310,7 @@ export default function ProfilePage() {
     if (!userId) return;
     const failure = await deleteProfile(supabase, userId);
     if (failure?.startsWith("Couldn't")) { toast.error(failure); return; }
-    setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [] }));
+    setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [], ...aboutFields({}) }));
     setGmPhotos([]);
     setGmOrgId(null);
     if (failure) toast.error(failure);
