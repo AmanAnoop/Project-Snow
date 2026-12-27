@@ -19,13 +19,14 @@ export async function POST(request: Request) {
   if (!write.ok) return write.response;
 
   try {
-    const { updates, ledger, budget } = await applyBudgetSync(write.db, orgId, budgetId, {
+    const { updates, kept, ledger, budget } = await applyBudgetSync(write.db, orgId, budgetId, {
       actorId: user.id,
     });
 
     return NextResponse.json({
       budget: budget ? normalizeBudgetRecord(budget as Record<string, unknown>) : null,
       updates,
+      kept,
       ledger,
       summary: {
         totalCollected: ledger.totalCollected,
