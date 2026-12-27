@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { photoDisplayUrl } from "@/lib/photo-access";
+import { isHeldBack, photoDisplayUrl } from "@/lib/photo-access";
 
 /** Returns a full-resolution signed URL for saving to camera roll. */
 export async function GET(
@@ -14,11 +14,11 @@ export async function GET(
 
   const { data: photo } = await supabase
     .from("photos")
-    .select("id, org_id, storage_path, url, caption, media_type")
+    .select("id, org_id, storage_path, url, caption, media_type, status, do_not_post, held_for_person")
     .eq("id", photoId)
     .single();
 
-  if (!photo) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!photo || isHeldBack(photo)) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const { data: member } = await supabase
     .from("org_members")
