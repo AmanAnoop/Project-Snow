@@ -55,7 +55,8 @@ export default function ProfilePage() {
   const [gmSection, setGmSection] = useState<GreekMatchFormData>({
     optedIn: false,
     displayName: "",
-    age: "",
+    birthDate: "",
+    birthDateSaved: false,
     gender: "",
     interestedIn: [] as string[],
     showOrgName: true,
@@ -101,6 +102,10 @@ export default function ProfilePage() {
         setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
       }
 
+      // Kept apart from the profile: only its owner can read it.
+      const { data: born } = await supabase.from("greekmatch_birthdates").select("birth_date").eq("user_id", user.id).maybeSingle();
+      const birth = born?.birth_date ? { birthDate: String(born.birth_date), birthDateSaved: true } : null;
+
       if (mpRes.data) {
         const mp = mpRes.data as MemberProfile & { bio?: string; pronouns?: string; interests?: string[]; instagram_url?: string; linkedin_url?: string; twitter_url?: string; profile_visibility?: string };
         setMemberProfile(mp);
@@ -143,7 +148,8 @@ export default function ProfilePage() {
         setGmSection({
           optedIn: true,
           displayName: String(gmRes.data.display_name ?? ""),
-          age: String(gmRes.data.age ?? ""),
+          birthDate: "",
+          birthDateSaved: false,
           gender: String(gmRes.data.gender ?? ""),
           interestedIn: (gmRes.data.interested_in as string[]) ?? [],
           showOrgName: Boolean(gmRes.data.show_org_name ?? true),
@@ -152,6 +158,7 @@ export default function ProfilePage() {
           geoRadius: "25",
           minAge: String(gmRes.data.min_age ?? "18"),
           maxAge: String(gmRes.data.max_age ?? "30"),
+          ...birth,
         });
         const photosRes = await fetch("/api/greekmatch/photos");
         if (photosRes.ok) {
@@ -161,6 +168,7 @@ export default function ProfilePage() {
       } else {
         setGmSection((prev) => ({
           ...prev,
+          ...birth,
           displayName: (mpRes.data as MemberProfile)?.preferred_name ?? (mpRes.data as MemberProfile)?.full_name?.split(" ")[0] ?? "",
         }));
       }
@@ -260,7 +268,6 @@ export default function ProfilePage() {
       user_id: userId,
       org_id: gmOrgId && orgRoles.some((r) => r.org_id === gmOrgId) ? gmOrgId : currentOrg.org_id,
       display_name: gmSection.displayName,
-      age: gmSection.age ? parseInt(gmSection.age) : null,
       gender: gmSection.gender || null,
       interested_in: gmSection.interestedIn,
       show_org_name: gmSection.showOrgName,
@@ -271,6 +278,12 @@ export default function ProfilePage() {
       is_active: true,
       paused: false,
     };
+
+    if (!gmSection.birthDateSaved) {
+      const { error: birthError } = await supabase.rpc("greekmatch_set_birth_date", { p_birth_date: gmSection.birthDate || null });
+      if (birthError) { toast.error(birthError.message); setSaving(false); return; }
+      setGmSection((prev) => ({ ...prev, birthDateSaved: true }));
+    }
 
     const { error } = await supabase.from("greekmatch_profiles").upsert(payload, { onConflict: "user_id" });
     setSaving(false);
