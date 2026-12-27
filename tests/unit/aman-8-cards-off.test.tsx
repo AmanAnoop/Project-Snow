@@ -23,48 +23,48 @@ const payButton = () => screen.queryByRole("button", { name: /^Pay \$/ });
 
 describe("card payments off: no pay button", () => {
   it.each([true, false])("the charge list shows no pay button (own view %s)", (ownView) => {
-    render(<PaymentList ownView={ownView} payments={[charge(), charge({ id: "p2", status: "overdue" })]} stripeCheckoutEnabled={false} onPayStripe={vi.fn()} onCopyParentLink={vi.fn()} />);
+    render(<PaymentList timeZone="America/Chicago" ownView={ownView} payments={[charge(), charge({ id: "p2", status: "overdue" })]} stripeCheckoutEnabled={false} onPayStripe={vi.fn()} onCopyParentLink={vi.fn()} />);
     expect(payButton()).toBeNull();
     expect(screen.getAllByRole("button", { name: "Copy link for a parent" })).toHaveLength(2);
   });
 
   it("the charge list shows the pay button only when cards are on", () => {
-    render(<PaymentList ownView payments={[charge()]} stripeCheckoutEnabled onPayStripe={vi.fn()} />);
+    render(<PaymentList timeZone="America/Chicago" ownView payments={[charge()]} stripeCheckoutEnabled onPayStripe={vi.fn()} />);
     expect(payButton()?.textContent).toBe("Pay $200");
   });
 
   it("a member's charge details say cards are off and show no pay button", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge()} cardsOn={false} />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge()} cardsOn={false} />);
     expect(screen.queryByRole("button", { name: "Pay with card" })).toBeNull();
     expect(screen.getByText("Card payments are off for this chapter right now. Pay your treasurer by cash or check and they will log it.")).toBeTruthy();
   });
 
   it("an officer's charge details point to logging cash or checks", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge()} canManage cardsOn={false} />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge()} canManage cardsOn={false} />);
     expect(screen.queryByRole("button", { name: "Pay with card" })).toBeNull();
     expect(screen.getByText("Card payments are off. Log cash, check or Venmo payments below.")).toBeTruthy();
   });
 
   it("charge details show the pay button when cards are on, and no off line", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge()} cardsOn />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge()} cardsOn />);
     expect(screen.getByRole("button", { name: "Pay with card" })).toBeTruthy();
     expect(screen.queryByText(/Card payments are off/)).toBeNull();
   });
 
   it("charge details say nothing about cards while the status is still loading", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge()} />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge()} />);
     expect(screen.queryByRole("button", { name: "Pay with card" })).toBeNull();
     expect(screen.queryByText(/Card payments are off/)).toBeNull();
   });
 
   it("a charge that is processing shows no pay button and no off line", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge({ processing: true })} cardsOn={false} />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge({ processing: true })} cardsOn={false} />);
     expect(screen.queryByRole("button", { name: "Pay with card" })).toBeNull();
     expect(screen.queryByText(/Card payments are off/)).toBeNull();
   });
 
   it("a paid charge says nothing about cards", () => {
-    render(<PaymentDetailModal open onClose={vi.fn()} orgId="o1" payment={charge({ status: "paid", paid_amount: 200 })} cardsOn={false} />);
+    render(<PaymentDetailModal timeZone="America/Chicago" open onClose={vi.fn()} orgId="o1" payment={charge({ status: "paid", paid_amount: 200 })} cardsOn={false} />);
     expect(screen.queryByText(/Card payments are off/)).toBeNull();
   });
 

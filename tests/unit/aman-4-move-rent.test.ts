@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { can, type Permission, type RoleName } from "@/lib/permissions";
 import {
   describeRent,
   rentChangeForMove,
@@ -42,9 +43,15 @@ async function saveHousingStay(args: { p_stay: Row; p_seen: Row | null }) {
   return { data: row.id, error: null };
 }
 
+/** has_permission() as the database answers it for this person: their role, and only while active. */
+const hasPermission = (args: Row) => {
+  const me = (tables.org_members ?? []).find((m) => m.org_id === args.p_org_id && m.user_id === signedIn && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
+  return { data: Boolean(me) && can(String(me!.role) as RoleName, args.p_permission as Permission), error: null };
+};
+
 function fakeSupabase() {
   return {
-    rpc: async (_name: string, args: never) => saveHousingStay(args),
+    rpc: async (name: string, args: never) => (name === "has_permission" ? hasPermission(args) : saveHousingStay(args)),
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
     from(table: string) {
       const tests: Array<(r: Row) => boolean> = [];

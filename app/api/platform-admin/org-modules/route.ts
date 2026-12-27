@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requirePlatformAdmin } from "@/lib/platform-admin-auth";
 import { DEFAULT_FEATURE_FLAGS, ORG_MODULES_SETTINGS_KEY } from "@/lib/platform-feature-flags";
@@ -30,7 +31,7 @@ export async function PATCH(request: Request) {
     .select("id, settings")
     .eq("id", orgId)
     .maybeSingle();
-  if (loadErr) return NextResponse.json({ error: loadErr.message }, { status: 500 });
+  if (loadErr) return dbError(loadErr, { where: "platform-admin.org-modules.PATCH" });
   if (!org) return NextResponse.json({ error: "Organization not found" }, { status: 404 });
 
   const settings = (org.settings && typeof org.settings === "object" ? org.settings : {}) as Record<string, unknown>;
@@ -42,7 +43,7 @@ export async function PATCH(request: Request) {
     .from("organizations")
     .update({ settings: { ...settings, [ORG_MODULES_SETTINGS_KEY]: next } })
     .eq("id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "platform-admin.org-modules.PATCH" });
 
   const { data: { user } } = await supabase.auth.getUser();
   await service.from("audit_logs").insert({

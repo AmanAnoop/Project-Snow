@@ -20,12 +20,6 @@ export function canManageTrip(role: RoleName | string | null | undefined): boole
   return can(role as RoleName, "manage_travel") || can(role as RoleName, "edit_roster");
 }
 
-/** Who manages forms (signers, reminders, exports). Same rule as /api/forms/remind. */
-export function canManageForms(role: RoleName | string | null | undefined): boolean {
-  if (!role) return false;
-  return can(role as RoleName, "manage_org_settings") || can(role as RoleName, "manage_documents");
-}
-
 /** Role-only version, for the page. The routes ask the database for manage_study_hours. */
 export function canManageStudyHours(role: RoleName | string | null | undefined): boolean {
   if (!role) return false;
