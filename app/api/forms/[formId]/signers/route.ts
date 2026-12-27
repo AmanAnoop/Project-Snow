@@ -8,7 +8,8 @@ import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createNotification } from "@/lib/notifications";
 import { logActivity } from "@/lib/activity";
 import { formatInZone } from "@/lib/datetime";
-import { FORM_MANAGERS } from "@/lib/form-signers";
+import { logError } from "@/lib/api/errors";
+import { FORM_MANAGERS, reminderOutcome } from "@/lib/form-signers";
 
 type Ctx = { params: Promise<{ formId: string }> };
 
@@ -46,10 +47,10 @@ export async function POST(request: Request, { params }: Ctx) {
     const why = report.event ? ` for ${report.event.title}` : "";
 
     let reminded = 0;
-    let skipped = 0;
+    let noAccount = 0;
     for (const person of report.notSigned) {
       if (!person.userId) {
-        skipped += 1;
+        noAccount += 1;
         continue;
       }
       const { error } = await createNotification(supabase, {
@@ -60,9 +61,11 @@ export async function POST(request: Request, { params }: Ctx) {
         body: `Please sign "${report.form.title}"${why}.${due}`,
         link: `/forms/${report.form.id}/fill`,
       });
-      if (error) skipped += 1;
+      if (error) logError("forms.signers.remind", error);
       else reminded += 1;
     }
+    const owing = report.notSigned.length;
+    const { failed, message } = reminderOutcome({ owing, reminded, noAccount });
 
     await logActivity(supabase, {
       orgId,
@@ -73,12 +76,7 @@ export async function POST(request: Request, { params }: Ctx) {
       summary: `reminded ${reminded} member${reminded === 1 ? "" : "s"} to sign "${report.form.title}"`,
     });
 
-    return NextResponse.json({
-      reminded,
-      skipped,
-      message: report.notSigned.length === 0
-        ? "Everyone has signed."
-        : `Reminded ${reminded} member${reminded === 1 ? "" : "s"}${skipped ? ` (${skipped} without an account)` : ""}.`,
-    });
+    if (failed > 0 && reminded === 0) return NextResponse.json({ error: message, owing, reminded, failed, noAccount }, { status: 502 });
+    return NextResponse.json({ owing, reminded, failed, noAccount, message });
   })(request);
 }

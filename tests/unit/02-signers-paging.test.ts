@@ -10,6 +10,8 @@ let pages: Record<string, number>;
 /** Fails this table's read number `page` (1 is the first page). */
 let failAt: { table: string; page: number } | null;
 const notified = vi.hoisted(() => [] as string[]);
+/** People whose reminder can't be delivered. */
+const unreachable = vi.hoisted(() => new Set<string>());
 
 /** Like the hosted project: at most 1,000 rows for each query, whatever is asked, and no error about the rest. */
 const client = {
@@ -43,7 +45,11 @@ const client = {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client, createServiceClient: async () => client }));
 vi.mock("@/lib/org-time-zone", () => ({ loadOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/notifications", () => ({
-  createNotification: async (_client: unknown, n: { userId: string }) => { notified.push(n.userId); return { error: null }; },
+  createNotification: async (_client: unknown, n: { userId: string }) => {
+    if (unreachable.has(n.userId)) return { error: { message: "not delivered" } };
+    notified.push(n.userId);
+    return { error: null };
+  },
 }));
 vi.mock("@/lib/activity", () => ({ logActivity: async () => {} }));
 import * as signers from "@/app/api/forms/[formId]/signers/route";
@@ -63,6 +69,7 @@ beforeEach(() => {
   pages = {};
   failAt = null;
   notified.length = 0;
+  unreachable.clear();
   vi.spyOn(console, "error").mockImplementation(() => {});
   const everyone = Array.from({ length: MEMBERS }, (_, n) => n);
   const signed = everyone.slice(0, LAST);
@@ -142,5 +149,55 @@ describe("a read that fails is an error, never a shorter list", () => {
     failAt = { table, page };
     expect((await remindAll(post())).status).toBe(500);
     expect(notified).toEqual([]);
+  });
+});
+
+describe.each([
+  ["all required forms", () => remindAll(post())],
+  ["one form", () => signers.POST(post(), params(CHAPTER_FORM))],
+])("what an officer hears after reminding for %s", (_what, remind) => {
+  /** Members 0, 1 and 2 haven't signed. */
+  const owe = () => { tables.form_responses = tables.form_responses.filter((r) => !["m-00000", "m-00001", "m-00002"].includes(String(r.member_id))); };
+  const member = (n: number) => tables.member_profiles[n];
+  beforeEach(() => {
+    // The last member has signed here, so three people owe the form at most.
+    tables.form_responses.push({ id: "a-last", form_id: CHAPTER_FORM, member_id: id("m", LAST), responses: {}, submitted_at: "2026-12-01" });
+  });
+
+  it("everyone is done only when nobody owes a form", async () => {
+    const res = await remind();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ owing: 0, reminded: 0, failed: 0, message: "Everyone has filled in their forms." });
+  });
+
+  it("all of them were reminded", async () => {
+    owe();
+    expect(await (await remind()).json()).toMatchObject({ owing: 3, reminded: 3, failed: 0, message: "Reminded 3 people." });
+  });
+
+  it("some reminders didn't go out", async () => {
+    owe();
+    unreachable.add(id("u", 0));
+    const res = await remind();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ owing: 3, reminded: 2, failed: 1, message: "Reminded 2 people. 1 person couldn't be reminded. Try again." });
+  });
+
+  it("no reminder went out", async () => {
+    owe();
+    for (const n of [0, 1, 2]) unreachable.add(id("u", n));
+    const res = await remind();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: "No reminders were sent. 3 people couldn't be reminded. Try again.", owing: 3, reminded: 0, failed: 3 });
+  });
+
+  it("someone who owes a form has no account", async () => {
+    owe();
+    member(1).user_id = null;
+    expect(await (await remind()).json()).toMatchObject({ owing: 3, reminded: 2, noAccount: 1, failed: 0, message: "Reminded 2 people. 1 person still owes a form but has no account yet." });
+    for (const n of [0, 2]) member(n).user_id = null;
+    const res = await remind();
+    expect(res.status).toBe(200);
+    expect((await res.json()).message).toBe("3 people still owe a form but have no account yet.");
   });
 });

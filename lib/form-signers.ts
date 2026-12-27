@@ -97,6 +97,18 @@ export function formSigners(input: {
   return { audience, signed: signed.sort(byName), notSigned: notSigned.sort(byName) };
 }
 
+/** What sending reminders came to, for the officer who pressed the button. `owing` counts everyone who still has a form to fill in. */
+export function reminderOutcome(n: { owing: number; reminded: number; noAccount: number }): { failed: number; message: string } {
+  const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
+  const failed = n.owing - n.reminded - n.noAccount;
+  if (n.owing === 0) return { failed, message: "Everyone has filled in their forms." };
+  const waiting = [
+    failed ? `${people(failed)} couldn't be reminded. Try again.` : "",
+    n.noAccount ? `${people(n.noAccount)} still ${n.noAccount === 1 ? "owes" : "owe"} a form but ${n.noAccount === 1 ? "has" : "have"} no account yet.` : "",
+  ].filter(Boolean);
+  return { failed, message: [n.reminded ? `Reminded ${people(n.reminded)}.` : failed ? "No reminders were sent." : "", ...waiting].filter(Boolean).join(" ") };
+}
+
 /** The due date has passed in the chapter's zone (the whole day is over). */
 export function isFormOverdue(
   form: { due_date?: string | null },
