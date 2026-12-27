@@ -32,7 +32,7 @@ export function InterestsEditor({ memberId, initialInterests, title = "Your inte
 
   return (
     <Card>
-      <CardHeader title={title} description="Used for PNM–brother rush matching (comma-separated)" />
+      <CardHeader title={title} description="Used to match members with recruits. Separate them with commas." />
       <Input
         label="Interests"
         value={text}

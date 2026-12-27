@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { logError } from "@/lib/api/errors";
+import { takeAway } from "@/app/api/greekmatch/photo-files";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 
 export async function GET() {
@@ -36,7 +38,6 @@ export async function POST(request: Request) {
       user_id: user.id,
       org_id: membership.orgId,
       display_name: body.displayName,
-      age: body.age ? parseInt(body.age) : null,
       bio: body.bio ?? null,
       gender: body.gender ?? null,
       interested_in: body.interestedIn ?? [],
@@ -46,8 +47,7 @@ export async function POST(request: Request) {
       same_org_ok: body.sameOrgOk ?? false,
       min_age: parseInt(body.minAge ?? "18"),
       max_age: parseInt(body.maxAge ?? "30"),
-      is_active: true,
-      paused: false,
+      // Not paused or is_active: a save keeps a pause, and new rows start on.
     }, { onConflict: "user_id" })
     .select()
     .single();
@@ -65,8 +65,9 @@ export async function PATCH(request: Request) {
   const updates: Record<string, unknown> = {};
   if (body.photos !== undefined) updates.photos = body.photos;
   if (body.bio !== undefined) updates.bio = body.bio;
-  if (body.paused !== undefined) updates.paused = body.paused;
-  if (body.isActive !== undefined) updates.is_active = body.isActive;
+  // Pausing only: resuming has its own step that checks eligibility.
+  if (body.paused === true) updates.paused = true;
+  if (body.isActive === false) updates.is_active = false;
 
   const { data, error } = await supabase
     .from("greekmatch_profiles")
@@ -77,4 +78,30 @@ export async function PATCH(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
+}
+
+/**
+ * Deletes the signed-in person's GreekMatch profile. What an open report needs
+ * is kept (migration 333), and the answer does not say which happened.
+ */
+export async function DELETE() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const failed = (error: unknown) => {
+    logError("greekmatch.profiles.delete", error);
+    return NextResponse.json({ error: "Couldn't delete your GreekMatch profile. Try again." }, { status: 502 });
+  };
+  const service = await createServiceClient();
+  const { data: keep, error } = await service.rpc("greekmatch_leave", { p_user: user.id });
+  if (error) return failed(error);
+
+  const folder = `greekmatch/${user.id}`;
+  const files = await service.storage.from("photos").list(folder, { limit: 1000 });
+  if (files.error) return failed(files.error);
+  const paths = (files.data ?? []).map((f) => `${folder}/${f.name}`);
+  const problem = await takeAway(service, paths, Boolean(keep));
+  if (problem) return failed(problem);
+  return NextResponse.json({ deleted: true });
 }

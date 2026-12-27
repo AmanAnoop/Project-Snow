@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { photoDisplayUrl } from "@/lib/photo-access";
+import { hasAnyPermission } from "@/app/api/events/permission-check";
+import { isHeldBack, photoDisplayUrl } from "@/lib/photo-access";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -28,12 +29,16 @@ export async function GET(request: Request) {
 
   const { data: photo, error } = await supabase
     .from("photos")
-    .select("id, url, storage_path, org_id, status, is_officer_only")
+    .select("id, url, storage_path, org_id, status, is_officer_only, do_not_post, held_for_person")
     .eq("id", photoId)
     .eq("org_id", orgId)
     .maybeSingle();
 
   if (error || !photo) {
+    return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+  }
+
+  if (isHeldBack(photo) && await hasAnyPermission(supabase, orgId, ["approve_photos", "manage_events"]) !== true) {
     return NextResponse.json({ error: "Photo not found" }, { status: 404 });
   }
 

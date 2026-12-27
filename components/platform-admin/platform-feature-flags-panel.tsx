@@ -3,15 +3,8 @@
 import { useEffect, useState } from "react";
 import { Save, ToggleLeft } from "lucide-react";
 import toast from "react-hot-toast";
+import { featureName } from "@/lib/chapter-features";
 import { Badge, Button, Card, CardHeader } from "@/components/ui";
-
-const FLAG_LABELS: Record<string, string> = {
-  greekmatch: "GreekMatch",
-  interchapter: "Interchapter",
-  ai_assistant: "AI Assistant",
-  stripe_payments: "Stripe payments",
-  social_content_pack: "Social content pack export",
-};
 
 export function PlatformFeatureFlagsPanel() {
   const [flags, setFlags] = useState<Record<string, boolean>>({});
@@ -52,7 +45,7 @@ export function PlatformFeatureFlagsPanel() {
     <Card>
       <CardHeader
         title="Feature flags"
-        description="Toggle product modules platform-wide. Changes apply on next request for gated routes."
+        description="The platform's own switches. A new feature also needs to be turned on for each chapter: open the chapter under Organizations, then Features."
         action={
           <Button size="sm" icon={<Save size={14} />} loading={saving} onClick={save}>
             Save flags
@@ -67,7 +60,7 @@ export function PlatformFeatureFlagsPanel() {
           >
             <div className="flex items-center gap-2">
               <ToggleLeft size={18} className={on ? "text-greek-600" : "text-muted-foreground"} />
-              <span className="text-sm font-medium">{FLAG_LABELS[key] ?? key}</span>
+              <span className="text-sm font-medium">{featureName(key)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Badge label={on ? "On" : "Off"} color={on ? "green" : "gray"} />

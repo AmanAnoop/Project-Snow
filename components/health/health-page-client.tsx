@@ -1,5 +1,7 @@
 "use client";
 
+import { getProductId } from "@/lib/org-product";
+import { useOrg } from "@/hooks/use-org";
 import { useState } from "react";
 import { Heart, RefreshCw, TrendingUp } from "lucide-react";
 import {
@@ -71,13 +73,14 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
     }
   }
 
+  const { orgType } = useOrg();
   const healthMeta = healthScoreLabel(composite);
   const needsWork = metricsNeedingWork(meta);
 
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Health Score"
+        title={{ greek: "Chapter health", sports: "Team health", club: "Club health", university: "Health" }[getProductId(orgType)]}
         action={
           <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} onClick={refresh} loading={refreshing}>
             Refresh
@@ -141,7 +144,7 @@ export function HealthPageClient({ orgId, initial }: HealthPageClientProps) {
                     )}
                   </div>
                   {m.hasData ? (
-                    <ProgressBar value={m.score} color={m.score >= 80 ? "green" : m.score >= 60 ? "yellow" : "red"} size="md" />
+                    <ProgressBar ariaLabel={`${labels[key]} score`} value={m.score} color={m.score >= 80 ? "green" : m.score >= 60 ? "yellow" : "red"} size="md" />
                   ) : (
                     <p className="text-xs text-muted-foreground">{m.detail ?? "Add chapter activity to measure this"}</p>
                   )}
