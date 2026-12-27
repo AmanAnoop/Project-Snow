@@ -36,7 +36,6 @@ export async function POST(request: Request) {
       user_id: user.id,
       org_id: membership.orgId,
       display_name: body.displayName,
-      age: body.age ? parseInt(body.age) : null,
       bio: body.bio ?? null,
       gender: body.gender ?? null,
       interested_in: body.interestedIn ?? [],

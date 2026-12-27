@@ -20,6 +20,8 @@ INSERT INTO org_members (org_id, user_id, role, status) VALUES
   ('dddddddd-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-000000000002', 'general_member', 'active'),
   ('dddddddd-0000-0000-0000-00000000000a', 'd0000000-0000-0000-0000-000000000003', 'general_member', 'active'),
   ('dddddddd-0000-0000-0000-00000000000b', 'd0000000-0000-0000-0000-000000000004', 'general_member', 'active');
+INSERT INTO greekmatch_birthdates (user_id, birth_date)
+SELECT ('d0000000-0000-0000-0000-00000000000' || g)::uuid, current_date - interval '21 years' FROM generate_series(1, 3) g;
 INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age) VALUES
   ('d0000000-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-00000000000a', 'A', 21),
   ('d0000000-0000-0000-0000-000000000002', 'dddddddd-0000-0000-0000-00000000000a', 'B', 21),

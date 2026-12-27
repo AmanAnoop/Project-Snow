@@ -10,7 +10,9 @@ import {
 export interface GreekMatchFormData {
   optedIn: boolean;
   displayName: string;
-  age: string;
+  /** yyyy-mm-dd. Saved once; `birthDateSaved` says whether it has been. */
+  birthDate: string;
+  birthDateSaved: boolean;
   gender: string;
   interestedIn: string[];
   showOrgName: boolean;
@@ -89,12 +91,12 @@ export function GreekMatchSettings({
                   onChange={(e) => onChange({ displayName: e.target.value })}
                 />
                 <Input
-                  label="Age"
-                  type="number"
-                  placeholder="21"
-                  hint="Must be 18+"
-                  value={form.age}
-                  onChange={(e) => onChange({ age: e.target.value })}
+                  label="Date of birth"
+                  type="date"
+                  hint={form.birthDateSaved ? "Saved. Contact TouseOS to correct it." : "You must be 18 or older. Only your age is shown."}
+                  disabled={form.birthDateSaved}
+                  value={form.birthDate}
+                  onChange={(e) => onChange({ birthDate: e.target.value })}
                 />
               </div>
 
@@ -171,7 +173,7 @@ export function GreekMatchSettings({
           <Button
             onClick={onSave}
             loading={saving}
-            disabled={!form.displayName || !form.gender || form.interestedIn.length === 0}
+            disabled={!form.displayName || !form.birthDate || !form.gender || form.interestedIn.length === 0}
             className="w-full bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600"
             icon={<Heart size={14} className="fill-white" />}
           >
@@ -187,10 +189,13 @@ export function GreekMatchSettings({
                 <label className="text-sm font-medium">Display name</label>
                 <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={form.displayName} onChange={(e) => onChange({ displayName: e.target.value })} />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium">Age</label>
-                <input type="number" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={form.age} onChange={(e) => onChange({ age: e.target.value })} />
-              </div>
+              <Input
+                label="Date of birth"
+                type="date"
+                disabled={form.birthDateSaved}
+                value={form.birthDate}
+                onChange={(e) => onChange({ birthDate: e.target.value })}
+              />
             </div>
 
             <div className="mt-4">
