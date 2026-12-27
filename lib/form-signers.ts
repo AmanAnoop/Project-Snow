@@ -1,3 +1,5 @@
+import type { Permission } from "@/lib/permissions";
+
 /**
  * Who has to sign a form, who has, and whether it is overdue.
  *
@@ -13,6 +15,9 @@
  */
 
 import { isPastDateKey } from "@/lib/datetime";
+
+/** Any one of these, from a role or a seat, manages forms: who has signed, reminders and exports. */
+export const FORM_MANAGERS = ["manage_forms", "manage_org_settings", "manage_documents"] as const satisfies readonly [Permission, ...Permission[]];
 
 export type FormAudience = "event" | "chapter" | "none";
 

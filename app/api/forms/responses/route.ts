@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
-import { getMemberRole } from "@/lib/api-org-role";
-import { canManageForms } from "@/lib/travel-access";
+import { requireAnyPermission } from "@/lib/api-org-role";
+import { dbError } from "@/lib/api/errors";
+import { hiddenAnswer } from "@/lib/api/hidden-rows";
 import { csvRow } from "@/lib/csv";
-import { responsesCsvRows } from "@/lib/form-signers";
+import { FORM_MANAGERS, responsesCsvRows } from "@/lib/form-signers";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -36,16 +37,20 @@ export async function GET(request: Request) {
       .from("form_responses")
       .select("form_id, member_id, responses, signature, submitted_at, member_profiles(full_name, email)")
       .eq("form_id", formId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "forms.responses.GET" });
 
     if (!exportCsv) {
       return NextResponse.json({ responses: data ?? [] });
     }
 
     // Exports are for officers (members only ever see their own response anyway).
-    if (!canManageForms(await getMemberRole(supabase, user.id, orgId))) {
-      return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-    }
+    const denied = await requireAnyPermission(supabase, orgId, FORM_MANAGERS);
+    if (denied) return denied;
+    // Someone let in by a seat may not see every answer. A file with some missing would look complete.
+    const service = await createServiceClient();
+    const all = await service.from("form_responses").select("form_id", { count: "exact", head: true }).eq("form_id", formId);
+    if (all.error) return dbError(all.error, { where: "forms.responses.export", fallback: "Couldn't make the file. Try again." });
+    if ((data ?? []).length < (all.count ?? 0)) return hiddenAnswer();
 
     const fields = (form.fields as Array<{ id: string; label: string; type?: string }>) ?? [];
     const table = responsesCsvRows({
@@ -74,7 +79,7 @@ export async function GET(request: Request) {
   }
 
   const { data, error } = await supabase.from("form_responses").select("form_id").in("form_id", formIds);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "forms.responses.counts" });
 
   const counts: Record<string, number> = {};
   for (const row of data ?? []) {
@@ -137,7 +142,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "forms.responses.POST", fallback: "Your answers weren't saved. Try again." });
 
   const completed = (member.forms_completed ?? 0) + 1;
   // forms_completed is protected from member sessions by a database trigger.

@@ -1,23 +1,26 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireAnyPermission } from "@/lib/api-org-role";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageForms } from "@/lib/travel-access";
+import { createServiceClient } from "@/lib/supabase/server";
 import { loadFormSigners } from "@/lib/form-signers-server";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createNotification } from "@/lib/notifications";
 import { logActivity } from "@/lib/activity";
 import { formatInZone } from "@/lib/datetime";
+import { FORM_MANAGERS } from "@/lib/form-signers";
 
 type Ctx = { params: Promise<{ formId: string }> };
 
 /** Officers: who has signed this form and who still needs to. */
 export async function GET(request: Request, { params }: Ctx) {
   const { formId } = await params;
-  return orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId, role }) => {
-    if (!canManageForms(role)) return jsonError("Officer access required", 403);
+  return orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
+    const denied = await requireAnyPermission(supabase, orgId, FORM_MANAGERS);
+    if (denied) return denied;
     if (!uuid.safeParse(formId).success) return jsonError("Form not found", 404);
     const timeZone = await loadOrgTimeZone(supabase, orgId);
-    const report = await loadFormSigners(supabase, orgId, formId, timeZone);
+    const report = await loadFormSigners(supabase, await createServiceClient(), orgId, formId, timeZone);
     if (!report) return jsonError("Form not found", 404);
     return NextResponse.json(report);
   })(request);
@@ -26,11 +29,12 @@ export async function GET(request: Request, { params }: Ctx) {
 /** Officers: send an in-app reminder to everyone who still needs to sign. */
 export async function POST(request: Request, { params }: Ctx) {
   const { formId } = await params;
-  return orgRoute({ body: z.object({ orgId: uuid }) }, async ({ supabase, user, orgId, role }) => {
-    if (!canManageForms(role)) return jsonError("Officer access required", 403);
+  return orgRoute({ body: z.object({ orgId: uuid }) }, async ({ supabase, user, orgId }) => {
+    const denied = await requireAnyPermission(supabase, orgId, FORM_MANAGERS);
+    if (denied) return denied;
     if (!uuid.safeParse(formId).success) return jsonError("Form not found", 404);
     const timeZone = await loadOrgTimeZone(supabase, orgId);
-    const report = await loadFormSigners(supabase, orgId, formId, timeZone);
+    const report = await loadFormSigners(supabase, await createServiceClient(), orgId, formId, timeZone);
     if (!report) return jsonError("Form not found", 404);
     if (report.audience === "none") {
       return jsonError("This form isn't required, so nobody needs a reminder.", 400);

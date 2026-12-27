@@ -2,19 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { logError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageStripeConnect } from "@/lib/finance-access";
-import { requires } from "@/lib/finance-permissions";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { isStripeConnectEnabled } from "@/lib/stripe-connect";
 import { syncOrgStripeConnectSettings } from "@/lib/stripe-connect-sync";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const POST = orgRoute(
-  { body: z.object({ orgId: uuid }), authorize: (ctx) => canManageStripeConnect(ctx.role) && requires("view_payments")(ctx) },
+  { body: z.object({ orgId: uuid }), permission: "view_payments" },
   async ({ user, orgId }) => {
     await ensurePlatformSecretsLoaded();
     if (!isStripeConnectEnabled()) return jsonError("Card payments are not set up on TouseOS yet.", 503);
-    // Stripe details are written by the server only; the role was checked above.
+    // Stripe details are written by the server only; the permission was checked above.
     const service = await createServiceClient();
     const { data: org, error } = await service.from("organizations").select("stripe_account_id").eq("id", orgId).maybeSingle();
     if (error) throw error;

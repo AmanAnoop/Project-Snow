@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageForms } from "@/lib/travel-access";
-import { formSigners, isFormOverdue } from "@/lib/form-signers";
+import { requireAnyPermission } from "@/lib/api-org-role";
+import { orgRoute, uuid } from "@/lib/api/org-route";
+import { createServiceClient } from "@/lib/supabase/server";
+import { FORM_MANAGERS, formSigners, isFormOverdue } from "@/lib/form-signers";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 
 /**
  * Officers: signed / still-to-sign counts for every required or event form,
  * and whether each is overdue in the chapter's time zone.
  */
-export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId, role }) => {
-  if (!canManageForms(role)) return jsonError("Officer access required", 403);
+export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
+  const denied = await requireAnyPermission(supabase, orgId, FORM_MANAGERS);
+  if (denied) return denied;
   const timeZone = await loadOrgTimeZone(supabase, orgId);
 
   const { data: forms } = await supabase
@@ -21,13 +23,18 @@ export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supa
   if (tracked.length === 0) return NextResponse.json({ forms: {} });
 
   const eventIds = [...new Set(tracked.map((f) => f.event_id).filter(Boolean))] as string[];
+  // The server reads who has answered, never what, so the counts are the whole chapter's.
+  const service = await createServiceClient();
   const [members, responses, going] = await Promise.all([
     supabase.from("member_profiles").select("id, full_name, user_id, membership_status").eq("org_id", orgId),
-    supabase.from("form_responses").select("form_id, member_id").in("form_id", tracked.map((f) => f.id)),
+    service.from("form_responses").select("form_id, member_id").in("form_id", tracked.map((f) => f.id)),
     eventIds.length
       ? supabase.from("event_rsvps").select("event_id, member_id").in("event_id", eventIds).eq("status", "going")
       : Promise.resolve({ data: [] as Array<{ event_id: string; member_id: string | null }> }),
   ]);
+
+  const failed = members.error ?? responses.error;
+  if (failed) throw failed;
 
   const memberRows = (members.data ?? []).map((m) => ({
     id: String(m.id), full_name: String(m.full_name ?? ""), membership_status: (m.membership_status as string | null) ?? null,
