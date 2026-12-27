@@ -2,7 +2,7 @@ import { estimateWaitMinutes } from "@/lib/rides/wait";
 import { fallbackDriveMinutes } from "@/lib/rides/match";
 import { DEFAULT_RIDE_SETTINGS, type RideSettings } from "@/lib/rides/settings";
 
-export type RideStatus = "waiting" | "assigned" | "arrived" | "picked_up" | "dropped_off" | "cancelled" | "no_show";
+export type RideStatus = "waiting" | "assigned" | "arrived" | "picked_up" | "dropped_off" | "cancelled" | "no_show" | "unfinished";
 
 /** What ride_status() answers. The line stays on the server. */
 export interface RideStatusRow {
@@ -13,6 +13,8 @@ export interface RideStatusRow {
   status: RideStatus;
   name: string | null;
   group_size: number;
+  /** Their own, while the ride is open. Only this ride's key reads it. */
+  address?: string | null;
   requested_at: string;
   arrived_at: string | null;
   pickup_address: string;
@@ -30,6 +32,8 @@ export interface RiderView {
   pickup: string;
   name: string | null;
   groupSize: number;
+  /** Where this ride goes, while it is open. */
+  address: string | null;
   arrivedAt: string | null;
   officerPhone: string | null;
   lastCall: boolean;
@@ -52,7 +56,7 @@ export interface CarPlace { lat: number; lng: number; seen_at: string; pickup_la
 export function riderView(row: RideStatusRow, now = Date.now(), settings: RideSettings = DEFAULT_RIDE_SETTINGS, car: CarPlace | null = null): RiderView {
   const cars = (row.line?.cars ?? []).map((car) => ({ seats: car.seats, backInMinutes: car.back_at ? (Date.parse(car.back_at) - now) / 60_000 : 0 }));
   return {
-    status: row.status, eventTitle: row.event_title, pickup: row.pickup_address, name: row.name, groupSize: row.group_size,
+    status: row.status, eventTitle: row.event_title, pickup: row.pickup_address, name: row.name, groupSize: row.group_size, address: row.address ?? null,
     arrivedAt: row.arrived_at, officerPhone: row.officer_phone, lastCall: row.last_call,
     waitMinutes: row.line ? estimateWaitMinutes({ ridersAhead: row.line.riders_ahead, groupSize: row.group_size, cars, tripMinutes: settings.tripMinutes }) : null,
     carFits: cars.length === 0 || cars.some((car) => car.seats >= row.group_size),

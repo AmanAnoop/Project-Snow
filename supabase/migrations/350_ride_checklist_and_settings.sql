@@ -9,7 +9,9 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_note constant text := 'Safe Rides is on for this event, with an approved driver.';
 BEGIN
-  IF public.ride_is_open(p_event_id) AND EXISTS (SELECT 1 FROM public.ride_drivers d WHERE d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL) THEN
+  IF public.ride_is_open(p_event_id) AND EXISTS (
+    SELECT 1 FROM public.ride_drivers d JOIN public.ride_events v ON v.event_id = d.event_id
+    WHERE d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id)) THEN
     UPDATE public.risk_checklist_items i SET done = true, proof_note = v_note, completed_by = (SELECT auth.uid()), completed_at = now()
     FROM public.risk_checklists c
     WHERE c.id = i.checklist_id AND c.event_id = p_event_id AND c.template_model AND i.key = 'transportation' AND NOT i.done AND coalesce(btrim(i.proof_note), '') IN ('', v_note);
@@ -44,7 +46,7 @@ $$;
 DROP TRIGGER IF EXISTS risk_checklist_items_rides ON public.risk_checklist_items;
 CREATE TRIGGER risk_checklist_items_rides AFTER INSERT ON public.risk_checklist_items FOR EACH ROW WHEN (NEW.key = 'transportation' AND NOT NEW.done) EXECUTE FUNCTION public.ride_checklist_added();
 
--- The feature turned off, or the event called off or moved: looked at again by the job that runs every 30 minutes.
+-- The feature turned off, the event called off or moved, or a driver off the roster: looked at again by the job that runs every 30 minutes.
 CREATE OR REPLACE FUNCTION public.ride_check_checklists()
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_event uuid; v_count integer := 0;

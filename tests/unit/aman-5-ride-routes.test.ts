@@ -10,7 +10,7 @@ let answers: Record<string, unknown>;
 let errors: Record<string, { code: string; message: string }>;
 let asked: Array<{ fn: string; args: Record<string, unknown> }>;
 const minutes = vi.hoisted(() => ({ away: null as number | null }));
-vi.mock("@/lib/rate-limit", async (real) => ({ ...(await real<object>()), limitRequest: async () => null, limitKey: async () => null }));
+vi.mock("@/lib/rate-limit", async (real) => ({ ...(await real<object>()), limitRequest: async () => null, limitKey: async () => null, limitSpent: async () => null }));
 vi.mock("@/lib/platform-secrets", () => ({ ensurePlatformSecretsLoaded: async () => {}, getPlatformSecretSync: () => undefined }));
 vi.mock("@/lib/rides/matrix", () => ({ loadRideDurations: async () => (minutes.away === null ? [] : [[0, minutes.away], [minutes.away, 0]]) }));
 vi.mock("@/lib/supabase/server", () => {
@@ -98,6 +98,16 @@ describe("asking for a ride, signed out", () => {
   it.each([["a phone without an area code", { phone: "010-0010" }], ["no name", { name: " " }], ["13 people", { groupSize: 13 }], ["half a point", { lat: undefined }], ["a weak key", { ride: "short" }], ["two ways in", { code: "ABC234" }]])("refuses %s", async (_what, over) => {
     expect((await askRide(send({ ...ask, ...over }))).status).toBe(400);
     expect(asked.some((a) => a.fn === "ride_request")).toBe(false);
+  });
+  it("takes a friend without a phone, and only a friend", async () => {
+    expect((await askRide(send({ ...ask, phone: "", forSomeoneElse: true }))).status).toBe(201);
+    expect(asked.find((a) => a.fn === "ride_request")!.args).toMatchObject({ p_phone: null, p_for_someone_else: true });
+    expect((await askRide(send({ ...ask, phone: "" }))).status).toBe(400);
+  });
+  it("an edited try under the same key is told about the first ride, not confirmed", async () => {
+    errors.ride_request = { code: "RD409", message: "You already asked for a ride. Keep it, or cancel it to change it." };
+    const res = await askRide(send(ask));
+    expect([res.status, await res.json()]).toEqual([409, { error: errors.ride_request.message, already: true }]);
   });
   it("passes on the database's own words", async () => {
     errors.ride_request = { code: "P0001", message: "There is already a ride open for this number. Open it on the phone that asked, or ask an officer." };
@@ -214,8 +224,8 @@ describe("driving", () => {
 describe("signed out, with a link", () => {
   it("a group's contact gets the totals, or nothing", async () => {
     expect((await groupTotals(send({ token: TOKEN }))).status).toBe(404);
-    answers.ride_group_totals = { label: "Theta", waiting: 2 };
-    expect(await (await groupTotals(send({ token: TOKEN }))).json()).toEqual({ label: "Theta", waiting: 2 });
+    answers.ride_group_totals = { waiting: 2, on_the_way: 1, home: 0 };
+    expect(await (await groupTotals(send({ token: TOKEN }))).json()).toEqual({ waiting: 2, on_the_way: 1, home: 0 });
     expect(asked[0].args).toEqual({ p_link_hash: hashRideSecret(TOKEN) });
   });
   it("an outside driver offers with the link, and is known by hashes only", async () => {

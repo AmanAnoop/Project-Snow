@@ -59,6 +59,10 @@ UPDATE organizations SET settings = '{}' WHERE id = 'a350aaaa-0000-0000-0000-000
 SELECT ride_check_checklists();
 SELECT is(pg_temp.item(), 'false empty', 'and opens it again when Safe Rides is turned off before the event');
 UPDATE organizations SET settings = '{"platform_modules": {"safe_rides": true}}' WHERE id = 'a350aaaa-0000-0000-0000-000000000000';
+UPDATE org_members SET status = 'inactive' WHERE user_id = 'a3500000-0000-0000-0001-000000000002';
+SELECT ride_check_checklists();
+SELECT is(pg_temp.item(), 'false empty', 'a driver who left the roster doesn''t count');
+UPDATE org_members SET status = 'active' WHERE user_id = 'a3500000-0000-0000-0001-000000000002';
 DELETE FROM risk_checklist_items WHERE key = 'transportation';
 INSERT INTO risk_checklist_items (checklist_id, org_id, section, section_title, key, label, required, proof_kind) VALUES ('a3506000-0000-0000-0000-000000000001', 'a350aaaa-0000-0000-0000-000000000000', 'alcohol', 'Alcohol', 'transportation', 'Safe rides home arranged', true, 'note');
 SELECT is(pg_temp.item(), 'true Safe Rides is on for this event, with an approved driver.', 'a checklist made later starts ticked');

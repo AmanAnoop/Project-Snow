@@ -11,7 +11,7 @@ interface Waiting { id: string; lat: number | null; lng: number | null; group_si
 interface Car { driver_id: string; seats: number; back_at: string | null }
 let waiting: Waiting[], cars: Car[], runs: Array<{ driver: string; riders: string[] }>, calls: Array<[string, Record<string, unknown>]>, lose: number, broken: string | null;
 const rider = (id: string, minutes = 10, extra: Partial<Waiting> = {}): Waiting => ({ id, lat: 30.61, lng: -96.31, group_size: 1, requested_at: ago(minutes), times_passed: 0, front: false, ...extra });
-const service = {
+const service: { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> } = {
   rpc: async (fn: string, args: Record<string, unknown>) => {
     calls.push([fn, args]);
     if (broken === fn) return { data: null, error: { message: "down" } };
@@ -27,8 +27,8 @@ const service = {
     }
     return { data: null, error: null };
   },
-} as never;
-const go = () => dispatchRides(service, "e1", { now: () => NOW, durations: async () => [] });
+};
+const go = () => dispatchRides(service as never, "e1", { now: () => NOW, durations: async () => [] });
 beforeEach(() => { waiting = []; cars = [{ driver_id: "d1", seats: 4, back_at: null }]; runs = []; calls = []; lose = 0; broken = null; vi.spyOn(console, "error").mockImplementation(() => {}); });
 
 describe("sending cars", () => {
@@ -64,6 +64,20 @@ describe("sending cars", () => {
     expect(runs[0].riders.sort()).toEqual(["a", "b"]);
     expect(waiting.map((r) => r.id)).toEqual(["big"]);
   });
+  it("gives the riders to the next car when the first driver may not drive any more", async () => {
+    waiting = [rider("a"), rider("b")];
+    cars.push({ driver_id: "d2", seats: 4, back_at: null });
+    // The database refuses the first car at the last moment, and leaves it out from then on.
+    const real = service.rpc;
+    (service as { rpc: unknown }).rpc = async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "ride_reserve_run" && args.p_driver_id === "d1") { cars = cars.filter((c) => c.driver_id !== "d1"); return { data: null, error: null }; }
+      return real(fn, args);
+    };
+    await go();
+    (service as { rpc: unknown }).rpc = real;
+    expect(runs.map((r) => r.driver)).toEqual(["d2"]);
+    expect(waiting).toEqual([]);
+  });
   it("looks again when someone else got the car first, but not forever", async () => {
     waiting = [rider("a"), rider("b")];
     lose = 1;
@@ -77,6 +91,6 @@ describe("sending cars", () => {
     waiting = [rider("a"), rider("b")];
     broken = fn;
     await expect(go()).resolves.toBeUndefined();
-    await expect(matchIfDue(service, "e1")).resolves.toBeUndefined();
+    await expect(matchIfDue(service as never, "e1")).resolves.toBeUndefined();
   });
 });
