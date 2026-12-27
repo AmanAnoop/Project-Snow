@@ -20,7 +20,3 @@ export function canViewFinancePage(role: string | null | undefined): boolean {
     can(r, "manage_payments")
   );
 }
-
-export function canManageStripeConnect(role: string | null | undefined): boolean {
-  return isFinanceOfficerRole(role) || role === "advisor";
-}

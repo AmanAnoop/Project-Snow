@@ -116,6 +116,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "finance.transactions.PATCH" });
   return NextResponse.json({ transaction: data });
 }
