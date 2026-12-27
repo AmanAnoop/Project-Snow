@@ -76,21 +76,63 @@ SELECT pg_temp.signs(2, 'data:image/png;base64,x');
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor a signature on another form');
 SELECT pg_temp.signs(3, 'data:image/png;base64,x');
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor on another team''s');
-SELECT pg_temp.signs(1, 'data:image/png;base64,x');
 DELETE FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002';
+SELECT pg_temp.signs(1, 'data:image/png;base64,x');
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor a signature whose waiver wasn''t recorded');
 
--- What the player changes on their own waiver never makes it cover more.
-SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-06');
-SELECT is(pg_temp.act(2, $$UPDATE sports_waivers SET expires_at = '2030-01-01', status = 'completed', signed_at = now() WHERE waiver_type = 'travel_authorization'$$), '1', 'a player changes their own waiver');
-SELECT is((SELECT expires_at::date::text FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002'), '2027-03-06', 'but not when it ends');
-SELECT is(pg_temp.act(2, $$UPDATE sports_waivers SET expires_at = NULL WHERE waiver_type = 'travel_authorization'$$), '1', 'taking the end date off');
-SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'has no effect either');
-SELECT is(pg_temp.act(5, $$UPDATE sports_waivers SET expires_at = '2027-03-07' WHERE waiver_type = 'travel_authorization'$$), '1', 'an officer sets it');
-SELECT is((SELECT expires_at::date::text FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002'), '2027-03-07', 'and it is kept');
-SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-06');
-SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor one that ends before the team is back');
-SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-07');
+-- ── The player signs, the way the app saves it ───────────────
+CREATE FUNCTION pg_temp.answer(p_ago interval DEFAULT '0') RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.form_responses (form_id, member_id, responses, signature, submitted_at) VALUES ('a3293000-0000-0000-0000-000000000001', 'a3291000-0000-0000-0000-000000000002', '{}', 'data:image/png;base64,x', clock_timestamp() - p_ago) $$;
+CREATE FUNCTION pg_temp.saves() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.act(2, $q$INSERT INTO sports_waivers (org_id, member_id, waiver_type, status, signed_at, document_url)
+    VALUES ('a329aaaa-0000-0000-0000-000000000000', 'a3291000-0000-0000-0000-000000000002', 'travel_authorization', 'completed', now(), '/forms/a3293000-0000-0000-0000-000000000001/fill')
+    ON CONFLICT (org_id, member_id, waiver_type) DO UPDATE SET status = excluded.status, signed_at = excluded.signed_at, document_url = excluded.document_url$q$) $$;
+CREATE FUNCTION pg_temp.officer(p_set text) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.act(5, 'UPDATE sports_waivers SET ' || p_set || ' WHERE waiver_type = ''travel_authorization''') $$;
+CREATE FUNCTION pg_temp.ends(p date) RETURNS void LANGUAGE sql AS $$ UPDATE public.sports_waivers SET expires_at = p WHERE waiver_type = 'travel_authorization' $$;
+CREATE FUNCTION pg_temp.covers(p_through date) RETURNS boolean LANGUAGE sql AS $$ SELECT public.has_signed_travel_authorization('a329aaaa-0000-0000-0000-000000000000', 'a3291000-0000-0000-0000-000000000002', p_through) $$;
+CREATE FUNCTION pg_temp.bound() RETURNS text LANGUAGE sql AS $$
+  SELECT w.status || ' ' || coalesce((w.expires_at AT TIME ZONE 'UTC')::date::text, 'no end') || ' ' || CASE WHEN w.form_response_id = (SELECT id FROM public.form_responses WHERE member_id = w.member_id ORDER BY submitted_at DESC LIMIT 1) THEN 'newest answer' ELSE 'an older answer' END
+  FROM public.sports_waivers w WHERE w.waiver_type = 'travel_authorization' $$;
+DELETE FROM form_responses;
+SELECT is(pg_temp.saves(), '42501', 'completing it without signing the form is refused');
+SELECT is((SELECT count(*) FROM sports_waivers WHERE waiver_type = 'travel_authorization'), 0::bigint, 'and nothing is saved');
+INSERT INTO form_responses (form_id, member_id, responses, signature) VALUES ('a3293000-0000-0000-0000-000000000001', 'a3291000-0000-0000-0000-000000000002', '{}', '  ');
+SELECT is(pg_temp.saves(), '42501', 'so is a blank signature');
+DELETE FROM form_responses;
+SELECT pg_temp.answer('1 hour');
+SELECT is(pg_temp.saves() || ' ' || pg_temp.bound(), '1 completed no end newest answer', 'signed, it is tied to that answer');
+SELECT is(pg_temp.covers('2027-03-07'), true, 'and covers the trip');
+
+-- ── When it ends ─────────────────────────────────────────────
+SELECT is(pg_temp.officer('expires_at = ''2027-03-06'''), '1', 'an officer sets when it ends');
+SELECT is(pg_temp.covers('2027-03-07'), false, 'so it no longer covers the last day of the trip');
+SELECT is(pg_temp.act(2, $$UPDATE sports_waivers SET expires_at = '2030-01-01', signed_at = now(), form_response_id = NULL WHERE waiver_type = 'travel_authorization'$$), '1', 'the player''s own change');
+SELECT is(pg_temp.saves() || ' ' || pg_temp.bound(), '1 completed 2027-03-06 newest answer', 'or saving it again with the same answer, moves nothing');
+SELECT is(pg_temp.act(2, $$DELETE FROM sports_waivers WHERE waiver_type = 'travel_authorization'$$), '1', 'removing it');
+SELECT is(pg_temp.saves(), '42501', 'and making it again with the same answer doesn''t work');
+SELECT is((SELECT count(*) FROM form_responses WHERE superseded_at IS NULL), 0::bigint, 'the form is to do again');
+SELECT pg_temp.answer('50 minutes');
+SELECT is(pg_temp.saves() || ' ' || pg_temp.bound(), '1 completed no end newest answer', 'a fresh signature does');
+
+SELECT pg_temp.ends(current_date - 3);
+SELECT is(pg_temp.covers(current_date - 5), false, 'one that ended is no good for any trip, before the nightly job too');
+SELECT is(pg_temp.officer('expires_at = ''2030-01-01'''), '42501', 'an officer can''t stretch one that ended');
+SELECT is(pg_temp.saves() || ' ' || pg_temp.bound(), '1 completed ' || (current_date - 3) || ' newest answer', 'nor does the same answer renew it');
+SELECT pg_temp.answer('40 minutes');
+SELECT is(pg_temp.bound() LIKE '%an older answer', true, 'signing again counts once it is saved');
+UPDATE sports_waivers SET signed_at = now() - interval '45 minutes' WHERE waiver_type = 'travel_authorization';
+SELECT is(pg_temp.saves() || ' ' || pg_temp.bound(), '1 completed no end newest answer', 'with the new answer');
+SELECT is((SELECT count(*) FROM form_responses WHERE superseded_at IS NULL), 1::bigint, 'and only that one counts');
+
+-- ── Taken back by an officer ─────────────────────────────────
+SELECT is(pg_temp.officer('status = ''missing'''), '1', 'an officer takes it back');
+SELECT is(pg_temp.saves(), '42501', 'the player can''t complete it again without signing');
+SELECT is(pg_temp.act(2, $$DELETE FROM sports_waivers WHERE waiver_type = 'travel_authorization'$$) || pg_temp.saves(), '142501', 'removing and making it again included');
+SELECT pg_temp.answer('10 minutes');
+SELECT is(pg_temp.saves() || ' ' || pg_temp.covers('2027-03-07'), '1 true', 'a fresh signature counts');
+SELECT pg_temp.ends('2027-03-06');
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'one that ends before the team is back doesn''t confirm anyone');
+SELECT pg_temp.ends('2027-03-07');
 SELECT pg_temp.contact('Sam', '  ');
 SELECT is(pg_temp.confirm(1), 'This player needs an emergency contact, with a phone number, before they can be confirmed.', 'a name without a number is not a contact');
 SELECT pg_temp.contact(NULL, '555-0100');

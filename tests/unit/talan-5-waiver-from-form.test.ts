@@ -6,8 +6,10 @@ import { ORG, signInAs } from "./02-route-access";
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient(db, "user"), createServiceClient: async () => fakeClient(db, "service") }));
 const { POST } = await import("@/app/api/forms/responses/route");
+const { GET: openForm } = await import("@/app/api/forms/[formId]/route");
 
-const send = () => POST(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ formId: "f1", formRevision: "r1", responses: { a: "x" }, signature: "data:image/png;base64,x" }) }));
+const send = (...signature: [string?]) => POST(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ formId: "f1", formRevision: "r1", responses: { a: "x" }, signature: signature.length ? signature[0] : "data:image/png;base64,x" }) }));
+const open = () => openForm(new Request("https://t.test/api"), { params: Promise.resolve({ formId: "f1" }) });
 const rows = (table: string) => db.tables[table] ?? [];
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -48,10 +50,26 @@ describe("signing a team waiver", () => {
     expect(rows("member_profiles")[0].forms_completed).toBe(1);
   });
 
-  it("doesn't bring back a waiver an officer took back", async () => {
+  it("asks for a new signature when an officer took the waiver back, or it ended", async () => {
     await send();
-    rows("sports_waivers")[0].status = "missing";
-    expect((await send()).status).toBe(409);
-    expect(rows("sports_waivers")[0].status).toBe("missing");
+    for (const over of [{ status: "missing" }, { status: "completed", expires_at: "2020-01-01T00:00:00+00:00" }]) {
+      Object.assign(rows("sports_waivers")[0], { expires_at: null }, over);
+      const before = rows("form_responses").length;
+      expect((await (await open()).json()).alreadySubmitted).toBe(false);
+      expect((await send()).status).toBe(201);
+      expect(rows("form_responses")).toHaveLength(before + 1);
+    }
+    // Still one form done.
+    expect(rows("member_profiles")[0].forms_completed).toBe(1);
+  });
+
+  it("refuses a travel authorization without a signature, before anything is saved", async () => {
+    for (const signature of [undefined, "", "  "]) {
+      const res = await send(signature);
+      expect([res.status, (await res.json()).error]).toEqual([400, expect.stringContaining("needs your signature")]);
+    }
+    expect(rows("form_responses")).toEqual([]);
+    expect(rows("sports_waivers")).toEqual([]);
+    expect(rows("member_profiles")[0].forms_completed).toBe(0);
   });
 });
