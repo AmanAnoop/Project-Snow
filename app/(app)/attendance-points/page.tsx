@@ -25,6 +25,7 @@ import {
   StatCard,
   Tabs,
 } from "@/components/ui";
+import { AbsencesPanel } from "@/components/points/absences-panel";
 import { MemberPointsBreakdown } from "@/components/points/member-points-breakdown";
 import { PointOpportunitiesPanel, type PointOpportunity } from "@/components/points/point-opportunities-panel";
 import { PointRequestsPanel } from "@/components/points/point-requests-panel";
@@ -272,6 +273,8 @@ export default function AttendancePointsPage() {
           ) : undefined
         }
       />
+
+      {orgId && <AbsencesPanel orgId={orgId} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Members" value={members.length} icon={<Trophy size={18} />} />
