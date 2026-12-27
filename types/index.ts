@@ -392,6 +392,8 @@ export interface Document {
   file_size_bytes: number | null;
   mime_type: string | null;
   is_private: boolean;
+  /** Counts up each time the file is replaced. */
+  version?: number | null;
   created_at: string;
 }
 

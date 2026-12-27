@@ -281,6 +281,7 @@ export default function DocumentsPage() {
             if (res.ok) window.open(link.url, "_blank", "noopener");
             else toast.error(link.error ?? "Couldn't open that file. Try again.");
           }}
+          onVersions={setVersionDoc}
           onDelete={canManageDocs ? deleteDocument : undefined}
         />
       )}
@@ -375,7 +376,7 @@ export default function DocumentsPage() {
         <DocumentVersionHistory
           doc={versionDoc}
           orgId={orgId}
-          userId={userId}
+          canManage={canManageDocs}
           open={Boolean(versionDoc)}
           onClose={() => setVersionDoc(null)}
           onUpdated={() => { if (orgId) load(orgId); setVersionDoc(null); }}

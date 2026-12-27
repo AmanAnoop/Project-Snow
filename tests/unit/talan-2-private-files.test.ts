@@ -108,6 +108,39 @@ describe("a stored file opens through a short link", () => {
   });
 });
 
+describe("an older version", () => {
+  const [V1, V2, V3, THEIRS] = [1, 2, 3, 4].map((n) => `33333333-3333-4333-8333-33333333333${n}`);
+  beforeEach(() => {
+    db.tables.document_versions = [
+      { id: V1, document_id: DOC, version: 1, storage_path: `${ORG}/v1.pdf`, url: publicAddress(`${ORG}/v1.pdf`) },
+      { id: V2, document_id: DOC, version: 2, storage_path: "", url: publicAddress(`${ORG}/version 2.pdf`) },
+      { id: V3, document_id: DOC, version: 3, storage_path: `${OTHER}/v3.pdf`, url: "" },
+      { id: THEIRS, document_id: OLD, version: 1, storage_path: `${ORG}/old1.pdf`, url: "" },
+    ];
+    signInAs(db, "general_member");
+    db.seats = ["view_documents"];
+  });
+  const open = (version_id: string) => get(documentLink, { document_id: DOC, version_id });
+
+  it("opens for whoever reads the document, also when only its address was saved", async () => {
+    expect((await (await open(V1)).json()).url).toBe(`https://files.test/sign/${ORG}/v1.pdf?token=t`);
+    expect((await open(V2)).status).toBe(200);
+    expect(files.signed).toEqual([[`${ORG}/v1.pdf`, 600], [`${ORG}/version 2.pdf`, 600]]);
+  });
+
+  it("is refused when it belongs to another document or chapter, or the document can't be read", async () => {
+    expect((await open(THEIRS)).status).toBe(404);
+    expect((await open(V3)).status).toBe(404);
+    db.hidden = ["documents"];
+    expect((await open(V1)).status).toBe(404);
+    db.hidden = [];
+    db.seats = [];
+    signInAs(db, "parent");
+    expect((await open(V1)).status).toBe(403);
+    expect(files.signed).toEqual([]);
+  });
+});
+
 describe("nobody else gets a link", () => {
   const calls: Array<[string, () => Promise<Response>]> = [
     ["a document", () => get(documentLink, { document_id: DOC })],
@@ -190,6 +223,5 @@ it("only the public avatars bucket is ever asked for a public address", () => {
     }
   };
   for (const folder of ["app", "components", "lib", "hooks"]) look(join(process.cwd(), folder));
-  // The version history screen is changed in #340's pull request.
-  expect(found).toEqual(["components/documents/document-version-history.tsx"]);
+  expect(found).toEqual([]);
 });

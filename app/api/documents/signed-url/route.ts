@@ -7,8 +7,8 @@ import { createPrivateFileLink } from "@/lib/supabase/private-files";
 
 const LINK_SECONDS = 10 * 60;
 
-/** A link to a document's file that works for ten minutes. The database shows private documents only to the people who may read them. */
-export const GET = orgRoute({ query: z.object({ org_id: uuid, document_id: uuid }) }, async ({ supabase, orgId, query }) => {
+/** A link to a document's file, or to one of its older versions, that works for ten minutes. The database shows private documents only to the people who may read them. */
+export const GET = orgRoute({ query: z.object({ org_id: uuid, document_id: uuid, version_id: uuid.optional() }) }, async ({ supabase, orgId, query }) => {
   const denied = await requirePermission(supabase, orgId, "view_documents");
   if (denied) return denied;
   const { data: doc, error } = await supabase.from("documents").select("title, storage_path")
@@ -16,8 +16,18 @@ export const GET = orgRoute({ query: z.object({ org_id: uuid, document_id: uuid 
   if (error) return dbError(error, { where: "documents.link" });
   if (!doc) return jsonError("We couldn't find that document.", 404);
 
+  let stored: string | null = doc.storage_path;
+  if (query.version_id) {
+    const { data: old, error: oldError } = await supabase.from("document_versions").select("storage_path, url")
+      .eq("id", query.version_id).eq("document_id", query.document_id).maybeSingle();
+    if (oldError) return dbError(oldError, { where: "documents.link.version" });
+    if (!old) return jsonError("We couldn't find that version.", 404);
+    // The oldest rows have only the address.
+    stored = old.storage_path?.trim() || old.url;
+  }
+
   const link = await createPrivateFileLink(supabase, {
-    bucket: "documents", stored: doc.storage_path, owner: { orgId }, canView: true, expiresInSeconds: LINK_SECONDS,
+    bucket: "documents", stored, owner: { orgId }, canView: true, expiresInSeconds: LINK_SECONDS,
   });
   if (!link.ok) return jsonError(link.error, link.status);
   return NextResponse.json({ url: link.url, title: doc.title, expiresIn: LINK_SECONDS }, { headers: { "Cache-Control": "no-store" } });
