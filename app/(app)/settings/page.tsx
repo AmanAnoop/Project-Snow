@@ -82,7 +82,7 @@ export default function SettingsPage() {
   const isAdmin = ["owner", "president", "advisor"].includes(String(myRole));
   // Chapter settings use the shared manage_org_settings permission, the same
   // check as the server and the database (migration 105), so seats count.
-  // The invite code and member roles keep the narrower isAdmin check above.
+  // Member roles keep the narrower isAdmin check above; the invite code has its own permission.
   const canEditSettings = !permissions.loading && permissions.can("manage_org_settings");
   const activeMembers = members.filter((m) => m.status !== "removed");
   const product = orgType ? getProductId(orgType) : "greek";
@@ -135,7 +135,7 @@ export default function SettingsPage() {
   }
 
   async function regenerateInviteCode() {
-    if (!orgId || !isAdmin) return;
+    if (!orgId || !permissions.can("change_invite_code")) return;
     const res = await fetch("/api/org/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -241,7 +241,7 @@ export default function SettingsPage() {
           />
           <InviteCodeCard
             inviteCode={org?.invite_code ? String(org.invite_code) : null}
-            isAdmin={isAdmin}
+            isAdmin={permissions.can("change_invite_code")}
             onCopy={copyInviteCode}
             onRegenerate={regenerateInviteCode}
           />

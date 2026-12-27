@@ -117,7 +117,7 @@ export default function ReimbursementsPage() {
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
   const canReview = can("manage_payments") || can("manage_budget");
-  const canSetThreshold = ["owner", "president"].includes(myRole);
+  const canSetThreshold = can("change_reimbursement_limit");
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requirePermission } from "@/lib/api-org-role";
 import { createClient } from "@/lib/supabase/server";
 
 export async function PATCH(request: Request) {
@@ -21,7 +22,7 @@ export async function PATCH(request: Request) {
 
   const { data: membership } = await supabase
     .from("org_members")
-    .select("role")
+    .select("id")
     .eq("user_id", user.id)
     .eq("org_id", profile.org_id)
     .single();
@@ -29,12 +30,9 @@ export async function PATCH(request: Request) {
   if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const isSelf = profile.user_id === user.id;
-  const officer = ["owner", "president", "vice_president", "recruitment_chair", "secretary"].includes(
-    String(membership.role),
-  );
-
-  if (!isSelf && !officer) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isSelf) {
+    const denied = await requirePermission(supabase, String(profile.org_id), "edit_interests");
+    if (denied) return denied;
   }
 
   const normalized = [...new Set(

@@ -1,48 +1,18 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { orgId, title, body, pinned } = await request.json();
-  if (!orgId || !title || !body) {
-    return NextResponse.json({ error: "orgId, title, and body required" }, { status: 400 });
-  }
-
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const officerRoles = [
-    "owner", "president", "vice_president", "treasurer", "secretary",
-    "social_chair", "recruitment_chair", "risk_manager", "advisor",
-  ];
-  if (!membership || !officerRoles.includes(String(membership.role))) {
-    return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-  }
-
+/** Posts an announcement to the chapter feed. The same permission as the database rule and the Messages page. */
+export const POST = orgRoute({
+  body: z.object({ orgId: uuid, title: z.string().trim().min(1, "Add a title.").max(200), body: z.string().trim().min(1, "Write something.").max(10_000), pinned: z.boolean().nullish() }),
+  permission: "send_announcements",
+}, async ({ supabase, user, orgId, body: { title, body, pinned } }) => {
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
-
   const { data, error } = await supabase
     .from("announcements")
-    .insert({
-      org_id: orgId,
-      author_id: user.id,
-      author_name: profile?.full_name ?? "Officer",
-      title,
-      body,
-      audience: ["all"],
-      pinned: Boolean(pinned),
-    })
+    .insert({ org_id: orgId, author_id: user.id, author_name: profile?.full_name ?? "Officer", title, body, audience: ["all"], pinned: Boolean(pinned) })
     .select()
     .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) throw error;
   return NextResponse.json(data, { status: 201 });
-}
+});

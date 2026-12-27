@@ -1,30 +1,12 @@
 import { NextResponse } from "next/server";
-import { isDashboardOfficer } from "@/lib/dashboard-roles";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { orgRoute, uuid } from "@/lib/api/org-route";
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { orgId, url, storagePath, caption } = await request.json();
-  if (!orgId || !storagePath) {
-    return NextResponse.json({ error: "orgId and storagePath required" }, { status: 400 });
-  }
-
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "");
-  if (!membership || !isDashboardOfficer(role)) {
-    return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-  }
-
+/** Posts a photo to the chapter feed, already approved. */
+export const POST = orgRoute({
+  body: z.object({ orgId: uuid, storagePath: z.string().trim().min(1).max(500), url: z.string().max(2000).nullish(), caption: z.string().max(2000).nullish() }),
+  permission: "post_to_feed",
+}, async ({ supabase, user, orgId, body: { url, storagePath, caption } }) => {
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).single();
 
   const { data, error } = await supabase
@@ -43,7 +25,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) throw error;
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,
@@ -54,4 +36,4 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json(data, { status: 201 });
-}
+});
