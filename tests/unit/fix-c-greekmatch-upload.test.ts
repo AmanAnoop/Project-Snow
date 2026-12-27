@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   uploads: [] as Array<{ path: string; bytes: Buffer }>,
   processed: [] as string[],
   removed: [] as string[],
+  moved: [] as string[][],
   broken: "",
   held: false,
 }));
@@ -37,6 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({
       from: () => ({
         upload: async (path: string, bytes: Buffer) => { state.uploads.push({ path, bytes }); return { error: null }; },
         createSignedUrls: async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: `signed:${path}`, error: null })), error: null }),
+        move: async (from: string, to: string) => (state.broken === "remove" ? { error: { message: "no" } } : (state.moved.push([from, to]), { error: null })),
         remove: async (paths: string[]) => (state.broken === "remove" ? { error: { message: "no" } } : (state.removed.push(...paths), { error: null })),
       }),
     },
@@ -55,7 +57,7 @@ const remove = (index: string) => DELETE(new Request(`http://t.test/api?index=${
 const jpeg = () => sharp({ create: { width: 8, height: 8, channels: 3, background: "#000" } }).jpeg().toBuffer();
 const A = "greekmatch/u1/a.jpg";
 
-beforeEach(() => { state.profile = { photos: [] }; state.uploads = []; state.processed = []; state.removed = []; state.broken = ""; state.held = false; });
+beforeEach(() => { state.profile = { photos: [] }; state.uploads = []; state.processed = []; state.removed = []; state.moved = []; state.broken = ""; state.held = false; });
 
 describe("adding a GreekMatch photo", () => {
   it("stores the redrawn picture under a name the app chose, and records that it was processed", async () => {
@@ -107,13 +109,16 @@ describe("removing a photo", () => {
     expect(state.removed).toEqual([]);
   });
 
-  it("answers the same while a report is open, and keeps the file", async () => {
+  it("answers the same while a report is open, and sets the file aside", async () => {
     const ordinary = await (await remove("0")).json();
     state.profile = { photos: [A] }; state.processed = [A]; state.removed = []; state.held = true;
     const res = await remove("0");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(ordinary);
-    expect([state.removed, state.profile, state.processed]).toEqual([[], { photos: [] }, [A]]);
+    expect([state.removed, state.profile, state.processed]).toEqual([[], { photos: [] }, []]);
+    expect(state.moved).toEqual([[A, "greekmatch-held/u1/a.jpg"]]);
+    // Nothing signs it for the profile again, exactly as when it is deleted.
+    expect(await signPhotos("u1", [A])).toEqual([""]);
   });
 
   it("removes nothing when it can't tell whether a report is open", async () => {

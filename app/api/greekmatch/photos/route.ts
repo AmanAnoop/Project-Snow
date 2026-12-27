@@ -2,15 +2,15 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { dbError, logError } from "@/lib/api/errors";
-import { MAX_PHOTO_BYTES, ownPhotoPaths, reencodePhoto, signPhotos } from "@/app/api/greekmatch/photo-files";
+import { MAX_PHOTO_BYTES, ownPhotoPaths, reencodePhoto, signPhotos, takeAway } from "@/app/api/greekmatch/photo-files";
 
 const MAX = 6;
 
-/** Deletes one of the person's own files and its record. False when the file is still there. */
-async function discard(service: Awaited<ReturnType<typeof createServiceClient>>, path: string): Promise<boolean> {
-  const { error } = await service.storage.from("photos").remove([path]);
-  if (error) {
-    logError("greekmatch.photos.delete", error);
+/** Takes one of the person's own files away, and its record. False when the file is still there. */
+async function discard(service: Awaited<ReturnType<typeof createServiceClient>>, path: string, keep = false): Promise<boolean> {
+  const problem = await takeAway(service, [path], keep);
+  if (problem) {
+    logError("greekmatch.photos.delete", problem);
     return false;
   }
   const record = await service.from("greekmatch_photo_files").delete().eq("path", path);
@@ -116,13 +116,13 @@ export async function DELETE(request: Request) {
   }
   const [removed] = paths.splice(index, 1);
 
-  // While a report about this person is open the file stays for it, unlisted.
+  // While a report about this person is open the file is set aside for it.
   // The answer is the same either way.
   const service = await createServiceClient();
   const { data: held, error: heldError } = await service.rpc("greekmatch_report_open", { p_user: user.id });
   if (heldError) logError("greekmatch.photos.held", heldError);
   // The file goes first: if it can't be removed, it stays listed and can be tried again.
-  const gone = !heldError && (held || (await discard(service, removed)));
+  const gone = !heldError && (await discard(service, removed, Boolean(held)));
   if (!gone) return NextResponse.json({ error: "Couldn't remove that photo. Try again." }, { status: 502 });
 
   const { data, error } = await supabase

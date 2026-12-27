@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   broken: "",
   files: ["a.jpg", "b.jpg"],
   removed: [] as string[],
+  moved: [] as string[][],
   left: [] as unknown[],
   written: [] as Array<Record<string, unknown>>,
 }));
@@ -32,6 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => ({ delete: () => ({ in: async () => ({ error: null }) }) }),
     storage: { from: () => ({
       list: async () => ({ data: state.files.map((name) => ({ name })), error: null }),
+      move: async (from: string, to: string) => (state.broken === "files" ? { error: { message: "no" } } : (state.moved.push([from, to]), { error: null })),
       remove: async (paths: string[]) => (state.broken === "files" ? { error: { message: "no" } } : (state.removed.push(...paths), { error: null })),
     }) },
   }),
@@ -41,7 +43,7 @@ import { DELETE, PATCH, POST } from "@/app/api/greekmatch/profiles/route";
 
 const json = (method: string, body: object) => new Request("http://t.test/api", { method, body: JSON.stringify(body) });
 
-beforeEach(() => Object.assign(state, { user: { id: "u1" }, held: false, broken: "", removed: [], left: [], written: [] }));
+beforeEach(() => Object.assign(state, { user: { id: "u1" }, held: false, broken: "", removed: [], moved: [], left: [], written: [] }));
 
 describe("deleting a GreekMatch profile", () => {
   it("removes the files, for the signed-in person only", async () => {
@@ -51,11 +53,21 @@ describe("deleting a GreekMatch profile", () => {
     expect(state.removed).toEqual(["greekmatch/u1/a.jpg", "greekmatch/u1/b.jpg"]);
   });
 
-  it("answers the same while a report is open, and keeps them", async () => {
+  it("answers the same while a report is open, and moves them where no link or profile reaches", async () => {
     state.held = true;
     const res = await DELETE();
     expect([res.status, await res.json()]).toEqual([200, { deleted: true }]);
     expect(state.removed).toEqual([]);
+    expect(state.moved).toEqual([
+      ["greekmatch/u1/a.jpg", "greekmatch-held/u1/a.jpg"],
+      ["greekmatch/u1/b.jpg", "greekmatch-held/u1/b.jpg"],
+    ]);
+  });
+
+  it("says it did not finish when a kept file can't be moved", async () => {
+    state.held = true;
+    state.broken = "files";
+    expect((await DELETE()).status).toBe(502);
   });
 
   it.each(["leave", "files"])("says it did not finish when %s fails", async (broken) => {

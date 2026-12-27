@@ -12,6 +12,22 @@ import { logError } from "@/lib/api/errors";
 export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const ACCEPTED = new Set(["jpeg", "png", "webp"]);
 
+/**
+ * Takes files out of a person's folder: deleted, or, while a report needs them,
+ * moved where only the server reaches. Links already given out stop working and
+ * the path can't be listed again, whichever happened. Null when done.
+ */
+export async function takeAway(service: Awaited<ReturnType<typeof createServiceClient>>, paths: string[], keep: boolean): Promise<unknown> {
+  if (!paths.length) return null;
+  const bucket = service.storage.from("photos");
+  if (!keep) return (await bucket.remove(paths)).error;
+  for (const path of paths) {
+    const { error } = await bucket.move(path, path.replace(/^greekmatch\//, "greekmatch-held/"));
+    if (error) return error;
+  }
+  return null;
+}
+
 /** The picture redrawn, or null when it isn't a whole JPEG, PNG or WebP. */
 export async function reencodePhoto(file: Buffer): Promise<Buffer | null> {
   try {
