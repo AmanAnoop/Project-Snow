@@ -1,4 +1,4 @@
--- Other people are seen only as cards (migration 311).
+-- Other people are seen only as cards (migration 314).
 -- People: 1 looks; 2 hides their chapter; 3 shows their full name.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
