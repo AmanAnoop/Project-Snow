@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { moduleOff } from "@/app/api/interchapter/module-off";
+import { ownChapterOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   if (!orgId || !partnerOrgId) {
     return NextResponse.json({ error: "org_id and partner_org_id required" }, { status: 400 });
   }
-  const off = await moduleOff([orgId], "interchapter");
+  const off = await ownChapterOff(supabase, user.id, orgId);
   if (off) return off;
 
   const tid = interchapterThreadId(orgId, partnerOrgId);
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   if (!orgId || !partnerOrgId || !body?.trim()) {
     return NextResponse.json({ error: "orgId, partnerOrgId, and body required" }, { status: 400 });
   }
-  const off = await moduleOff([orgId], "interchapter");
+  const off = await ownChapterOff(supabase, user.id, orgId);
   if (off) return off;
 
   const { data: membership } = await supabase

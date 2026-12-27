@@ -3,13 +3,21 @@ import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
-/** A workspace belongs to several chapters: one of the person's must still have the module. */
-async function workspaceOff(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgIds: string[]) {
-  const { data, error } = await supabase.from("org_members").select("org_id")
-    .eq("user_id", userId).in("org_id", orgIds).not("status", "in", "(removed,pending_invite,suspended)");
-  if (error) return cantCheck(error);
-  const mine = (data ?? []).map((m) => m.org_id as string);
-  return mine.length ? moduleOff(mine, "interchapter") : null;
+/**
+ * A workspace belongs to two chapters. One of them has to give the caller the
+ * event job and have the module on; having each in a different chapter is not
+ * enough.
+ */
+async function workspaceOff(supabase: Awaited<ReturnType<typeof createClient>>, orgIds: string[]) {
+  const answers = await Promise.all(orgIds.map(async (orgId) => ({
+    orgId,
+    ...(await supabase.rpc("has_permission", { p_org_id: orgId, p_permission: "manage_events" })),
+  })));
+  const failed = answers.find((a) => a.error);
+  if (failed) return cantCheck(failed.error);
+  const mine = answers.filter((a) => a.data === true).map((a) => a.orgId);
+  if (!mine.length) return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
+  return moduleOff(mine, "interchapter");
 }
 
 export async function GET(request: Request) {
@@ -24,14 +32,14 @@ export async function GET(request: Request) {
   if (id) {
     const { data, error } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
     if (error) return NextResponse.json({ error: error.message }, { status: 404 });
-    const off = await workspaceOff(supabase, user.id, (data.org_ids as string[]) ?? []);
+    const off = await workspaceOff(supabase, (data.org_ids as string[]) ?? []);
     if (off) return off;
     return NextResponse.json({ workspace: data });
   }
 
   if (proposalId) {
     const { data } = await supabase.from("interchapter_workspaces").select("*").eq("proposal_id", proposalId).maybeSingle();
-    const off = data ? await workspaceOff(supabase, user.id, (data.org_ids as string[]) ?? []) : null;
+    const off = data ? await workspaceOff(supabase, (data.org_ids as string[]) ?? []) : null;
     if (off) return off;
     return NextResponse.json({ workspace: data });
   }
@@ -48,16 +56,17 @@ export async function POST(request: Request) {
   if (!proposalId || !orgIds?.length) {
     return NextResponse.json({ error: "proposalId and orgIds required" }, { status: 400 });
   }
-  const off = await workspaceOff(supabase, user.id, orgIds);
-  if (off) return off;
-
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from("interchapter_workspaces")
-    .select("id")
+    .select("id, org_ids")
     .eq("proposal_id", proposalId)
     .maybeSingle();
+  if (existingError) return cantCheck(existingError);
 
-  if (existing) return NextResponse.json({ workspace: existing });
+  // A workspace that exists is judged by its own chapters, not the ones sent.
+  const off = await workspaceOff(supabase, (existing?.org_ids as string[] | undefined) ?? orgIds);
+  if (off) return off;
+  if (existing) return NextResponse.json({ workspace: { id: existing.id } });
 
   const { data, error } = await supabase.from("interchapter_workspaces").insert({
     proposal_id: proposalId,
@@ -80,7 +89,7 @@ export async function PATCH(request: Request) {
 
   const { data: ws } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
   if (!ws) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const off = await workspaceOff(supabase, user.id, (ws.org_ids as string[]) ?? []);
+  const off = await workspaceOff(supabase, (ws.org_ids as string[]) ?? []);
   if (off) return off;
 
   const updates: Record<string, unknown> = {};

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Two chapters for one person: "on" keeps the modules, "off" has them switched off.
-const state = vi.hoisted(() => ({ writes: [] as string[], platform: {} as Record<string, boolean>, broken: "", mine: ["on", "off"] }));
+const state = vi.hoisted(() => ({ writes: [] as string[], platform: {} as Record<string, boolean>, broken: "", mine: ["on", "off"], events: ["on", "off"], workspace: null as null | string[] }));
 
 vi.mock("@/lib/supabase/server", () => {
   const settings: Record<string, unknown> = { on: { platform_modules: { vendors: true, interchapter: true } }, off: {} };
@@ -12,7 +12,9 @@ vi.mock("@/lib/supabase/server", () => {
   };
   function from(table: string) {
     let id = "";
-    let data: unknown = rows[table] ?? null;
+    let data: unknown = table === "interchapter_workspaces" && state.workspace
+      ? { id: "w1", org_ids: state.workspace }
+      : rows[table] ?? null;
     const q: Record<string, unknown> = {};
     q.select = q.order = q.or = q.not = q.neq = q.limit = () => q;
     q.eq = (col: string, value: string) => { if (col === "id") id = value; return q; };
@@ -34,7 +36,11 @@ vi.mock("@/lib/supabase/server", () => {
     });
     return q;
   }
-  const client = { from, auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } };
+  // Event permission, chapter by chapter.
+  const rpc = async (_name: string, { p_org_id }: { p_org_id: string }) => state.broken === "has_permission"
+    ? { data: null, error: { message: "read failed" } }
+    : { data: state.events.includes(p_org_id), error: null };
+  const client = { from, rpc, auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } };
   return { createClient: async () => client, createServiceClient: async () => client };
 });
 
@@ -74,7 +80,7 @@ const CALLS: Array<[string, () => Promise<Response>]> = [
   ["write in a workspace", () => workspaces.PATCH(send({ id: "w1", chatMessage: "hi" }, "PATCH"))],
 ];
 
-beforeEach(() => { state.writes = []; state.platform = {}; state.broken = ""; state.mine = ["on", "off"]; });
+beforeEach(() => { state.writes = []; state.platform = {}; state.broken = ""; state.mine = ["on", "off"]; state.events = ["on", "off"]; state.workspace = null; });
 
 describe("a chapter with the module switched off", () => {
   it.each(CALLS)("cannot %s, even when the person's other chapter has it", async (_name, call) => {
@@ -129,7 +135,7 @@ describe("when a check can't be read", () => {
   it.each([
     ["directory", () => directory.GET(get(""))],
     ["chapter search", () => orgs.GET(get("exclude_org_id=on"))],
-    ["workspace", () => workspaces.PATCH(send({ id: "w1", chatMessage: "hi" }, "PATCH"))],
+    ["message reader", () => messages.GET(get("org_id=on&partner_org_id=partner"))],
   ])("refuses the %s when the caller's chapters can't be read", async (_name, call) => {
     state.broken = "org_members";
     expect((await call()).status).toBe(503);
@@ -140,5 +146,53 @@ describe("when a check can't be read", () => {
     state.broken = "vendors";
     expect((await vendors.DELETE(get("id=v1"))).status).toBe(503);
     expect(state.writes).toEqual([]);
+  });
+});
+
+describe("reading messages", () => {
+  it("is for the caller's own chapter only", async () => {
+    state.mine = ["off"];
+    expect((await messages.GET(get("org_id=on&partner_org_id=partner"))).status).toBe(403);
+  });
+});
+
+const WORKSPACE: Array<[string, () => Promise<Response>]> = [
+  ["opened", () => workspaces.GET(get("id=w1"))],
+  ["found by its proposal", () => workspaces.GET(get("proposalId=p1"))],
+  ["started again", () => workspaces.POST(send({ proposalId: "p1", orgIds: ["on", "partner"] }))],
+  ["written in", () => workspaces.PATCH(send({ id: "w1", chatMessage: "hi" }, "PATCH"))],
+];
+
+describe.each(WORKSPACE)("a shared workspace being %s", (_name, call) => {
+  beforeEach(() => { state.workspace = ["off", "on"]; });
+
+  it("is refused when the chapter with the event job has it switched off", async () => {
+    state.events = ["off"];
+    expect((await call()).status).toBe(403);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("is refused with no event job in either chapter", async () => {
+    state.events = [];
+    expect((await call()).status).toBe(403);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("opens when one chapter has both", async () => {
+    state.events = ["on"];
+    expect((await call()).status).toBe(200);
+  });
+
+  it("is refused when the permission can't be read", async () => {
+    state.broken = "has_permission";
+    expect((await call()).status).toBe(503);
+    expect(state.writes).toEqual([]);
+  });
+});
+
+describe("starting a workspace that exists", () => {
+  it("checks the chapters on the workspace, not the ones sent", async () => {
+    state.workspace = ["off", "partner"];
+    expect((await workspaces.POST(send({ proposalId: "p1", orgIds: ["on", "partner"] }))).status).toBe(403);
   });
 });

@@ -35,10 +35,10 @@ export async function moduleOff(orgIds: string[], flag: Flag): Promise<NextRespo
 }
 
 /**
- * For listings, which may name no chapter: the caller's own chapters are what
- * count. A chapter named in the request must be one of them.
+ * The caller's own chapters are what count: a chapter named in the request
+ * must be one of them, and with none named, any of them will do.
  */
-export async function listingOff(supabase: SupabaseClient, userId: string, orgId: string | null): Promise<NextResponse | null> {
+export async function ownChapterOff(supabase: SupabaseClient, userId: string, orgId: string | null): Promise<NextResponse | null> {
   const { data, error } = await supabase.from("org_members").select("org_id")
     .eq("user_id", userId).not("status", "in", "(removed,pending_invite,suspended)");
   if (error) return cantCheck(error);
