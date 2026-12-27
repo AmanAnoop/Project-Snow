@@ -7,8 +7,8 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Button, Card, EmptyState, Modal,
-  Input, PageHeader, SearchInput, Select, Tabs,
+  Button, Card, EmptyState, ErrorState, Modal,
+  Input, PageHeader, SearchInput, Select, Tabs, useConfirm, ProgressBar,
 } from "@/components/ui";
 import { formatDate, downloadCsv } from "@/lib/utils";
 import type { Document } from "@/types";
@@ -17,6 +17,8 @@ import { DocumentTable } from "@/components/documents/document-table";
 import { DocumentVersionHistory } from "@/components/documents/document-version-history";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
+import { uploadToStorage } from "@/lib/client/upload";
+import { refusalFor } from "@/lib/upload-rules";
 
 const CATEGORIES = [
   "General", "Bylaws & governance", "Risk & compliance",
@@ -25,11 +27,13 @@ const CATEGORIES = [
 ];
 
 export default function DocumentsPage() {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId, userId } = useOrg();
   const { can, loading: permLoading } = usePermissions();
   const [docs, setDocs] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("all");
   const [folderId, setFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Array<{ id: string; name: string }>>([]);
@@ -38,6 +42,7 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -56,16 +61,16 @@ export default function DocumentsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/documents?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load documents");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/documents?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      setDocs(((await res.json()) ?? []) as Document[]);
+      await loadFolders(oid);
+    } catch {
+      setFailed(true);
+      toast.error("The documents didn't load. Try again.");
     }
-    const data = await res.json();
-    setDocs((data ?? []) as Document[]);
-    await loadFolders(oid);
     setLoading(false);
   }, [loadFolders]);
 
@@ -123,23 +128,15 @@ export default function DocumentsPage() {
     setUploading(true);
     setUploadError(null);
 
-    const path = `${orgId}/${Date.now()}-${selectedFile.name}`;
-    let stored: { path: string } | null = null;
-    try {
-      const { data, error: storageErr } = await supabase.storage
-        .from("documents")
-        .upload(path, selectedFile, { upsert: false });
-      if (storageErr) {
-        setUploadError(storageErr.message);
-        setUploading(false);
-        return;
-      }
-      stored = data;
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+    setUploadPercent(0);
+    const path = `${orgId}/${Date.now()}-${selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const sent = await uploadToStorage(supabase, "documents", path, selectedFile, setUploadPercent).catch(() => null);
+    if (!sent?.ok) {
+      setUploadError(sent?.error ?? "The upload didn't finish. Try again.");
       setUploading(false);
       return;
     }
+    const stored = sent.data;
 
     const res = await fetch("/api/documents", {
       method: "POST",
@@ -148,7 +145,7 @@ export default function DocumentsPage() {
         orgId,
         title: uploadForm.title,
         category: uploadForm.category,
-        storagePath: stored!.path,
+        storagePath: stored.path,
         url: null,
         fileSizeBytes: selectedFile.size,
         mimeType: selectedFile.type,
@@ -160,9 +157,7 @@ export default function DocumentsPage() {
     setUploading(false);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (stored?.path) {
-        await supabase.storage.from("documents").remove([stored.path]);
-      }
+      await supabase.storage.from("documents").remove([stored.path]);
       setUploadError(data.error ?? "Failed to save document");
       return;
     }
@@ -175,7 +170,7 @@ export default function DocumentsPage() {
   }
 
   async function deleteDocument(id: string) {
-    if (!confirm("Delete this document?")) return;
+    if (!(await confirm({ title: "Delete this document?", description: "This can't be undone.", confirmLabel: "Delete document", danger: true }))) return;
     const res = await fetch(`/api/documents?${new URLSearchParams({ id })}`, { method: "DELETE" });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -224,7 +219,7 @@ export default function DocumentsPage() {
           type="button"
           onClick={() => setFolderId(null)}
           aria-pressed={!folderId}
-          className={`text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+          className={`min-h-11 text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
         >
           All folders
         </button>
@@ -234,7 +229,7 @@ export default function DocumentsPage() {
             type="button"
             onClick={() => setFolderId(f.id)}
             aria-pressed={folderId === f.id}
-            className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+            className={`min-h-11 text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
           >
             <Folder size={12} /> {f.name}
             <span className="opacity-80">({docs.filter((d) => d.folder_id === f.id).length})</span>
@@ -244,7 +239,7 @@ export default function DocumentsPage() {
           <button
             type="button"
             onClick={() => setFolderOpen(true)}
-            className="text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
+            className="min-h-11 text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
           >
             <FolderPlus size={12} /> New folder
           </button>
@@ -261,6 +256,8 @@ export default function DocumentsPage() {
         <div className="grid sm:grid-cols-2 gap-3">
           {[1,2,3,4].map((i) => <Card key={i} className="h-20 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}
         </div>
+      ) : failed && docs.length === 0 ? (
+        <ErrorState title="The documents didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Folder size={24} />}
@@ -313,12 +310,16 @@ export default function DocumentsPage() {
             ) : (
               <div>
                 <p className="text-sm font-medium text-foreground">Click to select a file</p>
-                <p className="text-xs text-muted-foreground">PDF, Word, Excel, images up to 50MB</p>
+                <p className="text-xs text-muted-foreground">PDF, Word, Excel, text, JPG or PNG, up to 50 MB</p>
               </div>
             )}
             <input ref={fileRef} type="file" className="hidden" onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = "";
               if (file) {
+                const refusal = refusalFor(file, "document");
+                setUploadError(refusal && `${file.name}: ${refusal}`);
+                if (refusal) return;
                 setSelectedFile(file);
                 if (!uploadForm.title) setUploadForm((f) => ({ ...f, title: file.name.replace(/\.[^.]+$/, "") }));
               }
@@ -344,6 +345,7 @@ export default function DocumentsPage() {
             ]}
           />
 
+          {uploading && <ProgressBar value={uploadPercent} label={selectedFile?.name ?? "Uploading"} />}
           {uploadError && (
             <p className="type-small" style={{ color: "var(--color-error)" }} role="alert">{uploadError}</p>
           )}

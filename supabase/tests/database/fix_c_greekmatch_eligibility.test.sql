@@ -16,11 +16,15 @@ SELECT ('c3040000-0000-0000-0000-00000000000' || g)::uuid, current_date - interv
 INSERT INTO greekmatch_profiles (user_id, org_id, display_name)
 SELECT ('c3040000-0000-0000-0000-00000000000' || g)::uuid, 'c304aaaa-0000-0000-0000-000000000000', 'P' || g FROM generate_series(1, 4) g;
 
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'C304%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 CREATE FUNCTION pg_temp.sign_in(n int) RETURNS void LANGUAGE sql AS $$
   SELECT set_config('request.jwt.claims', json_build_object('sub', 'c3040000-0000-0000-0000-00000000000' || n, 'role', 'authenticated')::text, true);
 $$;
 CREATE FUNCTION pg_temp.others() RETURNS bigint LANGUAGE sql AS $$
-  SELECT count(*) FROM public.greekmatch_profiles WHERE user_id <> auth.uid();
+  SELECT count(*) FROM public.greekmatch_cards();
 $$;
 SET LOCAL ROLE authenticated;
 

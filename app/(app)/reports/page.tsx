@@ -52,8 +52,8 @@ export default function ReportsPage() {
     { id: "tasks", label: "Tasks", description: "Task status and assignees" },
     { id: "budget", label: "Budget", description: "Budget vs actual variance" },
     { id: "semester-rewind", label: "Semester rewind", description: "Term summary metrics" },
-    { id: "nme-progress", label: "NME progress", description: "Required module completion by member" },
-    ...(isGreek ? [{ id: "pnm", label: "PNM pipeline", description: "Recruitment leads and status" }] : []),
+    { id: "nme-progress", label: "New member education", description: "Required module completion by member" },
+    ...(isGreek ? [{ id: "pnm", label: "Recruitment", description: "Recruits and where each one stands" }] : []),
   ];
 
   const REPORTS = {
@@ -66,8 +66,8 @@ export default function ReportsPage() {
       { id: "tasks", label: "Task report", description: "All tasks with status, priority, assignee, and due dates" },
     ],
     greek: [
-      { id: "pnm", label: "PNM pipeline report", description: "All PNM leads with status, contact info, and SMS consent" },
-      { id: "alumni", label: "Alumni CRM export", description: "Full alumni database with giving history and career info" },
+      { id: "pnm", label: "Recruitment report", description: "Every recruit with their stage, contact info and whether they agreed to texts" },
+      { id: "alumni", label: "Alumni list", description: "Full alumni database with giving history and career info" },
     ],
     sports: [
       { id: "waivers", label: "Waiver completion report", description: "All waiver statuses by member and waiver type" },

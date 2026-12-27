@@ -41,3 +41,21 @@ export async function isModulePathAllowedForUser(pathname: string, userId: strin
     return resolveOrgFeatureFlags(flagsFromEnv(), [{}])[flag] !== false;
   }
 }
+
+/** Whether the platform has a switch on, whatever any chapter chose. Off when it can't be read. */
+export async function isOnForPlatform(flag: string): Promise<boolean> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return flagsFromEnv()[flag] === true;
+  try {
+    const res = await fetch(`${url}/rest/v1/platform_settings?key=eq.feature_flags&select=value`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return false;
+    const rows = (await res.json()) as Array<{ value?: Record<string, boolean> }>;
+    return (rows[0]?.value ? mergeFeatureFlags(rows[0].value) : flagsFromEnv())[flag] === true;
+  } catch {
+    return false;
+  }
+}

@@ -16,6 +16,10 @@ INSERT INTO greekmatch_birthdates (user_id, birth_date)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, current_date - interval '21 years' FROM generate_series(1, 4) g;
 INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'c301aaaa-0000-0000-0000-000000000000', 'P' || g, 21 FROM generate_series(1, 3) g;
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'C301%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 UPDATE greekmatch_profiles SET suspended_at = now() WHERE user_id = 'c3010000-0000-0000-0000-000000000003';
 INSERT INTO greekmatch_matches (user_a_id, user_b_id)
 VALUES ('c3010000-0000-0000-0000-000000000001', 'c3010000-0000-0000-0000-000000000003');
@@ -31,13 +35,13 @@ SELECT throws_ok($$UPDATE greekmatch_profiles SET verified = true WHERE user_id 
 SELECT throws_ok($$UPDATE greekmatch_profiles SET user_id = 'c3010000-0000-0000-0000-000000000004' WHERE user_id = auth.uid()$$, '42501', NULL, 'not someone else''s profile');
 SELECT throws_ok($$UPDATE greekmatch_profiles SET org_id = 'c301bbbb-0000-0000-0000-000000000000' WHERE user_id = auth.uid()$$, '42501', NULL, 'not another chapter');
 SELECT lives_ok($$UPDATE greekmatch_profiles SET bio = 'Hi', paused = false, org_id = org_id WHERE user_id = auth.uid()$$, 'the rest is theirs');
-SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id <> auth.uid()), 1::bigint, 'a suspended profile is not shown');
+SELECT is((SELECT count(*) FROM greekmatch_cards()), 1::bigint, 'a suspended profile is not shown');
 
 -- ── While suspended ──────────────────────────────────────────
 DO $$ BEGIN PERFORM pg_temp.sign_in(3); END $$;
 SELECT throws_ok($$UPDATE greekmatch_profiles SET suspended_at = NULL WHERE user_id = auth.uid()$$, '42501', NULL, 'cannot lift it');
 SELECT lives_ok($$UPDATE greekmatch_profiles SET paused = false, is_active = true WHERE user_id = auth.uid()$$, 'saving again is allowed');
-SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id <> auth.uid()), 0::bigint, 'and still cannot browse');
+SELECT is((SELECT count(*) FROM greekmatch_cards()), 0::bigint, 'and still cannot browse');
 SELECT throws_ok($$DELETE FROM greekmatch_profiles WHERE user_id = auth.uid()$$, '42501', NULL, 'nor delete and start again');
 SELECT throws_ok($$INSERT INTO greekmatch_interactions (actor_id, target_id, action)
   VALUES (auth.uid(), 'c3010000-0000-0000-0000-000000000002', 'like')$$, '42501', NULL, 'nor like');
