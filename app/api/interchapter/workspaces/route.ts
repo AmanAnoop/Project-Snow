@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
 /**
@@ -104,24 +105,23 @@ export async function PATCH(request: Request) {
     };
     updates.chat_messages = [...messages, entry];
 
+    // One message, from the writer's own chapter; both chapters' officers read it (migration 334).
     const orgIds = (ws.org_ids as string[]) ?? [];
     if (orgIds.length >= 2) {
       const [orgA, orgB] = orgIds;
-      const tid = interchapterThreadId(orgA, orgB);
-      const bodyText = `[Workspace: ${ws.title}] ${chatMessage}`;
-      await Promise.all(
-        orgIds.map((oid) =>
-          supabase.from("messages").insert({
-            org_id: oid,
-            sender_id: user.id,
-            sender_name: senderName ?? "Officer",
-            thread_id: tid,
-            body: bodyText,
-            recipient_org_id: orgIds.find((id) => id !== oid) ?? null,
-            audience: "interchapter",
-          }),
-        ),
-      );
+      const { data: first, error: permissionError } = await supabase.rpc("has_permission", { p_org_id: orgA, p_permission: "manage_events" });
+      if (permissionError) return cantCheck(permissionError);
+      const [from, to] = first === true ? [orgA, orgB] : [orgB, orgA];
+      const { error: sendError } = await supabase.from("messages").insert({
+        org_id: from,
+        sender_id: user.id,
+        sender_name: senderName ?? "Officer",
+        thread_id: interchapterThreadId(orgA, orgB),
+        body: `[Workspace: ${ws.title}] ${chatMessage}`,
+        recipient_org_id: to,
+        audience: "interchapter",
+      });
+      if (sendError) return dbError(sendError, { where: "interchapter.workspaces.chat", fallback: "Your message wasn't sent. Try again." });
     }
   }
   if (task) {
