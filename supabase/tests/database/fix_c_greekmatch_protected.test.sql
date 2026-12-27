@@ -1,4 +1,4 @@
--- GreekMatch profile fields only TouseOS sets, and suspension (migration 301).
+-- GreekMatch profile fields only TouseOS sets, and suspension (migration 302).
 -- People: 1 member, 2 member, 3 suspended profile, 4 in no chapter with it on.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
