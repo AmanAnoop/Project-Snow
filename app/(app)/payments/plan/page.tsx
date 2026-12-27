@@ -81,7 +81,7 @@ export default function PaymentPlansPage() {
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
       <div className="flex items-center gap-2">
-        <Link href="/payments" className="p-2 rounded-lg hover:bg-surface-1 text-muted-foreground">
+        <Link href="/payments" aria-label="Back to Dues" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-1 text-muted-foreground">
           <ChevronLeft size={18} />
         </Link>
         <PageHeader
