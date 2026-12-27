@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import NextImage from "next/image";
-import { CheckCircle, Download, Flag, Image as ImageIcon, Plus, Star, Upload, X } from "lucide-react";
+import { CheckCircle, Download, Flag, Image as ImageIcon, Plus, Star, Upload, Users, X } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   Badge, Button, EmptyState, Input,
@@ -17,6 +17,8 @@ import { ActivePhotoPrompts } from "@/components/social/active-photo-prompts";
 import { PrComplianceHistory } from "@/components/social/pr-compliance-history";
 import { useOrg } from "@/hooks/use-org";
 import { orgTerms } from "@/lib/terminology";
+import { DoNotPostPanel } from "@/components/social/do-not-post-panel";
+import { PhotoPeopleDialog } from "@/components/social/photo-people-dialog";
 import { PhotoPermissionsPanel } from "@/components/social/photo-permissions-panel";
 import { formatDate } from "@/lib/utils";
 
@@ -36,7 +38,7 @@ function SocialPageContent() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("albums");
-  const [mainTab, setMainTab] = useState<"albums" | "requests" | "compliance" | "permissions">("albums");
+  const [mainTab, setMainTab] = useState<"albums" | "requests" | "compliance" | "do-not-post" | "permissions">("albums");
   const [deepLinkReady, setDeepLinkReady] = useState(false);
   const { orgId, role, orgType } = useOrg();
   const [contentPackOpen, setContentPackOpen] = useState(false);
@@ -46,6 +48,7 @@ function SocialPageContent() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [peopleOf, setPeopleOf] = useState<Photo | null>(null);
   const [albumOpen, setAlbumOpen] = useState(false);
   const [albumTitle, setAlbumTitle] = useState("");
   const [creatingAlbum, setCreatingAlbum] = useState(false);
@@ -194,7 +197,9 @@ function SocialPageContent() {
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success(`ZIP content pack with ${selectedPhotos.length} photo${selectedPhotos.length > 1 ? "s" : ""}`);
+    const leftOut = Number(res.headers.get("X-Photos-Left-Out") ?? 0);
+    const packed = selectedPhotos.length - leftOut;
+    toast.success(`ZIP content pack with ${packed} photo${packed === 1 ? "" : "s"}${leftOut > 0 ? `. ${leftOut} not approved for posting ${leftOut === 1 ? "was" : "were"} left out.` : ""}`);
   }
 
   async function generateCaption() {
@@ -237,6 +242,8 @@ function SocialPageContent() {
   }
 
   const approvedPhotos = photos.filter((p) => p.is_instagram_ready);
+  // The server leaves out anything else, so only these are offered.
+  const packPhotos = photos.filter((p) => p.status === "approved" && !p.do_not_post);
   const pendingPhotos = photos.filter((p) => p.status === "pending");
 
   async function createAlbum() {
@@ -308,14 +315,17 @@ function SocialPageContent() {
               { id: "albums", label: "Albums" },
               { id: "requests", label: "Photo requests" },
               { id: "compliance", label: "PR compliance" },
+              { id: "do-not-post", label: "Do not post" },
               { id: "permissions", label: "Permissions" },
             ]}
             active={mainTab}
-            onChange={(id) => setMainTab(id as "albums" | "requests" | "compliance" | "permissions")}
+            onChange={(id) => setMainTab(id as "albums" | "requests" | "compliance" | "do-not-post" | "permissions")}
           />
 
           {mainTab === "permissions" && orgId ? (
             <PhotoPermissionsPanel orgId={orgId} role={role} />
+          ) : mainTab === "do-not-post" && orgId ? (
+            <DoNotPostPanel orgId={orgId} />
           ) : mainTab === "compliance" && orgId ? (
             <PrComplianceHistory orgId={orgId} />
           ) : mainTab === "requests" && orgId ? (
@@ -457,12 +467,24 @@ function SocialPageContent() {
                       <Flag size={14} />
                     </button>
                   </div>
+                  <button type="button" onClick={() => setPeopleOf(photo)} className="mt-1 flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+                    <Users size={14} aria-hidden /> Who&apos;s in it?
+                  </button>
                 </div>
               ))}
             </div>
             </div>
           )}
         </>
+      )}
+
+      {peopleOf && orgId && (
+        <PhotoPeopleDialog
+          orgId={orgId}
+          photo={peopleOf}
+          onClose={() => setPeopleOf(null)}
+          onStatus={(photoId, status) => setPhotos((prev) => prev.map((p) => (p.id === photoId ? { ...p, status } : p)))}
+        />
       )}
 
       {/* Content pack modal */}
@@ -483,11 +505,11 @@ function SocialPageContent() {
       >
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            {approvedPhotos.length} photos approved for Instagram. Select photos for carousel.
+            {packPhotos.length} approved photo{packPhotos.length === 1 ? "" : "s"}. Select photos for the carousel.
           </p>
 
           <div className="grid grid-cols-3 gap-2">
-            {photos.map((photo) => (
+            {packPhotos.map((photo) => (
               <button
                 key={photo.id}
                 onClick={() => setSelectedPhotos((prev) =>
