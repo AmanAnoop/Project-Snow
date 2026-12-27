@@ -1,4 +1,4 @@
--- Bid votes at the edges (migration 346). Run with: supabase test db
+-- Bid votes at the edges (migration 357). Run with: supabase test db
 -- People: 1 president, 2-5 general members.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;

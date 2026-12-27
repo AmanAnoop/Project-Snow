@@ -200,7 +200,7 @@ export const PATCH = orgRoute(
     }
 
     // Close in one update guarded on status = 'open'. The database counts again
-    // as it closes (migration 346), and what it recorded is what is reported.
+    // as it closes (migration 357), and what it recorded is what is reported.
     const counts = await liveCounts(supabase, v.id);
     if (!counts) return jsonError("Could not count the ballots", 500);
     const tally = tallyBidVote(counts, thresholdOf(v));

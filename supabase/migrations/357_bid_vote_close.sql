@@ -1,4 +1,4 @@
--- 346: what happens at the edges of a bid vote. Safe to run twice.
+-- 357: what happens at the edges of a bid vote. Safe to run twice.
 --
 --   * Closing while ballots arrive: the database counts as it closes. A ballot
 --     either lands before the count and is in it, or is refused as closed.
