@@ -1,4 +1,4 @@
--- Safe Rides: texts, group totals and outside drivers (migration 346). Run with: supabase test db
+-- Safe Rides: texts, group totals and outside drivers (migration 349). Run with: supabase test db
 -- People: 1 risk manager, 2 member who drives, 3 another member, 4 suspended risk manager, 5 another chapter's president, 6 suspended member, 0 signed out, 99 the server.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
