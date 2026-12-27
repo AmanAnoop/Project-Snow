@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { forbidUnless, getMemberRole } from "@/lib/api-org-role";
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -13,8 +14,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and name required" }, { status: 400 });
   }
 
-  const role = await getMemberRole(supabase, user.id, String(orgId));
-  const denied = forbidUnless(role, "manage_housing");
+  const denied = await requirePermission(supabase, String(orgId), "manage_housing");
   if (denied) return denied;
 
   const { data, error } = await supabase.from("housing_contacts").insert({
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     notes: notes || null,
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "housing.contacts.POST", fallback: "The contact wasn't saved. Try again." });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -39,8 +39,7 @@ export async function PATCH(request: Request) {
   const { id, orgId, name, roleLabel, category, phone, email, notes } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, String(orgId));
-  const denied = forbidUnless(role, "manage_housing");
+  const denied = await requirePermission(supabase, String(orgId), "manage_housing");
   if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
@@ -51,8 +50,8 @@ export async function PATCH(request: Request) {
   if (email !== undefined) updates.email = email || null;
   if (notes !== undefined) updates.notes = notes || null;
 
-  const { data, error } = await supabase.from("housing_contacts").update(updates).eq("id", id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data, error } = await supabase.from("housing_contacts").update(updates).eq("id", id).eq("org_id", orgId).select().single();
+  if (error) return dbError(error, { where: "housing.contacts.PATCH", fallback: "The contact wasn't changed. Try again." });
   return NextResponse.json(data);
 }
 
@@ -65,11 +64,10 @@ export async function DELETE(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!id || !orgId) return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
 
-  const role = await getMemberRole(supabase, user.id, orgId);
-  const denied = forbidUnless(role, "manage_housing");
+  const denied = await requirePermission(supabase, orgId, "manage_housing");
   if (denied) return denied;
 
-  const { error } = await supabase.from("housing_contacts").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { error } = await supabase.from("housing_contacts").delete().eq("id", id).eq("org_id", orgId);
+  if (error) return dbError(error, { where: "housing.contacts.DELETE", fallback: "The contact wasn't removed. Try again." });
   return NextResponse.json({ success: true });
 }

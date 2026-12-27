@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState,
+  Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, OutOfDate,
   Modal, Input, PageHeader, SearchInput, StatCard, Tabs,
 } from "@/components/ui";
 import Papa from "papaparse";
@@ -143,6 +143,7 @@ export default function AlumniPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && alumni.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Total alumni" value={alumni.length} icon={<GraduationCap size={18} />} />

@@ -18,6 +18,7 @@ import {
   PNM_STAGES, STAGE_COLOR, STAGE_LABEL, recruitmentNumbers, stageOf, type PnmStage,
 } from "@/lib/recruitment";
 import { BidVotesPanel } from "@/components/pnm/bid-votes-panel";
+import { CloseoutPanel } from "@/components/pnm/closeout-panel";
 import type { PnmAttendance } from "@/app/api/pnm/attendance/route";
 import { PnmVotingPanel } from "@/components/pnm/voting-panel";
 import { ProfileEnrichmentPanel } from "@/components/pnm/profile-enrichment-panel";
@@ -213,6 +214,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
           />
         </div>
       </Card>
+
+      {orgId && <CloseoutPanel orgId={orgId} onChanged={() => loadLeads(orgId)} />}
 
       <Tabs
         tabs={[
