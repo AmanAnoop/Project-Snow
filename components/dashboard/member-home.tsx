@@ -20,7 +20,7 @@ interface MemberHomeProps {
   photos: Array<{ id: string; url: string; caption?: string | null }>;
 }
 
-const quietLink = "text-xs font-medium text-muted no-underline hover:text-foreground";
+const quietLink = "ds-tap text-xs font-medium text-muted no-underline hover:text-foreground";
 const card = "rounded-lg bg-bg-raised";
 const todoRow = "flex min-h-12 items-center gap-3 border-b border-border py-2 text-sm no-underline";
 

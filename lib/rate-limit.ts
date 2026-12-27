@@ -51,14 +51,14 @@ export function rateLimit(
 }
 
 const DATABASE_WAIT_MS = 1_500;
+const sharedKey = (key: string) => createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").update(key).digest("hex");
 
 /** Counts in the database under a keyed hash, so the address or email itself is not stored. Null when it can't answer. */
 async function takeShared(key: string, { limit, windowMs }: Limit): Promise<{ ok: boolean; retryAfterSeconds: number } | null> {
   try {
-    const hash = createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").update(key).digest("hex");
     const service = await createServiceClient();
     const { data, error } = await service
-      .rpc("take_rate_limit", { p_key: hash, p_limit: limit, p_seconds: Math.max(1, Math.ceil(windowMs / 1000)) })
+      .rpc("take_rate_limit", { p_key: sharedKey(key), p_limit: limit, p_seconds: Math.max(1, Math.ceil(windowMs / 1000)) })
       .abortSignal(AbortSignal.timeout(DATABASE_WAIT_MS))
       .single();
     if (error) throw error;
@@ -85,6 +85,20 @@ export async function limitKey(name: string, key: string, opts: Limit): Promise<
   if (!here.ok) return tooMany(here.retryAfterSeconds);
   const shared = await takeShared(full, opts);
   return shared && !shared.ok ? tooMany(shared.retryAfterSeconds) : null;
+}
+
+/**
+ * For limits that count only failures, such as wrong codes: refuses once
+ * `limitKey` has used up the limit, and counts nothing itself. `readHits` asks
+ * the database how many there are now. Without an answer, this server's own
+ * count decides.
+ */
+export async function limitSpent(name: string, key: string, { limit }: Limit, readHits: (sharedKey: string) => Promise<number | null>): Promise<Response | null> {
+  const full = `${name}:${key}`;
+  const bucket = buckets.get(full);
+  if (bucket && bucket.resetAt > Date.now() && bucket.count >= limit) return tooMany(Math.max(1, Math.ceil((bucket.resetAt - Date.now()) / 1000)));
+  const hits = await readHits(sharedKey(full)).catch(() => null);
+  return hits !== null && hits >= limit ? tooMany(60) : null;
 }
 
 /** The same, by the address the request comes from. */

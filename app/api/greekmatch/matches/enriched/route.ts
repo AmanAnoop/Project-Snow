@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { signPhotos } from "@/app/api/greekmatch/photo-files";
 
 /** Enriched match list for inbox UI */
 export async function GET() {
@@ -25,10 +26,12 @@ export async function GET() {
   );
 
   const { data: cards } = await supabase.rpc("greekmatch_cards", { p_ids: otherIds, p_limit: 100 });
-  const profileMap = new Map(
-    ((cards ?? []) as Array<{ user_id: string; display_name: string; photos: string[] | null; org_name: string | null }>)
-      .map((card) => [card.user_id, card]),
-  );
+  type Card = { user_id: string; display_name: string; photos: string[] | null; org_name: string | null };
+  // Signed here, for the matches the database has just returned as visible.
+  const profileMap = new Map(await Promise.all(
+    ((cards ?? []) as Card[]).map(async (card) =>
+      [card.user_id, { ...card, photos: (await signPhotos(card.user_id, card.photos)).filter(Boolean) }] as const),
+  ));
 
   const matchIds = matchRows.map((m) => m.id);
   const { data: lastMsgs } = await supabase

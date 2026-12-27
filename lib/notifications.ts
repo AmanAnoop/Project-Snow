@@ -412,16 +412,23 @@ export async function notify(input: NotifyInput, overrides: NotifyDeps = {}): Pr
         orgId: orgId ?? undefined, orgName, deliveryId: deliveryIds.get(`${p.userId}:sms`),
       });
       if (r.sid) await finish(p, "sent", { provider_id: r.sid });
-      else await finish(p, r.status === "opted_out" ? "skipped" : "failed", { error_message: plainTextError(r.status, r.error) });
+      else await finish(p, wasSkipped(r.status) ? "skipped" : "failed", { error_message: plainTextError(r.status, r.error) });
     }
   }
 
   return result;
 }
 
+/** Not sent on purpose, rather than failed. */
+export function wasSkipped(status: string): boolean {
+  return status === "opted_out" || status === "no_consent";
+}
+
 /** A sentence an officer can act on, for a text that did not go out. */
 export function plainTextError(status: string, error?: string): string {
   if (status === "opted_out") return "This person replied STOP and does not get texts.";
+  if (status === "try_again") return "We couldn't check whether this person agreed to texts. Try again in a few minutes.";
+  if (status === "no_consent") return "This recruit hasn't agreed to get texts.";
   if (status === "limit_reached") return "The chapter reached its daily text limit.";
   if (error && /invalid phone/i.test(error)) return "The phone number on file is not valid.";
   if (error && /not configured/i.test(error)) return "Texting is not set up yet.";

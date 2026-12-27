@@ -107,7 +107,7 @@ export function PlatformKeysPanel() {
                 {depth.remainingPercent}% of launch checks remaining
               </p>
             </div>
-            <ProgressBar value={depth.overallPercent} size="md" className="flex-1 max-w-xs" />
+            <ProgressBar ariaLabel="Setup finished" value={depth.overallPercent} size="md" className="flex-1 max-w-xs" />
           </div>
           <Alert
             type="info"

@@ -134,7 +134,9 @@ describe("a hidden feature", () => {
 
   it("is refused when only the platform or only the chapter has it on", async () => {
     platform = Object.fromEntries(RELEASE_SWITCHES.map((n) => [n, true]));
-    for (const [, path] of hidden) await refused(path);
+    // /ride is the one address a guest from another chapter uses (#271): each ride route checks the event's own chapter.
+    for (const [, path] of hidden.filter(([, p]) => p !== "/ride")) await refused(path);
+    expect((await open("/ride")).headers.get("location")).toBeNull();
     platform = {};
     chapters = [chapterWith(...RELEASE_SWITCHES)];
     for (const [, path] of hidden) await refused(path);

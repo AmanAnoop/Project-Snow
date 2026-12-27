@@ -9,8 +9,8 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Badge, Button, Card, EmptyState,
-  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea,
+  Badge, Button, Card, EmptyState, ErrorState,
+  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
@@ -32,7 +32,7 @@ import {
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
 import { useQuickSheets } from "@/hooks/use-quick-sheets";
-import { fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { formatRate, fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
 import { ReimbursementThread } from "@/components/reimbursements/reimbursement-thread";
 import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
@@ -55,12 +55,14 @@ function lineLabel(l: LineOption): string {
 }
 
 export default function ReimbursementsPage() {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId, userId, role: myRole, can, loading: accessLoading } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
   // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
@@ -79,6 +81,10 @@ export default function ReimbursementsPage() {
   const [openingReceipt, setOpeningReceipt] = useState(false);
   const [threshold, setThreshold] = useState<number>(DEFAULT_EXEC_THRESHOLD);
   const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_EXEC_THRESHOLD));
+  // Gas by miles (#300): the chapter's rate, kept in its settings.
+  const [mileageRate, setMileageRate] = useState<number | null>(null);
+  const [rateDraft, setRateDraft] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [selectedLines, setSelectedLines] = useState<LineOption[]>([]);
 
@@ -115,16 +121,17 @@ export default function ReimbursementsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load reimbursements");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = ((await res.json()) ?? []) as Reimbursement[];
+      setReimbs(data);
+      setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
+    } catch {
+      setFailed(true);
+      toast.error("The requests didn't load. Try again.");
     }
-    const data = (await res.json()) as Reimbursement[];
-    setReimbs(data ?? []);
-    setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
     setLoading(false);
   }, []);
 
@@ -157,6 +164,10 @@ export default function ReimbursementsPage() {
         const t = thresholdFromSettings(data?.settings);
         setThreshold(t);
         setThresholdDraft(String(t));
+        const raw = (data?.settings as Record<string, unknown> | null)?.reimbursement_mileage_rate;
+        const r = typeof raw === "number" && raw > 0 && raw <= 5 ? raw : null;
+        setMileageRate(r);
+        setRateDraft(r ? String(r) : "");
       });
     fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -248,7 +259,7 @@ export default function ReimbursementsPage() {
   }
 
   async function deleteReimbursement(id: string) {
-    if (!orgId || !confirm("Delete this reimbursement? This cannot be undone.")) return;
+    if (!orgId || !(await confirm({ title: "Delete this request?", description: "This can't be undone.", confirmLabel: "Delete request", danger: true }))) return;
     setActionLoading(true);
     const r = await mutate(
       `/api/reimbursements?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`,
@@ -300,6 +311,23 @@ export default function ReimbursementsPage() {
     setActionLoading(false);
     if (!url) return;
     act(selected.id, { action: "attach_receipt", receiptUrl: url }, true);
+  }
+
+  async function saveMileageRate() {
+    if (!orgId) return;
+    const text = rateDraft.trim();
+    const n = text === "" ? null : Number(text);
+    if (n !== null && (!/^\d+(\.\d{1,3})?$/.test(text) || n <= 0 || n > 5)) {
+      toast.error("Enter a rate like 0.67, or leave it empty to turn gas by miles off");
+      return;
+    }
+    setSavingRate(true);
+    const r = await mutate("/api/org/settings", {
+      method: "PATCH",
+      body: { orgId, settingsPatch: { reimbursement_mileage_rate: n } },
+    }, { success: n === null ? "Members can't ask for gas by the mile now" : "Gas rate saved", failure: "Couldn't save the gas rate" });
+    setSavingRate(false);
+    if (r.ok) setMileageRate(n);
   }
 
   async function saveThreshold() {
@@ -387,10 +415,26 @@ export default function ReimbursementsPage() {
                   value={thresholdDraft}
                   onChange={(e) => setThresholdDraft(e.target.value)}
                 />
-                <Button size="sm" variant="secondary" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
+                <Button variant="secondary" className="h-11" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
               </>
             )}
           </div>
+          {quick && canSetThreshold && (
+            <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-end">
+              <p className="flex-1 text-sm text-muted-foreground">
+                {mileageRate ? `Gas is paid at ${formatRate(mileageRate)} a mile.` : "Set a rate per mile and members can ask to be paid for miles driven."}
+              </p>
+              <Input
+                label="Gas rate per mile ($)"
+                inputMode="decimal"
+                className="w-full sm:w-40"
+                placeholder="0.67"
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+              />
+              <Button variant="secondary" className="h-11" loading={savingRate} onClick={saveMileageRate}>Save rate</Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -411,6 +455,8 @@ export default function ReimbursementsPage() {
         <HardshipReviewPanel orgId={orgId} />
       ) : loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && reimbs.length === 0 ? (
+        <ErrorState title="The requests didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Receipt size={24} />}
@@ -650,7 +696,7 @@ export default function ReimbursementsPage() {
           orgId={orgId}
           upload={uploadForSheet}
           onMore={(values) => {
-            const next = fullFormFromSheet(values);
+            const next = fullFormFromSheet(values, mileageRate);
             setForm(next.form);
             setReceiptFile(next.receiptFile);
             setQuickOpen(false);
@@ -658,6 +704,7 @@ export default function ReimbursementsPage() {
             setSubmitOpen(true);
           }}
           events={events}
+          mileageRate={mileageRate}
           onUnclear={() => load(orgId)}
           onAlreadySent={(message) => {
             toast.error(message);
