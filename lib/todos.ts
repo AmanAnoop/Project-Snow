@@ -214,11 +214,15 @@ export function buildMemberTodos(
   });
 }
 
-/** Monday of the week containing `dayKey` (calendar math on date keys). */
-function weekStartKey(dayKey: string): string {
-  const d = new Date(`${dayKey}T12:00:00Z`);
-  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
-  return addDaysToKey(dayKey, -dow);
+/** What my_todos() answers with. */
+interface MyTodosRow {
+  tasks: Array<{ id: string; title: string; due_date: string | null; status: string }>;
+  forms_left: number | null;
+  nme: { done: number; total: number } | null;
+  rsvps: Array<{ id: string; title: string; starts_at: string }>;
+  event_forms: Array<{ id: string; title: string; starts_at: string }>;
+  obligations: Array<{ id: string; description: string; due_date: string | null }>;
+  study: { goal: number; logged: number } | null;
 }
 
 export async function getMemberTodos(
@@ -269,180 +273,23 @@ export async function getMemberTodos(
         input.dues = m ? { outstanding: m.outstanding, overdueAmount: m.overdueAmount, nextDueDate: m.nextDueDate } : null;
       }),
 
-    // Tasks assigned directly or through task_assignees.
+    // Tasks, forms, RSVPs, event and trip forms, obligations, new member
+    // modules and study hours, in one read (my_todos, migration 338).
     safe(async () => {
-      const [direct, viaAssignees] = await Promise.all([
-        supabase
-          .from("tasks")
-          .select("id, title, due_date, status")
-          .eq("org_id", orgId)
-          .eq("assigned_to", userId)
-          .not("status", "in", "(done,cancelled)"),
-        supabase.from("task_assignees").select("task_id").eq("user_id", userId),
-      ]);
-      const rows = new Map<string, { id: string; title: string; due_date: string | null; status: string }>();
-      for (const t of direct.data ?? []) rows.set(String(t.id), t as never);
-      const extraIds = (viaAssignees.data ?? []).map((r) => String(r.task_id)).filter((id) => !rows.has(id));
-      if (extraIds.length > 0) {
-        const { data } = await supabase
-          .from("tasks")
-          .select("id, title, due_date, status")
-          .eq("org_id", orgId)
-          .in("id", extraIds)
-          .not("status", "in", "(done,cancelled)");
-        for (const t of data ?? []) rows.set(String(t.id), t as never);
+      const { data, error } = await supabase.rpc("my_todos", { p_org_id: orgId, p_member_id: memberId, p_today: today });
+      if (error) {
+        console.error("[todos] could not read a member's to-dos", error.message);
+        return;
       }
-      input.tasks = [...rows.values()];
+      const mine = data as MyTodosRow;
+      input.tasks = mine.tasks;
+      input.formsLeft = mine.forms_left ?? 0;
+      input.nme = mine.nme;
+      input.rsvps = mine.rsvps;
+      input.eventForms = mine.event_forms.map((f) => ({ id: f.id, title: f.title, eventStartsAt: f.starts_at }));
+      input.obligations = mine.obligations;
+      input.studyHours = mine.study ? { logged: Math.round(mine.study.logged * 10) / 10, goal: mine.study.goal, periodLabel: "hours this week" } : null;
     }),
-
-    // Forms, NME status: from the member's roster row.
-    memberId &&
-      safe(async () => {
-        const { data } = await supabase
-          .from("member_profiles")
-          .select("forms_required, forms_completed, membership_status")
-          .eq("id", memberId)
-          .maybeSingle();
-        if (!data) return;
-        input.formsLeft = Math.max(0, Number(data.forms_required ?? 0) - Number(data.forms_completed ?? 0));
-        if (data.membership_status === "new_member") {
-          const [{ data: mods }, { data: done }] = await Promise.all([
-            supabase.from("nme_modules").select("id").eq("org_id", orgId).eq("is_required", true),
-            supabase.from("nme_progress").select("module_id").eq("member_id", memberId).eq("completed", true),
-          ]);
-          const required = new Set((mods ?? []).map((m) => String(m.id)));
-          const finished = (done ?? []).filter((d) => required.has(String(d.module_id))).length;
-          input.nme = { done: finished, total: required.size };
-        }
-      }),
-
-    // RSVPs: events in the next 14 days with RSVP on and no answer yet.
-    memberId &&
-      safe(async () => {
-        const until = new Date(now.getTime() + 14 * 86_400_000).toISOString();
-        const { data: events } = await supabase
-          .from("events")
-          .select("id, title, starts_at, status, rsvp_enabled")
-          .eq("org_id", orgId)
-          .gte("starts_at", now.toISOString())
-          .lte("starts_at", until)
-          .order("starts_at");
-        const open = (events ?? []).filter(
-          (e) => e.rsvp_enabled !== false && e.status !== "draft" && e.status !== "cancelled",
-        );
-        if (open.length === 0) return;
-        const { data: answered } = await supabase
-          .from("event_rsvps")
-          .select("event_id")
-          .eq("member_id", memberId)
-          .in("event_id", open.map((e) => e.id));
-        const done = new Set((answered ?? []).map((r) => String(r.event_id)));
-        input.rsvps = open
-          .filter((e) => !done.has(String(e.id)))
-          .slice(0, 5)
-          .map((e) => ({ id: String(e.id), title: String(e.title), starts_at: String(e.starts_at) }));
-      }),
-
-    // Event forms (waiver, guest list) for upcoming events the member is going to.
-    memberId &&
-      safe(async () => {
-        const { data: going } = await supabase
-          .from("event_rsvps")
-          .select("event_id, events!inner(id, starts_at)")
-          .eq("member_id", memberId)
-          .eq("status", "going")
-          .gte("events.starts_at", now.toISOString());
-        const starts = new Map<string, string>();
-        for (const r of (going ?? []) as Array<{ event_id: string; events: { starts_at: string } | { starts_at: string }[] }>) {
-          const ev = Array.isArray(r.events) ? r.events[0] : r.events;
-          if (ev) starts.set(String(r.event_id), String(ev.starts_at));
-        }
-        if (starts.size === 0) return;
-        const { data: forms } = await supabase
-          .from("forms")
-          .select("id, title, event_id")
-          .in("event_id", [...starts.keys()]);
-        if (!forms?.length) return;
-        const { data: done } = await supabase
-          .from("form_responses")
-          .select("form_id")
-          .eq("member_id", memberId)
-          .in("form_id", forms.map((f) => f.id));
-        const signed = new Set((done ?? []).map((d) => String(d.form_id)));
-        input.eventForms = [
-          ...(input.eventForms ?? []),
-          ...forms
-            .filter((f) => !signed.has(String(f.id)))
-            .map((f) => ({ id: String(f.id), title: String(f.title), eventStartsAt: starts.get(String(f.event_id))! })),
-        ];
-      }),
-
-    // Standards obligations (not fines: those are charges, counted under dues).
-    memberId &&
-      safe(async () => {
-        const { data } = await supabase
-          .from("sanction_obligations")
-          .select("id, description, due_date, kind")
-          .eq("member_id", memberId)
-          .eq("status", "open")
-          .neq("kind", "fine");
-        input.obligations = (data ?? []).map((o) => ({ id: String(o.id), description: String(o.description), due_date: (o.due_date as string | null) ?? null }));
-      }),
-
-    // Trip waivers for trips the member is going on (shown like event forms).
-    memberId &&
-      safe(async () => {
-        const { data: going } = await supabase
-          .from("greek_trip_rsvps")
-          .select("trip_id, greek_travel_trips!inner(id, name, start_date, waiver_form_id, org_id)")
-          .eq("member_id", memberId)
-          .eq("status", "attending")
-          .eq("greek_travel_trips.org_id", orgId)
-          .gte("greek_travel_trips.start_date", today)
-          .not("greek_travel_trips.waiver_form_id", "is", null);
-        const trips = (going ?? [])
-          .map((r) => (Array.isArray(r.greek_travel_trips) ? r.greek_travel_trips[0] : r.greek_travel_trips))
-          .filter(Boolean) as Array<{ id: string; name: string; start_date: string; waiver_form_id: string }>;
-        if (!trips.length) return;
-        const { data: signed } = await supabase
-          .from("form_responses")
-          .select("form_id")
-          .eq("member_id", memberId)
-          .in("form_id", trips.map((t) => t.waiver_form_id));
-        const done = new Set((signed ?? []).map((s) => String(s.form_id)));
-        input.eventForms = [
-          ...(input.eventForms ?? []),
-          ...trips
-            .filter((t) => !done.has(t.waiver_form_id))
-            .map((t) => ({ id: t.waiver_form_id, title: `Trip waiver — ${t.name}`, eventStartsAt: `${t.start_date}T12:00:00Z` })),
-        ];
-      }),
-
-    // Study hours: only when the chapter set a weekly goal
-    // (organizations.settings.study_hours_weekly_goal).
-    memberId &&
-      safe(async () => {
-        const { data: org } = await supabase.from("organizations").select("settings").eq("id", orgId).maybeSingle();
-        const chapterGoal = Number((org?.settings as Record<string, unknown> | null)?.study_hours_weekly_goal ?? 0);
-        // A personal goal (e.g. academic probation) takes precedence.
-        const { data: ov } = await supabase
-          .from("study_hours_goal_overrides")
-          .select("weekly_goal")
-          .eq("org_id", orgId)
-          .eq("member_id", memberId)
-          .maybeSingle();
-        const goal = Number(ov?.weekly_goal ?? 0) > 0 ? Number(ov!.weekly_goal) : chapterGoal;
-        if (!(goal > 0)) return;
-        const start = weekStartKey(today);
-        const { data: rows } = await supabase
-          .from("study_hours")
-          .select("hours")
-          .eq("member_id", memberId)
-          .gte("session_date", start)
-          .lte("session_date", today);
-        const logged = Math.round((rows ?? []).reduce((s, r) => s + Number(r.hours ?? 0), 0) * 10) / 10;
-        input.studyHours = { logged, goal, periodLabel: "hours this week" };
-      }),
 
     // Reimbursements: ones this officer can approve now, and the member's own
     // requests sent back for more information.

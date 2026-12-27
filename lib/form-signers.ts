@@ -118,31 +118,52 @@ export function isFormOverdue(
   return isPastDateKey(form.due_date ?? null, timeZone, now);
 }
 
-/** Header + rows for a responses CSV (cells are made safe by lib/csv.ts). */
+type CsvField = { id: string; label: string; type?: string };
+
+/**
+ * Header + rows for a responses CSV (cells are made safe by lib/csv.ts). When a
+ * form changed after people answered, each answer fills only the questions it
+ * was given to, worded as they were then.
+ */
 export function responsesCsvRows(input: {
-  fields: Array<{ id: string; label: string; type?: string }>;
+  /** The form's questions now. */
+  fields: CsvField[];
+  versions?: Array<{ version: number; fields: CsvField[] }>;
   responses: Array<{
     responses: Record<string, unknown> | null;
     signature?: string | null;
     submitted_at?: string | null;
     member_name?: string | null;
     member_email?: string | null;
+    form_version?: number | null;
+    superseded_at?: string | null;
   }>;
 }): unknown[][] {
-  const fields = input.fields.filter((f) => f.type !== "signature");
-  const header = ["Member", "Email", "Submitted at", ...fields.map((f) => f.label || f.id), "Signed"];
+  const keyOf = (f: CsvField) => `${f.id}\n${f.label}`;
+  const byVersion = new Map((input.versions ?? []).map((v) => [v.version, v.fields]));
+  const fieldsOf = (r: { form_version?: number | null }) => byVersion.get(r.form_version ?? -1) ?? input.fields;
+  const columns = new Map<string, CsvField>();
+  for (const f of [...input.fields, ...input.responses.flatMap(fieldsOf)]) if (f.type !== "signature" && !columns.has(keyOf(f))) columns.set(keyOf(f), f);
+  const showVersion = new Set(input.responses.map((r) => r.form_version ?? null)).size > 1;
+
+  const header = ["Member", "Email", "Submitted at", ...(showVersion ? ["Version"] : []), ...[...columns.values()].map((f) => f.label || f.id), "Signed"];
   const rows = input.responses.map((r) => {
     const answers = r.responses ?? {};
+    const own = fieldsOf(r);
+    const asked = new Set(own.map(keyOf));
+    const signed = Boolean(r.signature) || own.some((f) => f.type === "signature" && answers[f.id]);
     return [
       r.member_name ?? "",
       r.member_email ?? "",
       r.submitted_at ?? "",
-      ...fields.map((f) => {
+      ...(showVersion ? [r.form_version ?? ""] : []),
+      ...[...columns].map(([key, f]) => {
+        if (!asked.has(key)) return "";
         const v = answers[f.id] ?? answers[f.label];
         if (typeof v === "boolean") return v ? "yes" : "no";
         return v == null ? "" : v;
       }),
-      r.signature || input.fields.some((f) => f.type === "signature" && answers[f.id]) ? "yes" : "no",
+      signed ? (r.superseded_at ? "yes, asked to sign again" : "yes") : "no",
     ];
   });
   return [header, ...rows];

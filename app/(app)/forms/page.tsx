@@ -11,6 +11,7 @@ import { FormSignersModal } from "@/components/forms/form-signers-modal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatInZone, isPastDateKey } from "@/lib/datetime";
 import { isPublicFormClosed } from "@/lib/form-public";
+import { SignAgainDialog } from "@/components/forms/sign-again-dialog";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import { formTypesFor, templateTypeFor } from "@/lib/form-types";
 import type { ScannedFormDraft } from "@/lib/form-ai";
@@ -105,6 +106,8 @@ export default function FormsPage() {
   });
   const [fields, setFields] = useState<FormField[]>([]);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
+  /** A form that changed after people signed it: ask whether they sign again. */
+  const [changedForm, setChangedForm] = useState<{ id: string; title: string; signed: number } | null>(null);
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
@@ -258,6 +261,7 @@ export default function FormsPage() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast.error(data.error ?? "Failed to save form"); return; }
     toast.success(editingFormId ? "Form updated" : "Form created");
+    if (data.signedEarlierVersion > 0) setChangedForm({ id: String(data.id), title: String(data.title), signed: Number(data.signedEarlierVersion) });
     setCreateOpen(false);
     setEditingFormId(null);
     setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "" });
@@ -436,6 +440,14 @@ export default function FormsPage() {
             ))}
           </div>
         )
+      )}
+
+      {changedForm && orgId && (
+        <SignAgainDialog
+          orgId={orgId}
+          form={changedForm}
+          onClose={(asked) => { setChangedForm(null); if (asked) void load(orgId); }}
+        />
       )}
 
       {tab === "completion" && orgId && <FormCompletionGrid orgId={orgId} />}
