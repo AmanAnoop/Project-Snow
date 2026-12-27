@@ -4,6 +4,7 @@ import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { signPhotos } from "@/app/api/greekmatch/photo-files";
 import { rankGreekMatchCandidates } from "@/lib/greekmatch-scorer";
 import { dbError } from "@/lib/api/errors";
+import { isTodayInZone, resolveTimeZone } from "@/lib/datetime";
 
 export async function GET() {
   const supabase = await createClient();
@@ -40,12 +41,13 @@ export async function GET() {
   }
 
   // People are matched within a campus, so a chapter with none set sees nobody.
-  const { data: chapter } = await supabase.from("organizations").select("campus").eq("id", mine.org_id).maybeSingle();
+  const { data: chapter } = await supabase.from("organizations").select("campus, timezone").eq("id", mine.org_id).maybeSingle();
   const noCampus = Boolean(chapter) && !String(chapter?.campus ?? "").trim();
 
+  const zone = resolveTimeZone(chapter?.timezone);
   const { data: seen } = await supabase
     .from("greekmatch_interactions")
-    .select("target_id")
+    .select("target_id, created_at")
     .eq("actor_id", user.id);
 
   // The database leaves out answered and blocked people before cutting the
@@ -72,7 +74,7 @@ export async function GET() {
       photos: await signPhotos(user.id, mine.photos),
     },
     candidates: candidatesWithPhotos,
-    seenCount: seen?.length ?? 0,
+    seenCount: (seen ?? []).filter((s) => s.created_at && isTodayInZone(String(s.created_at), zone)).length,
     profileSuspended: false,
     noCampus,
   });

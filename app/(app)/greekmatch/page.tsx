@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
-  Flag, Heart, Info, RotateCcw, Settings, Shield, Star, X,
+  Flag, Heart, Info, Settings, Shield, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Badge, Button, EmptyState, Modal, Skeleton, Textarea } from "@/components/ui";
@@ -119,24 +119,33 @@ export default function GreekMatchPage() {
     setReporting(currentProfile);
   }
 
-  const interact = useCallback(async (action: "like" | "pass" | "super_like") => {
-    if (!userId || !currentProfile) return;
+  const sending = useRef(false);
+
+  /** The card moves on only once the answer is saved, so none is lost. */
+  const interact = useCallback(async (action: "like" | "pass") => {
+    if (!userId || !currentProfile || sending.current) return;
+    sending.current = true;
 
     setAnimating(action === "pass" ? "left" : "right");
-    await new Promise((r) => setTimeout(r, 300));
+    const [res] = await Promise.all([
+      fetch("/api/greekmatch/interactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: currentProfile.user_id, action }),
+      }).catch(() => null),
+      new Promise((r) => setTimeout(r, 300)),
+    ]);
+    const data = await res?.json().catch(() => ({}));
     setAnimating(null);
     setDrag({ x: 0, rotation: 0 });
+    sending.current = false;
 
-    const res = await fetch("/api/greekmatch/interactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUserId: currentProfile.user_id, action }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.isMatch) {
-      setMatchModal(currentProfile);
+    if (!res?.ok) {
+      toast.error((data?.error as string | undefined) ?? "That didn't go through. Please try again.");
+      return;
     }
-
+    if (data?.isMatch) setMatchModal(currentProfile);
+    setSeenCount((s) => s + 1);
     setCurrent((prev) => prev + 1);
   }, [userId, currentProfile]);
 
@@ -171,7 +180,6 @@ export default function GreekMatchPage() {
         <Skeleton style={{ height: 420, width: "100%", borderRadius: 24 }} />
         <div className="flex justify-center gap-4">
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
-          <Skeleton style={{ height: 48, width: 48, borderRadius: "50%" }} />
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
         </div>
       </div>
@@ -351,13 +359,6 @@ export default function GreekMatchPage() {
             <X size={24} className="text-red-500" />
           </button>
 
-          <button aria-label="Super like"
-            onClick={() => interact("super_like")}
-            className="w-12 h-12 rounded-full bg-bg-raised border-2 border-blue-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
-          >
-            <Star size={18} className="text-blue-500 fill-blue-500" />
-          </button>
-
           <button aria-label="Like"
             onClick={() => interact("like")}
             className="w-14 h-14 rounded-full bg-bg-raised border-2 border-rose-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
@@ -383,14 +384,6 @@ export default function GreekMatchPage() {
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-red-600"
           >
             Block
-          </button>
-          <button
-            type="button"
-            onClick={() => { setCurrent(0); toast.success("Reloaded profiles"); }}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <RotateCcw size={12} />
-            Reset
           </button>
         </div>
       )}
