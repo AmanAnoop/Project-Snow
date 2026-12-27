@@ -14,11 +14,28 @@ export interface SafetyAnswers {
 
 export const NO_ANSWERS: SafetyAnswers = { alcohol: null, offCampus: null, people: null };
 
-/** Parties, and anything we can't tell apart from one. */
-const ASKED = new Set(["mixer", "date_party", "formal", "tailgate", "brotherhood", "sisterhood", "social", "other"]);
+/**
+ * Event types the database accepts (the `event_type` enum, migration 001).
+ * Anything else would fail on save, so the server refuses it first.
+ */
+export const EVENT_TYPES = [
+  "chapter_meeting", "recruitment", "mixer", "formal", "date_party",
+  "brotherhood", "sisterhood", "philanthropy", "service", "tailgate",
+  "alumni_event", "new_member_education", "standards", "retreat",
+  "practice", "game", "tournament", "tryout", "team_meeting", "fundraiser",
+  "travel", "conditioning", "volunteer", "other",
+] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
+
+export function isEventType(value: unknown): value is EventType {
+  return typeof value === "string" && (EVENT_TYPES as readonly string[]).includes(value);
+}
+
+/** Parties, and anything we can't tell apart from one. Every entry is an EVENT_TYPES value. */
+const ASKED = new Set<EventType>(["mixer", "date_party", "formal", "tailgate", "brotherhood", "sisterhood", "other"]);
 
 export function asksSafety(eventType: string): boolean {
-  return ASKED.has(eventType);
+  return isEventType(eventType) && ASKED.has(eventType);
 }
 
 /** The first question still to answer, or null when nothing is missing. */
@@ -40,12 +57,16 @@ export function safetyTier(eventType: string, a: SafetyAnswers): RiskTier {
   });
 }
 
-/** Who was told that an event is waiting for approval. */
-export type ApprovalSentTo = "president" | "owner" | "you" | "nobody";
+/**
+ * Who was told that an event is waiting for approval. "you" and
+ * "you_and_advisor": the person who made it is the one who approves it.
+ */
+export type ApprovalSentTo = "president" | "owner" | "you" | "you_and_advisor" | "nobody";
 
 export function approvalText(sentTo: ApprovalSentTo): string {
   if (sentTo === "president") return "Sent to your president for approval";
   if (sentTo === "owner") return "Sent to your chapter's owner for approval";
   if (sentTo === "you") return "Waiting for your approval";
+  if (sentTo === "you_and_advisor") return "Waiting for your approval, and sent to your advisor";
   return "Waiting for your president's approval";
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
 import {
   isValidRelationshipType,
   suggestPnmRelationships,
@@ -23,17 +25,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "org_id and pnm_id required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "view_recruitment") && !can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["view_recruitment", "manage_recruitment"]);
+  if (denied) return denied;
+  const hidden = await refuseIfHidden(supabase, "pnm_leads", orgId);
+  if (hidden) return hidden;
 
   const { data: relationships, error } = await supabase
     .from("pnm_relationships")
@@ -41,7 +36,7 @@ export async function GET(request: Request) {
     .eq("pnm_id", pnmId)
     .order("strength", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.relationships.GET" });
 
   let suggestions: ReturnType<typeof suggestPnmRelationships> = [];
   if (suggest) {
@@ -108,17 +103,8 @@ export async function POST(request: Request) {
 
   if (!pnm) return NextResponse.json({ error: "PNM not found" }, { status: 404 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", pnm.org_id)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_recruitment")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, pnm.org_id, "manage_recruitment");
+  if (denied) return denied;
 
   if (isFollowUpOwner) {
     await supabase
@@ -140,7 +126,7 @@ export async function POST(request: Request) {
     .select("*, member_profiles(id, full_name, profile_photo_url)")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "pnm.relationships.POST" });
 
   if (isFollowUpOwner) {
     await supabase
@@ -161,7 +147,8 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-  const { error } = await supabase.from("pnm_relationships").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data: removed, error } = await supabase.from("pnm_relationships").delete().eq("id", id).select("id");
+  if (error) return dbError(error, { where: "pnm.relationships.DELETE" });
+  if (!removed?.length) return NextResponse.json({ error: "We couldn't remove that connection." }, { status: 404 });
   return NextResponse.json({ success: true });
 }

@@ -202,7 +202,7 @@ const SPORTS_EVENT_TEMPLATES: EventTemplate[] = [
 const CLUB_EVENT_TEMPLATES: EventTemplate[] = [
   {
     id: "club-meeting",
-    eventType: "general_meeting",
+    eventType: "chapter_meeting",
     label: "General meeting",
     title: "General Meeting",
     description: "Updates, planning, and member announcements.",
@@ -223,7 +223,7 @@ const CLUB_EVENT_TEMPLATES: EventTemplate[] = [
   },
   {
     id: "club-social",
-    eventType: "social",
+    eventType: "mixer",
     label: "Social",
     title: "Member Social",
     description: "Casual hangout for members and guests.",

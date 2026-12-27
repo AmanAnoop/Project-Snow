@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
 import { getPointsEligibilityMin } from "@/lib/attendance-points";
 import { computeTravelReadiness } from "@/lib/sports-travel-readiness";
@@ -119,16 +119,17 @@ export async function PATCH(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("role, organizations(type)")
+    .select("organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .single();
 
-  const role = String(m?.role ?? "general_member") as RoleName;
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (getProductId(orgType) !== "sports" || !can(role, "manage_travel")) {
+  if (getProductId(orgType) !== "sports") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const denied = await requirePermission(supabase, orgId, "manage_travel");
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("sports_travel_trips")

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { GOVERNANCE_MEETING_OPTIONAL_COLUMNS, insertRowWithOptionalColumns } from "@/lib/db-optional-columns";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("scheduled_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -42,17 +43,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
   }
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_org_settings")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_org_settings");
+  if (denied) return denied;
 
   const insert: Record<string, unknown> = {
     org_id: orgId,
@@ -74,7 +66,7 @@ export async function POST(request: Request) {
     GOVERNANCE_MEETING_OPTIONAL_COLUMNS,
   );
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -99,6 +91,6 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "governance.meetings.PATCH" });
   return NextResponse.json(data);
 }
