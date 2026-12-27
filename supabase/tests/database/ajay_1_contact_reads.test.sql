@@ -71,8 +71,8 @@ SELECT lives_ok($$INSERT INTO sports_waivers (org_id, member_id, waiver_type, st
 SELECT throws_ok($$INSERT INTO sports_waivers (org_id, member_id, waiver_type, status) VALUES
   ('a232aaaa-0000-0000-0000-000000000000', 'a2322000-0000-0000-0000-000000000006', 'medical', 'completed')$$, '42501', NULL, 'but not someone else''s');
 SELECT set_config('request.jwt.claims', '{"sub":"a2320000-0000-0000-0000-000000000004","role":"authenticated"}', true);
-SELECT lives_ok($$INSERT INTO sports_waivers (org_id, member_id, waiver_type, status) VALUES
-  ('a232aaaa-0000-0000-0000-000000000000', 'a2322000-0000-0000-0000-000000000006', 'medical', 'completed')$$, 'the captain records one for a member');
+SELECT throws_ok($$INSERT INTO sports_waivers (org_id, member_id, waiver_type, status) VALUES
+  ('a232aaaa-0000-0000-0000-000000000000', 'a2322000-0000-0000-0000-000000000006', 'medical', 'completed')$$, '42501', NULL, 'the captain can''t sign for a member (a paper copy has its own test)');
 SELECT lives_ok($$UPDATE club_membership_applications SET status = 'interview' WHERE full_name = 'Applicant A'$$, 'and moves an application along');
 SELECT is((SELECT status FROM club_membership_applications), 'interview', 'which is saved');
 
