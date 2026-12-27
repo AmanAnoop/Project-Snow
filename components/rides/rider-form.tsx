@@ -5,7 +5,7 @@ import { Minus, Plus } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { PinPicker } from "@/components/rides/pin-picker";
 import { RideHelp } from "@/components/rides/ride-help";
-import { newRideSecret, remember, rideCall, type RideDoor } from "@/lib/rides/client";
+import { remember, rideCall, type RideDoor } from "@/lib/rides/client";
 import type { RidePoint } from "@/lib/rides/match";
 import type { RidePlace } from "@/lib/rides/places";
 
@@ -25,8 +25,23 @@ const person = remember<Person>("touse-rider");
 const round = "inline-flex size-11 items-center justify-center rounded-full border border-border text-foreground disabled:opacity-40";
 
 /** One screen and one button. Everything already known is filled in. */
-export function RiderForm({ door, event, onAsked }: { door: RideDoor; event: OpenedEvent; onAsked: (ride: string) => void }) {
+export function RiderForm({ ride, door, event, forFriend = false, notice, onSending, onRefused, onUnsure, onAsked }: {
+  /** This ride's key. The same for every try, so a second tap never asks for a second ride. */
+  ride: string;
+  door: RideDoor;
+  event: OpenedEvent;
+  forFriend?: boolean;
+  notice?: string | null;
+  onSending: (name: string) => void;
+  /** Answered no, so nothing was taken. */
+  onRefused: () => void;
+  /** No clear answer: it may have been taken. */
+  onUnsure: (name: string) => void;
+  onAsked: (name: string) => void;
+}) {
   const [known] = useState(() => {
+    // The helper already has a ride of their own, so nothing of theirs is filled in.
+    if (forFriend) return { name: "", phone: "", address: "", point: null };
     const saved = person.read();
     return { name: saved.name ?? event.you?.name.split(" ")[0] ?? "", phone: saved.phone ?? event.you?.phone ?? "", address: saved.address ?? "", point: saved.point ?? null };
   });
@@ -35,15 +50,15 @@ export function RiderForm({ door, event, onAsked }: { door: RideDoor; event: Ope
   const [address, setAddress] = useState(known.address);
   const [point, setPoint] = useState<RidePoint | null>(known.point);
   const [isKnown, setIsKnown] = useState(Boolean(known.name && known.phone));
-  const [forSomeoneElse, setForSomeoneElse] = useState(false);
+  const [forSomeoneElse, setForSomeoneElse] = useState(forFriend);
   const [groupSize, setGroupSize] = useState(1);
   const [places, setPlaces] = useState<RidePlace[]>([]);
   const [mapDown, setMapDown] = useState(false);
   const [pinning, setPinning] = useState(false);
   const [problem, setProblem] = useState<{ text: string; tooFar?: boolean } | null>(null);
   const [sending, setSending] = useState(false);
-  // One key for this ride, kept until it is answered, so a second tap never asks for a second ride.
-  const ride = useRef<string | null>(null);
+  // Known at once, so a second tap in the same moment sends nothing.
+  const asking = useRef(false);
   const search = useRef(0);
 
   // Looks up what was typed, once typing pauses. A picked address or a pin isn't looked up again.
@@ -65,20 +80,27 @@ export function RiderForm({ door, event, onAsked }: { door: RideDoor; event: Ope
   }
 
   async function ask() {
-    if (sending) return;
+    if (asking.current) return;
     if (address.trim().length < 3) return setProblem({ text: "Enter the address you're going to." });
     if (!name.trim()) return setProblem({ text: "Enter a first name, so the driver knows who to look for." });
-    if (!phone.trim()) return setProblem({ text: "Enter a phone number, so we can reach you." });
+    if (!phone.trim() && !forSomeoneElse) return setProblem({ text: "Enter a phone number, so we can reach you." });
     setProblem(null);
+    asking.current = true;
     setSending(true);
-    ride.current ??= newRideSecret();
+    onSending(name.trim());
     const answer = await rideCall("public/request", {
-      ...door, ride: ride.current, name: name.trim(), phone: phone.trim(), forSomeoneElse, groupSize, address: address.trim(), ...(point ? { lat: point.lat, lng: point.lng } : {}),
+      ...door, ride, name: name.trim(), phone: phone.trim(), forSomeoneElse, groupSize, address: address.trim(), ...(point ? { lat: point.lat, lng: point.lng } : {}),
     });
+    asking.current = false;
     setSending(false);
-    if (!answer.ok) return setProblem({ text: answer.error, tooFar: answer.data.tooFar === true });
+    if (!answer.ok) {
+      // No answer, a broken one, or a ride with other details is there already: settle that before anything else.
+      if (answer.status === 0 || answer.status >= 500 || answer.data.already === true) return onUnsure(name.trim());
+      onRefused();
+      return setProblem({ text: answer.error, tooFar: answer.data.tooFar === true });
+    }
     if (!forSomeoneElse) person.write({ name: name.trim(), phone: phone.trim(), address: address.trim(), point });
-    onAsked(ride.current);
+    onAsked(name.trim());
   }
 
   const who = forSomeoneElse ? "Their" : "Your";
@@ -129,7 +151,7 @@ export function RiderForm({ door, event, onAsked }: { door: RideDoor; event: Ope
       ) : (
         <div className="space-y-3">
           <Input label={`${who} first name`} autoComplete={forSomeoneElse ? "off" : "given-name"} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <Input label={forSomeoneElse ? "A phone that works" : "Your phone"} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} hint="Only for this ride. We delete it after 7 days." />
+          <Input label={forSomeoneElse ? "Their phone, or yours" : "Your phone"} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} hint={forSomeoneElse ? "Leave it empty if nobody has a free one. A phone can have one open ride." : "Only for this ride. We delete it after 7 days."} />
         </div>
       )}
       <label className="flex min-h-11 items-center gap-3 text-sm">
@@ -140,6 +162,7 @@ export function RiderForm({ door, event, onAsked }: { door: RideDoor; event: Ope
         This is for someone else
       </label>
 
+      {notice && !problem && <p role="status" className="text-sm font-medium">{notice}</p>}
       {problem && (
         <div role="alert" className="text-sm font-medium text-error">{problem.text}</div>
       )}
