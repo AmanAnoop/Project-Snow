@@ -32,6 +32,7 @@ vi.mock("@/lib/payments/provider", () => ({
 vi.mock("@/lib/payments/stripe-test", () => ({ readStripeNotice: () => notice }));
 
 import { POST as donateByCard } from "@/app/api/philanthropy/checkout/route";
+import { POST as donateCash } from "@/app/api/philanthropy/donate/route";
 import { POST as webhook } from "@/app/api/stripe/webhook/route";
 import { PretendProvider } from "@/lib/payments/pretend";
 import { createPhilanthropyCheckout } from "@/lib/stripe";
@@ -107,6 +108,75 @@ describe("opening a card donation", () => {
     const res = await donateByCard(post({ campaignId: CAMPAIGN, amount: 25 }));
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe("Card payments are turned off on TouseOS for now.");
+  });
+});
+
+describe("the campaign's dates", () => {
+  // Open March 10 to 12 in New York, where the day starts at 04:00 UTC.
+  const cases: Array<[string, boolean]> = [
+    ["2026-03-10T03:59:59Z", false], ["2026-03-10T04:00:00Z", true], ["2026-03-13T03:59:59Z", true], ["2026-03-13T04:00:00Z", false],
+  ];
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    rows(db, "organizations")[0].timezone = "America/New_York";
+    Object.assign(campaign(), { start_date: "2026-03-10", end_date: "2026-03-12" });
+    rows(db, "org_members").push({ id: "chair", org_id: ORG, user_id: "u-chair", role: "philanthropy_chair", status: "active" });
+    db.userId = "u-chair";
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(cases)("at %s a card page opens: %s", async (now, open) => {
+    vi.setSystemTime(new Date(now));
+    if (open) expect((await donate()).url).toMatch(/^https:/);
+    else await expect(donate()).rejects.toThrow("This campaign is not open for donations.");
+    expect(await pages()).toBe(open ? 1 : 0);
+  });
+
+  it.each(cases)("at %s a cash gift is recorded: %s", async (now, open) => {
+    vi.setSystemTime(new Date(now));
+    const res = await donateCash(post({ campaignId: CAMPAIGN, amount: 25 }));
+    expect(res.status).toBe(open ? 201 : 409);
+    expect(rows(db, "donations")).toHaveLength(open ? 1 : 0);
+    expect(campaign().raised_amount).toBe(open ? 25 : 0);
+  });
+});
+
+describe("recording a cash gift", () => {
+  const as = (role: string, status = "active") => {
+    rows(db, "org_members").push({ id: "m-giver", org_id: ORG, user_id: "u-giver", role, status });
+    db.userId = "u-giver";
+  };
+  const give = (extra: object = {}) => donateCash(post({ campaignId: CAMPAIGN, amount: 25, donorName: "Pat", ...extra }));
+
+  it.each(["owner", "president", "vice_president", "treasurer", "philanthropy_chair"])("a %s records it, and the answer has the new total", async (role) => {
+    as(role);
+    rows(db, "donations").push({ id: "card", campaign_id: CAMPAIGN, org_id: ORG, amount: 10 });
+    const res = await give();
+    expect(res.status).toBe(201);
+    expect((await res.json()).raisedAmount).toBe(35);
+  });
+
+  it.each([["general_member", "active", 403], ["treasurer", "suspended", 403]])("a %s who is %s can't", async (role, status, code) => {
+    as(role, status);
+    expect((await give()).status).toBe(code);
+    expect(rows(db, "donations")).toHaveLength(0);
+  });
+
+  it("nor can another chapter's officer, or someone signed out", async () => {
+    as("treasurer");
+    expect((await give({ campaignId: OTHER_CAMPAIGN })).status).toBe(403);
+    db.userId = null as never;
+    expect((await give()).status).toBe(401);
+    expect(rows(db, "donations")).toHaveLength(0);
+  });
+
+  it("says so plainly when it wasn't saved", async () => {
+    as("treasurer");
+    db.failOn.add("rpc.record_offline_donation");
+    const res = await give();
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("The gift wasn't recorded. Try again.");
+    expect(campaign().raised_amount).toBe(0);
   });
 });
 
