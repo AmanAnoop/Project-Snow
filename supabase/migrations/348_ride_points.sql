@@ -59,7 +59,7 @@ CREATE OR REPLACE FUNCTION public.ride_summary(p_event_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object('on', public.ride_is_open(e.id), 'drivers', d.n, 'arranged', public.ride_is_open(e.id) AND d.n > 0, 'manage', public.has_permission(e.org_id, 'manage_rides'))
   FROM public.events e JOIN public.org_members m ON m.org_id = e.org_id AND m.user_id = (SELECT auth.uid()) AND public.is_seat_eligible_status(m.status::text)
-  CROSS JOIN LATERAL (SELECT count(*) AS n FROM public.ride_drivers x WHERE x.event_id = e.id AND x.approved_at IS NOT NULL AND x.ended_at IS NULL) d
+  CROSS JOIN LATERAL (SELECT count(*) AS n FROM public.ride_drivers x WHERE x.event_id = e.id AND x.approved_at IS NOT NULL AND x.ended_at IS NULL AND public.ride_may_drive(e.org_id, x.user_id)) d
   WHERE e.id = p_event_id AND public.ride_switch_on(e.org_id);
 $$;
 
