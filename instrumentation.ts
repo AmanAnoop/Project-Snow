@@ -6,6 +6,6 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { reportServerError } = await import("@/lib/observability/server-errors");
     // The route's own pattern, such as /pay/[token], never the address someone opened.
-    await reportServerError(`${request.method} ${context.routePath}`, error);
+    await reportServerError(`${request.method} ${context.routePath}`, error, { fixed: true });
   }
 };
