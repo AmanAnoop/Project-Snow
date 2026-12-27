@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { can, type Permission, type RoleName } from "@/lib/permissions";
+import type { Permission, RoleName } from "@/lib/permissions";
 
 export async function getMemberRole(
   supabase: SupabaseClient,
@@ -15,16 +15,6 @@ export async function getMemberRole(
     .not("status", "in", "(removed,pending_invite,suspended)")
     .maybeSingle();
   return (data?.role as RoleName) ?? null;
-}
-
-export function forbidUnless(
-  role: RoleName | null,
-  permission: Permission,
-): NextResponse | null {
-  if (!role || !can(role, permission)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  return null;
 }
 
 /** Evaluate the signed-in caller's current role and seats through the database. */
