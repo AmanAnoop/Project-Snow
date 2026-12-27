@@ -83,12 +83,12 @@ describe("sending a file", () => {
 });
 
 describe("a list of uploads", () => {
-  const start = (send: Parameters<typeof useUploads>[0]["send"]) => renderHook(() => useUploads({ kind: "photo", send }));
+  const start = (send: (file: File, album: string, progress: (n: number) => void) => Promise<void>) => renderHook(() => useUploads<string>({ kind: "photo", send }));
   it("sends one after another, and one refused or failed file doesn't stop the rest", async () => {
-    const send = vi.fn(async (f: File, progress: (n: number) => void) => { progress(40); if (f.name === "b.jpg") throw new Error("The connection dropped. Try again."); });
+    const send = vi.fn(async (f: File, _album: string, progress: (n: number) => void) => { progress(40); if (f.name === "b.jpg") throw new Error("The connection dropped. Try again."); });
     const { result } = start(send);
     let done: { saved: number } | undefined;
-    await act(async () => { done = await result.current.add([file("a.jpg", "image/jpeg"), file("big.jpg", "image/jpeg", 30), file("b.jpg", "image/jpeg"), file("c.jpg", "image/jpeg")]); });
+    await act(async () => { done = await result.current.add([file("a.jpg", "image/jpeg"), file("big.jpg", "image/jpeg", 30), file("b.jpg", "image/jpeg"), file("c.jpg", "image/jpeg")], "A", "Formal"); });
     expect(done).toEqual({ saved: 2 });
     expect(result.current.items.map((i) => [i.name, i.state, i.reason])).toEqual([["a.jpg", "saved", null], ["big.jpg", "refused", "Over 10 MB"], ["b.jpg", "failed", "The connection dropped. Try again."], ["c.jpg", "saved", null]]);
     expect(send).toHaveBeenCalledTimes(3);
@@ -96,14 +96,28 @@ describe("a list of uploads", () => {
     await act(async () => { await result.current.retry(result.current.items[2].id); });
     expect(result.current.items[2].state).toBe("saved");
   });
+  it("tries a file again in the album it was picked for, whatever is open now", async () => {
+    let fails = true;
+    const send = vi.fn(async (_f: File, _album: string) => { if (fails) throw new Error("The connection dropped. Try again."); });
+    const { result } = start(send);
+    await act(async () => { await result.current.add([file("a.jpg", "image/jpeg")], "A", "Formal"); });
+    await act(async () => { await result.current.add([file("b.jpg", "image/jpeg")], "B", "Retreat"); });
+    fails = false;
+    let back: string | null = null;
+    await act(async () => { back = await result.current.retry(result.current.items[0].id); });
+    expect(send.mock.calls.map(([f, album]) => [f.name, album])).toEqual([["a.jpg", "A"], ["b.jpg", "B"], ["a.jpg", "A"]]);
+    expect(back).toBe("A");
+    expect(result.current.items.map((i) => [i.name, i.place, i.state])).toEqual([["a.jpg", "Formal", "saved"], ["b.jpg", "Retreat", "failed"]]);
+  });
   it("shows a bar for each file, the reason, and a way to try again only where that helps", () => {
     const retry = vi.fn();
     const list = (first: "sending" | "saved") => <UploadList onRetry={retry} onClear={vi.fn()} items={[
-      { id: "1", name: "a.jpg", state: first, progress: 40, reason: null }, { id: "2", name: "big.jpg", state: "refused", progress: 0, reason: "Over 10 MB" },
-      { id: "3", name: "b.jpg", state: "failed", progress: 0, reason: "The connection dropped. Try again." }]} />;
+      { id: "1", name: "a.jpg", place: "Formal", state: first, progress: 40, reason: null }, { id: "2", name: "big.jpg", place: "Formal", state: "refused", progress: 0, reason: "Over 10 MB" },
+      { id: "3", name: "b.jpg", place: "Retreat", state: "failed", progress: 0, reason: "The connection dropped. Try again." }]} />;
     const { rerender } = render(list("sending"));
     expect(screen.getByRole("progressbar", { name: "a.jpg" }).getAttribute("aria-valuenow")).toBe("40");
     expect(screen.getByText("Over 10 MB")).toBeTruthy();
+    expect(screen.getByText(/Retreat/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Try again/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Clear the list" })).toBeNull();
     rerender(list("saved"));

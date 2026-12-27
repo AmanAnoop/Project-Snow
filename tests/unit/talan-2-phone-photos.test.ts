@@ -31,6 +31,26 @@ describe("a stored photo", () => {
     expect(text(clean!)).not.toMatch(/GPS|MPF/);
     expect(clean!.slice(-2)).toEqual(bytes([0xff, 0xd9]));
   });
+  describe("that loads in several passes (progressive)", () => {
+    const scan = (...data: number[]) => bytes([0xff, 0xda, 0, 4, 1, 2], data);
+    // FF 00 and restart marks belong to the picture. Tables may come between two passes.
+    const one = scan(9, 0xff, 0, 8, 0xff, 0xd3, 7), two = scan(5, 5), three = scan(6, 0xff, 0, 6), table = segment(0xc4, bytes([4, 4, 4]));
+    const whole = (between: Uint8Array[], head: Uint8Array[] = []) => bytes([0xff, 0xd8], segment(0xe0, bytes("JFIF\0")), ...head, segment(0xc2, bytes([1, 1])), one, ...between, two, table, three, [0xff, 0xd9]);
+    it("loses details between the passes, and keeps every pass and table", () => {
+      const clean = withoutPhotoDetails(whole([exif(6), segment(0xfe, bytes("GPS note")), segment(0xe1, bytes("http://ns.adobe.com/xap/1.0/\0<GPS>")), segment(0xed, bytes("City"))], [exif(6)]))!;
+      expect(text(clean)).not.toMatch(/GPS|City|41\.8781|adobe/);
+      expect(clean).toEqual(whole([], [segment(0xe1, bytes("Exif\0\0MM", [0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]))]));
+    });
+    it("is the same, byte for byte, when there was nothing to take out", () => {
+      expect(withoutPhotoDetails(whole([table]))).toEqual(whole([table]));
+    });
+    it("is refused when a part between the passes can't be read", () => {
+      expect(withoutPhotoDetails(bytes([0xff, 0xd8], one, [0xff, 0xe1, 0xff, 0xff, 1, 2]))).toBeNull();
+      expect(withoutPhotoDetails(bytes([0xff, 0xd8], one, two))).toBeNull();
+      // A second picture's start inside the first isn't something a clean file has.
+      expect(withoutPhotoDetails(bytes([0xff, 0xd8], one, [0xff, 0xd8], two, [0xff, 0xd9]))).toBeNull();
+    });
+  });
   it("is left alone when it isn't a JPEG, and refused when it is a broken one", () => {
     const png = bytes([0x89], "PNG");
     expect(withoutPhotoDetails(png)).toEqual(png);
