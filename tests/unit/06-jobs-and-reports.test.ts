@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => {
   const signedInClient = vi.fn();
   const inserted: Array<Record<string, unknown>> = [];
   const mockRpc = vi.fn(async (name: string) => ({
-    data: name === "mark_overdue_dues_batch" ? { marked: 0, recipients: [] } : 0,
+    data: name === "mark_overdue_charges" ? { marked: 0, recipients: [] } : name === "claim_removed_files" ? [] : 0,
     error: null,
   }));
   const from = vi.fn(() => {
@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => {
       insert: (row: Record<string, unknown>) => { inserted.push(row); return chain; },
       update: () => chain,
       eq: () => chain,
+      is: () => chain,
       gte: () => chain,
       lt: () => chain,
       lte: () => chain,
@@ -50,6 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: async () => ({ from: mock.from }),
 }));
 import { GET as eventReminders } from "@/app/api/cron/event-reminders/route";
+import { GET as expireSignatures } from "@/app/api/cron/expire-signatures/route";
 import { GET as forms } from "@/app/api/cron/forms-due/route";
 import { GET as overdueDues } from "@/app/api/cron/overdue-dues/route";
 import { GET as scheduledMessages } from "@/app/api/cron/process-scheduled/route";
@@ -57,8 +59,10 @@ import { GET as dues } from "@/app/api/cron/recurring-dues/route";
 import { GET as rent } from "@/app/api/cron/recurring-housing-rent/route";
 import { GET as recurringTasks } from "@/app/api/cron/recurring-tasks/route";
 import { GET as social } from "@/app/api/cron/social-calendar-reminders/route";
+import { GET as rideCleanup } from "@/app/api/cron/ride-cleanup/route";
 import { GET as stripeSync } from "@/app/api/cron/sync-stripe-connect/route";
 import { GET as nudges } from "@/app/api/cron/task-nudges/route";
+import { GET as cleanUpFiles } from "@/app/api/cron/clean-up-files/route";
 import { GET as dueSoon } from "@/app/api/cron/tasks-due-soon/route";
 import { GET as report } from "@/app/api/reports/[type]/route";
 import { GET as supportStatus } from "@/app/api/platform-admin/operations/route";
@@ -81,10 +85,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const jobs = [
-  ["event-reminders", eventReminders], ["forms-due", forms], ["overdue-dues", overdueDues],
+  ["event-reminders", eventReminders], ["expire-signatures", expireSignatures], ["forms-due", forms], ["overdue-dues", overdueDues],
   ["process-scheduled", scheduledMessages], ["recurring-dues", dues], ["recurring-housing-rent", rent],
   ["recurring-tasks", recurringTasks], ["social-calendar-reminders", social], ["sync-stripe-connect", stripeSync],
-  ["task-nudges", nudges], ["tasks-due-soon", dueSoon],
+  ["ride-cleanup", rideCleanup], ["task-nudges", nudges], ["tasks-due-soon", dueSoon], ["clean-up-files", cleanUpFiles],
 ] as const;
 
 describe("scheduled job routes", () => {

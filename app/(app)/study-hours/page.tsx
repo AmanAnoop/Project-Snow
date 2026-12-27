@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { competitionRanks } from "@/lib/ranking";
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Clock, Plus, Target, Trophy } from "lucide-react";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
+  Badge, Button, Card, CardHeader, EmptyState, ErrorState, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
 } from "@/components/ui";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { addDaysToKey, formatInZone } from "@/lib/datetime";
 import { filterActiveMembers } from "@/lib/member-filters";
 import { canManageStudyHours } from "@/lib/travel-access";
-import { canVerifySession, currentWeekStart, type MemberWeekProgress } from "@/lib/study-hours";
+import { canVerifySession, currentWeekStart, type MemberWeekProgress, type SessionTotals } from "@/lib/study-hours";
 
 interface StudyHourRow {
   id: string;
@@ -39,24 +39,46 @@ export default function StudyHoursPage() {
   const { orgId, userId, role, orgTimeZone } = useOrg();
   const isOfficer = canManageStudyHours(role);
   const [rows, setRows] = useState<StudyHourRow[]>([]);
+  const [totals, setTotals] = useState<SessionTotals>({ hours: 0, verified: 0, sessions: 0, leaders: [] });
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Pages on screen, kept so verifying an old entry doesn't jump back to the top. */
+  const pages = useRef(1);
   const [members, setMembers] = useState<Array<{ id: string; full_name: string; user_id?: string | null }>>([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ memberId: "", sessionDate: "", location: "", hours: "2", notes: "" });
   const [week, setWeek] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
+  const [progressFailed, setProgressFailed] = useState(false);
   const [goalInput, setGoalInput] = useState("");
   const [savingGoal, setSavingGoal] = useState(false);
   const [override, setOverride] = useState<{ memberId: string; name: string; goal: string; reason: string } | null>(null);
 
   const myMemberId = useMemo(() => members.find((m) => m.user_id && m.user_id === userId)?.id ?? null, [members, userId]);
 
+  const loadSessions = useCallback(async (oid: string) => {
+    const shown: StudyHourRow[] = [];
+    for (let page = 1; page <= pages.current; page++) {
+      const res = await fetch(`/api/study-hours?org_id=${encodeURIComponent(oid)}&page=${page}`);
+      if (!res.ok) {
+        void toastResponseError(res, "Couldn't load study hours");
+        return false;
+      }
+      const data = (await res.json()) as { rows: StudyHourRow[]; hasMore: boolean; totals: SessionTotals };
+      shown.push(...data.rows.filter((r) => !shown.some((s) => s.id === r.id)));
+      setTotals(data.totals);
+      setHasMore(data.hasMore);
+      if (!data.hasMore) break;
+    }
+    setRows(shown);
+    return true;
+  }, []);
+
   const load = useCallback(async (oid: string) => {
-    const [hRes, mRes] = await Promise.all([
-      fetch(`/api/study-hours?org_id=${encodeURIComponent(oid)}`),
+    const [, mRes] = await Promise.all([
+      loadSessions(oid),
       fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
     ]);
-    if (hRes.ok) setRows(await hRes.json());
-    else void toastResponseError(hRes, "Couldn't load study hours");
     if (mRes.ok) {
       const data = await mRes.json();
       setMembers(
@@ -64,13 +86,23 @@ export default function StudyHoursPage() {
           .map((m) => ({ id: m.id, full_name: m.full_name, user_id: m.user_id ?? null })),
       );
     }
-  }, []);
+  }, [loadSessions]);
+
+  async function showMore() {
+    if (!orgId) return;
+    setLoadingMore(true);
+    pages.current += 1;
+    if (!(await loadSessions(orgId))) pages.current -= 1;
+    setLoadingMore(false);
+  }
 
   const loadProgress = useCallback(async (oid: string, weekKey: string | null) => {
     const q = weekKey ? `&week=${weekKey}` : "";
-    const res = await fetch(`/api/study-hours/progress?org_id=${encodeURIComponent(oid)}${q}`);
-    if (!res.ok) {
-      void toastResponseError(res, "Couldn't load weekly progress");
+    setProgressFailed(false);
+    const res = await fetch(`/api/study-hours/progress?org_id=${encodeURIComponent(oid)}${q}`).catch(() => null);
+    if (!res?.ok) {
+      setProgressFailed(true);
+      if (res) void toastResponseError(res, "Couldn't load weekly progress");
       return;
     }
     const data = (await res.json()) as ProgressResponse;
@@ -92,21 +124,7 @@ export default function StudyHoursPage() {
     void loadProgress(orgId, week);
   };
 
-  const totalHours = rows.reduce((s, r) => s + Number(r.hours), 0);
-  const verifiedHours = rows.filter((r) => r.verified_at).reduce((s, r) => s + Number(r.hours), 0);
-
-  const byMember = rows.reduce<Record<string, { name: string; hours: number; verified: number; sessions: number }>>((acc, r) => {
-    const id = r.member_profiles?.full_name ?? "unknown";
-    if (!acc[id]) acc[id] = { name: id, hours: 0, verified: 0, sessions: 0 };
-    acc[id].hours += Number(r.hours);
-    acc[id].sessions += 1;
-    if (r.verified_at) acc[id].verified += Number(r.hours);
-    return acc;
-  }, {});
-
-  const leaderboard = Object.values(byMember)
-    .sort((a, b) => b.verified - a.verified || b.hours - a.hours)
-    .slice(0, 8);
+  const leaderboard = totals.leaders;
   const leaderboardRanks = competitionRanks(leaderboard, (m) => `${m.verified}|${m.hours}`);
 
   const thisWeek = currentWeekStart(orgTimeZone);
@@ -203,9 +221,9 @@ export default function StudyHoursPage() {
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Total logged" value={totalHours.toFixed(1)} icon={<BookOpen size={16} />} />
-        <StatCard title="Verified" value={verifiedHours.toFixed(1)} icon={<CheckCircle2 size={16} />} />
-        <StatCard title="Sessions" value={rows.length} />
+        <StatCard title="Total logged" value={totals.hours.toFixed(1)} icon={<BookOpen size={16} />} />
+        <StatCard title="Verified" value={totals.verified.toFixed(1)} icon={<CheckCircle2 size={16} />} />
+        <StatCard title="Sessions" value={totals.sessions} />
         <StatCard
           title={isThisWeek ? "On track this week" : "On track that week"}
           value={progress && progress.summary.membersWithGoal > 0 ? `${progress.summary.membersMet}/${progress.summary.membersWithGoal}` : "—"}
@@ -220,10 +238,10 @@ export default function StudyHoursPage() {
           icon={<Trophy size={16} />}
           action={
             <div className="flex gap-1">
-              <Button size="sm" variant="secondary" aria-label="Previous week" icon={<ChevronLeft size={14} />}
+              <Button size="sm" variant="secondary" className="min-w-11" aria-label="Previous week" icon={<ChevronLeft size={14} />}
                 onClick={() => setWeek(addDaysToKey(shownWeek, -7))} />
               {!isThisWeek && <Button size="sm" variant="secondary" onClick={() => setWeek(null)}>This week</Button>}
-              <Button size="sm" variant="secondary" aria-label="Next week" icon={<ChevronRight size={14} />}
+              <Button size="sm" variant="secondary" className="min-w-11" aria-label="Next week" icon={<ChevronRight size={14} />}
                 disabled={isThisWeek} onClick={() => setWeek(addDaysToKey(shownWeek, 7))} />
             </div>
           }
@@ -248,7 +266,9 @@ export default function StudyHoursPage() {
           </div>
         )}
 
-        {!progress ? (
+        {!progress && progressFailed ? (
+          <ErrorState title="Your progress didn't load" onRetry={() => { void (orgId && loadProgress(orgId, week)); }} />
+        ) : !progress ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : myRow ? (
           <div className="space-y-2">
@@ -258,7 +278,7 @@ export default function StudyHoursPage() {
                   <strong>{myRow.logged}</strong> of {myRow.goal} hours logged
                   {myRow.overridden && <Badge label="Personal goal" color="purple" className="ml-2" />}
                 </p>
-                <ProgressBar value={myRow.percent} color={myRow.metLogged ? "green" : undefined} />
+                <ProgressBar ariaLabel="Your study hours this week" value={myRow.percent} color={myRow.metLogged ? "green" : undefined} />
               </>
             ) : (
               <p className="text-sm"><strong>{myRow.logged}</strong> hours logged. The chapter hasn&apos;t set a weekly goal.</p>
@@ -325,7 +345,7 @@ export default function StudyHoursPage() {
           <CardHeader title="Leaderboard" description={`${leaderboard[0].name} leads with ${leaderboard[0].verified.toFixed(1)} verified hours`} icon={<Trophy size={16} />} />
           <div className="space-y-2">
             {leaderboard.map((m, i) => (
-              <div key={m.name} className="flex items-center justify-between text-sm p-2 rounded-lg bg-surface-1">
+              <div key={m.memberId} className="flex items-center justify-between text-sm p-2 rounded-lg bg-surface-1">
                 <span className="font-medium">#{leaderboardRanks[i]} {m.name}</span>
                 <span className="text-muted-foreground">{m.verified.toFixed(1)}h verified · {m.sessions} sessions</span>
               </div>
@@ -367,6 +387,13 @@ export default function StudyHoursPage() {
               );
             })}
           </div>
+          {hasMore && (
+            <div className="border-t border-border p-3">
+              <Button variant="secondary" className="min-h-11 w-full" loading={loadingMore} onClick={showMore}>
+                Show older sessions
+              </Button>
+            </div>
+          )}
         </Card>
       )}
 

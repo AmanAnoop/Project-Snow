@@ -132,7 +132,7 @@ export default function EventsPage() {
               type="button"
               aria-pressed={viewMode === id}
               onClick={() => switchView(id)}
-              className={`flex h-8 items-center gap-1.5 rounded-sm border-0 px-2.5 text-[13px] font-medium transition-colors duration-fast ${
+              className={`flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-sm border-0 px-2.5 text-[13px] font-medium transition-colors duration-fast ${
                 viewMode === id ? "bg-bg-raised text-foreground" : "bg-transparent text-muted hover:text-foreground"
               }`}
             >
@@ -169,7 +169,7 @@ export default function EventsPage() {
           <button
             type="button"
             onClick={() => setSelectedDate(null)}
-            className="inline-flex min-h-8 items-center gap-1 border-0 bg-transparent p-0 font-medium text-foreground underline underline-offset-4"
+            className="inline-flex min-h-11 items-center gap-1 border-0 bg-transparent p-0 font-medium text-foreground underline underline-offset-4"
           >
             <X size={12} />
             Show all

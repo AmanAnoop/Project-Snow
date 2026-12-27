@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { createNotification } from "@/lib/notifications";
-import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL } from "@/lib/housing-charges";
-import { canManageHousing, canUpdateMaintenance } from "@/lib/housing-access";
+import { createNotification, resolveNotifyRecipients } from "@/lib/notifications";
+import { canMoveMaintenance, isActiveOn, isSafePhotoUrl, MAINTENANCE_STATUS_LABEL, repairPhotoPath } from "@/lib/housing-charges";
+import { logError } from "@/lib/api/errors";
+import { REPAIR_PERMISSIONS } from "@/lib/housing-access";
+import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
+import { createServiceClient } from "@/lib/supabase/server";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
 
@@ -16,14 +19,23 @@ export const POST = orgRoute(
       roomId: uuid.nullish(),
       priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
       photoUrl: z.string().trim().max(2000).nullish(),
+      /** The path the photo upload route returned. */
+      photoPath: z.string().trim().max(200).nullish(),
     }),
   },
-  async ({ supabase, user, orgId, role, body }) => {
+  async ({ supabase, user, orgId, body }) => {
     const photoUrl = body.photoUrl?.trim() || null;
     if (!isSafePhotoUrl(photoUrl)) return jsonError("The photo link must start with https://", 400);
+    const photoPath = body.photoPath ? repairPhotoPath(orgId, body.photoPath) : null;
+    if (body.photoPath) {
+      if (photoUrl) return jsonError("Add a photo or a link, not both.", 400);
+      if (!photoPath) return jsonError("That photo didn't upload. Add it again.", 400);
+    }
 
     // Members file for a room they live in (or the common areas); officers for any room.
-    if (body.roomId && !canUpdateMaintenance(role)) {
+    const handles = body.roomId ? await requirePermission(supabase, orgId, "handle_repairs") : null;
+    if (handles?.status === 503) return handles;
+    if (handles) {
       const today = todayInZone(await loadOrgTimeZone(supabase, orgId));
       const { data: stays } = await supabase
         .from("housing_assignments")
@@ -50,15 +62,26 @@ export const POST = orgRoute(
       .single();
     if (error) return jsonError(error.code === "23514" ? error.message : "Couldn't file the request", error.code === "23514" ? 400 : 500);
 
+    // The uploaded photo's path, kept apart from the request (migration 287).
+    let photoAttached: boolean | undefined;
+    if (photoPath) {
+      const { error: photoError } = await supabase
+        .from("maintenance_photos")
+        .insert({ request_id: data.id, org_id: orgId, path: photoPath });
+      photoAttached = !photoError;
+      if (photoError) console.error("[maintenance] photo not attached", photoError.code);
+    }
+
     // Tell the people who run the house.
-    const { data: managers } = await supabase
-      .from("org_members")
-      .select("user_id, role")
-      .eq("org_id", orgId)
-      .not("status", "in", "(removed,pending_invite)");
-    for (const m of managers ?? []) {
-      const uid = String(m.user_id ?? "");
-      if (!uid || uid === user.id || !canManageHousing(String(m.role))) continue;
+    // The request is saved, so a problem here must not look like it wasn't.
+    const managers = await createServiceClient().then(async (service) => {
+      // The officers who run the house, as before: both permissions together come only from a role.
+      const [house, repairs] = await Promise.all((["manage_housing", "handle_repairs"] as const).map((permission) => resolveNotifyRecipients(service, orgId, { permission })));
+      return house.filter((id) => repairs.includes(id));
+    })
+      .catch((err: unknown) => { logError("housing.maintenance.notify", err); return []; });
+    for (const uid of managers) {
+      if (uid === user.id) continue;
       await createNotification(supabase, {
         userId: uid,
         orgId,
@@ -69,7 +92,7 @@ export const POST = orgRoute(
       });
     }
 
-    return NextResponse.json(data, { status: 201 });
+    return NextResponse.json({ ...data, ...(photoAttached === undefined ? {} : { photoAttached }) }, { status: 201 });
   },
 );
 
@@ -84,8 +107,10 @@ export const PATCH = orgRoute(
       officerNote: z.string().trim().max(2000).nullish(),
     }),
   },
-  async ({ supabase, orgId, role, body }) => {
-    if (!canUpdateMaintenance(role)) return jsonError("Only officers can update maintenance requests.", 403);
+  async ({ supabase, orgId, body }) => {
+    const denied = await requireAnyPermission(supabase, orgId, REPAIR_PERMISSIONS);
+    if (denied?.status === 403) return jsonError("Only officers can update maintenance requests.", 403);
+    if (denied) return denied;
     const { data: row } = await supabase
       .from("maintenance_requests")
       .select("id, org_id, status, submitted_by, description")

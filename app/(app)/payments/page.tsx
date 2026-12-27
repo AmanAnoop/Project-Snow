@@ -246,7 +246,7 @@ export default function PaymentsPage() {
               <dd className="m-0 mt-1 text-[26px] font-semibold leading-8 tracking-tight tabular-nums text-foreground">{loading ? "—" : formatCurrency(totalCollected)}</dd>
               {totalExpected > 0 && (
                 <dd className="m-0">
-                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
+                  <ProgressBar ariaLabel="Dues collected" value={totalCollected} max={totalExpected} className="mt-2 max-w-[200px]" />
                   <span className="mt-1.5 block text-xs text-muted">
                     {summary.collectionRate ?? 0}% of {formatCurrency(totalExpected)}
                   </span>
@@ -277,7 +277,7 @@ export default function PaymentsPage() {
             }
           >
             {loading ? (
-              <PaymentList payments={[]} loading />
+              <PaymentList payments={[]} loading timeZone={orgTimeZone} />
             ) : (
               <MemberDuesTable
                 rows={buildMemberDuesRows(members, visiblePayments, paymentPlans, orgTimeZone)}
@@ -304,7 +304,7 @@ export default function PaymentsPage() {
               </div>
               {totalExpected > 0 && (
                 <>
-                  <ProgressBar value={totalCollected} max={totalExpected} className="mt-3 max-w-sm" />
+                  <ProgressBar ariaLabel="Dues collected" value={totalCollected} max={totalExpected} className="mt-3 max-w-sm" />
                   <p className="m-0 mt-1.5 text-xs text-muted">
                     {formatCurrency(totalCollected)} of {formatCurrency(totalExpected)} paid
                   </p>
@@ -312,7 +312,7 @@ export default function PaymentsPage() {
               )}
               {outstanding > 0 && nextUnpaid && stripeCheckoutEnabled && (
                 <Button variant="accent" className="mt-4 w-full sm:w-auto" onClick={() => payWithCard(nextUnpaid)}>
-                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)) + lateFeeDue(nextUnpaid))}
+                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)) + lateFeeDue(nextUnpaid, orgTimeZone))}
                 </Button>
               )}
             </section>
@@ -322,11 +322,12 @@ export default function PaymentsPage() {
 
           <Section title="Charges">
             {loading ? (
-              <PaymentList payments={[]} loading />
+              <PaymentList payments={[]} loading timeZone={orgTimeZone} />
             ) : visiblePayments.length === 0 ? (
               <EmptyState title="You have no charges" description="When your chapter bills you, it shows up here." />
             ) : (
               <PaymentList
+                timeZone={orgTimeZone}
                 ownView
                 payments={visiblePayments}
                 stripeCheckoutEnabled={stripeCheckoutEnabled}
@@ -429,6 +430,7 @@ export default function PaymentsPage() {
 
 
       <PaymentDetailModal
+        timeZone={orgTimeZone}
         cardsOn={cards ? cards.canPay : undefined}
         open={Boolean(selectedPayment)}
         onClose={() => setSelectedPayment(null)}

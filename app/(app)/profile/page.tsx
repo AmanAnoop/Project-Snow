@@ -12,6 +12,8 @@ import { ProfileHeader } from "@/components/profile/profile-header";
 import { ProfileForm } from "@/components/profile/profile-form";
 import { PrivacySettings } from "@/components/profile/privacy-settings";
 import { GreekMatchSettings, type GreekMatchFormData } from "@/components/profile/greekmatch-settings";
+import { deleteProfile, setPaused } from "@/components/profile/greekmatch-actions";
+import { aboutFields, aboutValues } from "@/components/profile/greekmatch-about";
 import { GreekMatchPhotos } from "@/components/profile/greekmatch-photos";
 import { AccountSettings } from "@/components/account/account-settings";
 
@@ -54,18 +56,25 @@ export default function ProfilePage() {
 
   const [gmSection, setGmSection] = useState<GreekMatchFormData>({
     optedIn: false,
+    paused: false,
+    bio: "",
+    major: "",
+    graduationYear: "",
+    interests: "",
     displayName: "",
-    age: "",
+    birthDate: "",
+    birthDateSaved: false,
     gender: "",
     interestedIn: [] as string[],
     showOrgName: true,
     showFullName: false,
     sameOrgOk: false,
-    geoRadius: "25",
     minAge: "18",
     maxAge: "30",
   });
   const [gmPhotos, setGmPhotos] = useState<string[]>([]);
+  /** The chapter a saved GreekMatch profile belongs to; only a real move changes it. */
+  const [gmOrgId, setGmOrgId] = useState<string | null>(null);
   const [universityId, setUniversityId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -98,6 +107,10 @@ export default function ProfilePage() {
         const settings = orgRes.data.settings as Record<string, unknown>;
         setUniversityId(typeof settings.university_id === "string" ? settings.university_id : null);
       }
+
+      // Kept apart from the profile: only its owner can read it.
+      const { data: born } = await supabase.from("greekmatch_birthdates").select("birth_date").eq("user_id", user.id).maybeSingle();
+      const birth = born?.birth_date ? { birthDate: String(born.birth_date), birthDateSaved: true } : null;
 
       if (mpRes.data) {
         const mp = mpRes.data as MemberProfile & { bio?: string; pronouns?: string; interests?: string[]; instagram_url?: string; linkedin_url?: string; twitter_url?: string; profile_visibility?: string };
@@ -136,19 +149,25 @@ export default function ProfilePage() {
         })));
       }
 
+      setSavedChapter(String(gmRes.data?.org_id ?? "") || null);
+
       if (gmRes.data) {
+        setGmOrgId(String(gmRes.data.org_id ?? "") || null);
         setGmSection({
           optedIn: true,
+          paused: Boolean(gmRes.data.paused) || gmRes.data.is_active === false,
+          ...aboutFields(gmRes.data),
           displayName: String(gmRes.data.display_name ?? ""),
-          age: String(gmRes.data.age ?? ""),
+          birthDate: "",
+          birthDateSaved: false,
           gender: String(gmRes.data.gender ?? ""),
           interestedIn: (gmRes.data.interested_in as string[]) ?? [],
           showOrgName: Boolean(gmRes.data.show_org_name ?? true),
           showFullName: Boolean(gmRes.data.show_full_name ?? false),
           sameOrgOk: Boolean(gmRes.data.same_org_ok ?? false),
-          geoRadius: "25",
           minAge: String(gmRes.data.min_age ?? "18"),
           maxAge: String(gmRes.data.max_age ?? "30"),
+          ...birth,
         });
         const photosRes = await fetch("/api/greekmatch/photos");
         if (photosRes.ok) {
@@ -158,6 +177,7 @@ export default function ProfilePage() {
       } else {
         setGmSection((prev) => ({
           ...prev,
+          ...birth,
           displayName: (mpRes.data as MemberProfile)?.preferred_name ?? (mpRes.data as MemberProfile)?.full_name?.split(" ")[0] ?? "",
         }));
       }
@@ -250,14 +270,14 @@ export default function ProfilePage() {
   async function saveGreekMatch() {
     if (!userId) return;
     setSaving(true);
-    const currentOrg = orgRoles.find((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+    // The chapter being viewed, which is the one the tab was offered for.
+    const currentOrg = orgRoles.find((r) => r.org_id === orgId && (r.org_type === "fraternity" || r.org_type === "sorority"));
     if (!currentOrg) { toast.error("GreekMatch is for Greek organizations only."); setSaving(false); return; }
 
     const payload = {
       user_id: userId,
-      org_id: currentOrg.org_id,
+      org_id: gmOrgId && orgRoles.some((r) => r.org_id === gmOrgId) ? gmOrgId : currentOrg.org_id,
       display_name: gmSection.displayName,
-      age: gmSection.age ? parseInt(gmSection.age) : null,
       gender: gmSection.gender || null,
       interested_in: gmSection.interestedIn,
       show_org_name: gmSection.showOrgName,
@@ -265,28 +285,38 @@ export default function ProfilePage() {
       same_org_ok: gmSection.sameOrgOk,
       min_age: parseInt(gmSection.minAge),
       max_age: parseInt(gmSection.maxAge),
-      is_active: true,
-      paused: false,
+      ...aboutValues(gmSection),
     };
+
+    if (!gmSection.birthDateSaved) {
+      const { error: birthError } = await supabase.rpc("greekmatch_set_birth_date", { p_birth_date: gmSection.birthDate || null });
+      if (birthError) { toast.error(birthError.message); setSaving(false); return; }
+      setGmSection((prev) => ({ ...prev, birthDateSaved: true }));
+    }
 
     const { error } = await supabase.from("greekmatch_profiles").upsert(payload, { onConflict: "user_id" });
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     setGmSection((prev) => ({ ...prev, optedIn: true }));
-    toast.success("GreekMatch profile saved! You can now discover matches.");
+    toast.success(gmSection.paused ? "Saved. You're still paused." : "GreekMatch profile saved! You can now discover matches.");
   }
 
-  async function pauseGreekMatch() {
+  async function pauseGreekMatch(paused = true) {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ paused: true }).eq("user_id", userId);
-    toast.success("GreekMatch paused. You won't appear in discovery.");
+    const failure = await setPaused(supabase, userId, paused);
+    if (failure) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, paused }));
+    toast.success(paused ? "GreekMatch paused. You won't appear in discovery." : "You're back in discovery.");
   }
 
-  async function optOutGreekMatch() {
+  async function deleteGreekMatch() {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ is_active: false }).eq("user_id", userId);
-    setGmSection((prev) => ({ ...prev, optedIn: false }));
-    toast.success("You've been removed from GreekMatch.");
+    const failure = await deleteProfile();
+    if (failure) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [], ...aboutFields({}) }));
+    setGmPhotos([]);
+    setGmOrgId(null);
+    toast.success("Your GreekMatch profile is deleted.");
   }
 
   function toggleInterest(interest: string) {
@@ -307,15 +337,35 @@ export default function ProfilePage() {
     }));
   }
 
-  const isGreekMember = orgRoles.some((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+  // The server says whether the module is on for the chapter being viewed.
+  const [gmOnFor, setGmOnFor] = useState<string | null>(null);
+  // A saved profile stays with its chapter while the person is still in it.
+  const [savedChapter, setSavedChapter] = useState<string | null>(null);
+  const savedElsewhere = savedChapter !== orgId && orgRoles.some((r) => r.org_id === savedChapter);
+  const showGreekMatch = Boolean(orgId) && gmOnFor === orgId && !savedElsewhere;
+
+  useEffect(() => {
+    if (!showGreekMatch) setTab((now) => (now === "greekmatch" ? "profile" : now));
+  }, [showGreekMatch]);
+
+  useEffect(() => {
+    if (!orgId) return;
+    let current = true;
+    setGmOnFor(null);
+    fetch(`/api/greekmatch/status?org_id=${encodeURIComponent(orgId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status) => { if (current && status?.on === true) setGmOnFor(orgId); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [orgId]);
 
   useEffect(() => {
     const t = searchParams.get("tab");
     if (t && VALID_TABS.includes(t as typeof VALID_TABS[number])) {
-      if (t === "greekmatch" && !isGreekMember) return;
+      if (t === "greekmatch" && !showGreekMatch) return;
       setTab(t);
     }
-  }, [searchParams, isGreekMember]);
+  }, [searchParams, showGreekMatch]);
 
   return (
     <div className="space-y-5 max-w-2xl mx-auto">
@@ -339,7 +389,7 @@ export default function ProfilePage() {
           { id: "security", label: "Sign-in" },
           { id: "notifications", label: "Notifications" },
           { id: "orgs", label: "Organizations" },
-          ...(isGreekMember ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
+          ...(showGreekMatch ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -358,6 +408,7 @@ export default function ProfilePage() {
 
       {tab === "privacy" && (
         <PrivacySettings
+            orgId={orgId}
           profileVisibility={form.profileVisibility}
           onChange={(visibility) => setForm({ ...form, profileVisibility: visibility })}
           onSave={saveProfile}
@@ -371,7 +422,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {tab === "greekmatch" && (
+      {tab === "greekmatch" && showGreekMatch && (
         <div className="space-y-4">
           <GreekMatchPhotos photos={gmPhotos} onChange={setGmPhotos} />
           <GreekMatchSettings
@@ -380,8 +431,9 @@ export default function ProfilePage() {
             onChange={(updates) => setGmSection({ ...gmSection, ...updates })}
             onToggleInterest={toggleGmInterest}
             onSave={saveGreekMatch}
-            onPause={pauseGreekMatch}
-            onOptOut={optOutGreekMatch}
+            onPause={() => pauseGreekMatch(true)}
+            onResume={() => pauseGreekMatch(false)}
+            onDelete={deleteGreekMatch}
           />
         </div>
       )}

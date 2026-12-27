@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isPastDateKey, resolveTimeZone } from "@/lib/datetime";
 
 export interface PaymentCheckoutRow {
   id: string;
@@ -10,7 +11,7 @@ export interface PaymentCheckoutRow {
   late_fee: number;
   payment_items?: { title: string } | { title: string }[] | null;
   member_profiles?: { full_name: string; email: string } | { full_name: string; email: string }[] | null;
-  organizations?: { name: string } | { name: string }[] | null;
+  organizations?: { name: string; timezone?: string | null } | { name: string; timezone?: string | null }[] | null;
 }
 
 export function paymentItemTitle(row: PaymentCheckoutRow): string {
@@ -34,33 +35,35 @@ export function memberEmailFromPayment(row: PaymentCheckoutRow): string | undefi
   return mp.email;
 }
 
-/** Today's calendar date (YYYY-MM-DD) in Pacific time. */
-export function pacificToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
+/** The chapter's time zone, when the charge was read with `organizations(timezone)`. */
+export function timeZoneFromPayment(row: PaymentCheckoutRow): string {
+  const org = Array.isArray(row.organizations) ? row.organizations[0] : row.organizations;
+  return resolveTimeZone(org?.timezone);
 }
 
 /**
- * A charge is past due once its due date has ended everywhere in the
- * continental US. Compared as calendar dates in Pacific time, so nobody is
- * charged a late fee on the evening before or on the due date itself.
+ * A charge is past due once its due date has ended in the chapter's own time
+ * zone, the same rule as the shared totals. So nobody is charged a late fee on
+ * the due date itself.
  */
-export function isPastDue(dueDate: string | null | undefined, now: Date = new Date()): boolean {
+export function isPastDue(dueDate: string | null | undefined, timeZone: string, now: Date = new Date()): boolean {
   if (!dueDate) return false;
   const due = String(dueDate).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return false;
-  return pacificToday(now) > due;
+  return isPastDateKey(due, resolveTimeZone(timeZone), now);
 }
 
 /** Late fee owed right now: only on an unpaid balance that is past due. */
 export function lateFeeDue(
   row: Pick<PaymentCheckoutRow, "amount" | "paid_amount" | "status" | "due_date" | "late_fee">,
+  timeZone: string,
   now: Date = new Date(),
 ): number {
   const remaining = Math.max(0, Number(row.amount) - Number(row.paid_amount));
   if (remaining <= 0) return 0;
   // The due date decides. The "overdue" status only counts for a charge
   // with no due date, so a status set early can never add a fee early.
-  const late = row.due_date ? isPastDue(row.due_date, now) : row.status === "overdue";
+  const late = row.due_date ? isPastDue(row.due_date, timeZone, now) : row.status === "overdue";
   return late ? Math.max(0, Number(row.late_fee ?? 0)) : 0;
 }
 
@@ -83,9 +86,9 @@ export function overpaymentExcess(input: {
 }
 
 /** The single source of truth for what a member is charged at checkout. */
-export function computeCheckoutAmount(row: PaymentCheckoutRow, now: Date = new Date()): number {
+export function computeCheckoutAmount(row: PaymentCheckoutRow, timeZone: string, now: Date = new Date()): number {
   const remaining = Math.max(0, Number(row.amount) - Number(row.paid_amount));
-  return Math.round((remaining + lateFeeDue(row, now)) * 100) / 100;
+  return Math.round((remaining + lateFeeDue(row, timeZone, now)) * 100) / 100;
 }
 
 export async function loadPaymentForCheckout(
@@ -95,7 +98,7 @@ export async function loadPaymentForCheckout(
 ) {
   let query = supabase
     .from("payments")
-    .select("*, payment_items(title), member_profiles(full_name, email), organizations(name)")
+    .select("*, payment_items(title), member_profiles(full_name, email), organizations(name, timezone)")
     .eq("id", paymentId);
 
   if (parentToken) {

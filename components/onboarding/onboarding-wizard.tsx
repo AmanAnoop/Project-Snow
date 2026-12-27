@@ -23,6 +23,7 @@ import {
   loadOnboardingDraft,
   saveOnboardingDraft,
 } from "@/lib/onboarding-draft";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 const ORG_TYPES = [
   {
@@ -63,10 +64,10 @@ interface OnboardingWizardProps {
 export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = false, signedInEmail = null, initialInviteCode = "" }: OnboardingWizardProps) {
   const router = useRouter();
 
+  const signOutHere = useSignOut();
   async function signOutAndSwitch() {
-    await createClient().auth.signOut();
-    // Full page load so the server sees the signed-out session.
-    window.location.assign("/login?next=/onboarding");
+    // Clears this device too, then a full page load so the server sees the signed-out session.
+    await signOutHere("/login?next=/onboarding");
   }
   const [step, setStep] = useState(initialInviteCode ? 4 : mode === "create" ? 2 : 1);
   const [orgType, setOrgType] = useState("");
@@ -306,6 +307,7 @@ export function OnboardingWizard({ mode = "welcome", allowBackToDashboard = fals
               <button
                 type="button"
                 onClick={signOutAndSwitch}
+                className="ds-tap"
                 style={{ color: "var(--color-org-primary)", background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer", textDecoration: "underline" }}
               >
                 Use a different account

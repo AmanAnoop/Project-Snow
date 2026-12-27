@@ -9,8 +9,8 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Badge, Button, Card, EmptyState,
-  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea,
+  Badge, Button, Card, EmptyState, ErrorState,
+  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
@@ -31,6 +31,10 @@ import {
 } from "@/lib/reimbursement-routing";
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { formatRate, fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { ReimbursementThread } from "@/components/reimbursements/reimbursement-thread";
+import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -51,16 +55,25 @@ function lineLabel(l: LineOption): string {
 }
 
 export default function ReimbursementsPage() {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId, userId, role: myRole, can, loading: accessLoading } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const [reimbs, setReimbs] = useState<Reimbursement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
+  // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quick = quickSheets !== null;
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep what moved to the full form.
+  const [quickRound, setQuickRound] = useState(0);
+  const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
   // The Create button links here with ?new=1 to request one. Every member can.
-  useOpenFromLink(accessLoading ? null : true, () => setSubmitOpen(true));
+  useOpenFromLink(accessLoading ? null : true, openSubmit);
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -68,6 +81,10 @@ export default function ReimbursementsPage() {
   const [openingReceipt, setOpeningReceipt] = useState(false);
   const [threshold, setThreshold] = useState<number>(DEFAULT_EXEC_THRESHOLD);
   const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_EXEC_THRESHOLD));
+  // Gas by miles (#300): the chapter's rate, kept in its settings.
+  const [mileageRate, setMileageRate] = useState<number | null>(null);
+  const [rateDraft, setRateDraft] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [selectedLines, setSelectedLines] = useState<LineOption[]>([]);
 
@@ -92,6 +109,10 @@ export default function ReimbursementsPage() {
   });
   const [formLines, setFormLines] = useState<LineOption[]>([]);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  // One key per request, the same on every try, so sending it again never makes a second one.
+  const formKey = useRef<string | null>(null);
+  // The receipt already uploaded for this form, so another try sends the same one.
+  const formReceipt = useRef<{ file: File; path: string } | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
@@ -100,16 +121,17 @@ export default function ReimbursementsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load reimbursements");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = ((await res.json()) ?? []) as Reimbursement[];
+      setReimbs(data);
+      setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
+    } catch {
+      setFailed(true);
+      toast.error("The requests didn't load. Try again.");
     }
-    const data = (await res.json()) as Reimbursement[];
-    setReimbs(data ?? []);
-    setSelected((prev) => (prev ? data.find((r) => r.id === prev.id) ?? null : prev));
     setLoading(false);
   }, []);
 
@@ -142,6 +164,10 @@ export default function ReimbursementsPage() {
         const t = thresholdFromSettings(data?.settings);
         setThreshold(t);
         setThresholdDraft(String(t));
+        const raw = (data?.settings as Record<string, unknown> | null)?.reimbursement_mileage_rate;
+        const r = typeof raw === "number" && raw > 0 && raw <= 5 ? raw : null;
+        setMileageRate(r);
+        setRateDraft(r ? String(r) : "");
       });
     fetch(`/api/budget?org_id=${encodeURIComponent(orgId)}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -185,20 +211,33 @@ export default function ReimbursementsPage() {
     return saved.path;
   }
 
+  async function uploadForSheet(file: File): Promise<UploadResult> {
+    if (!orgId) return { ok: false, error: "Pick your chapter first." };
+    const ending = file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0].toLowerCase() ?? "";
+    const saved = await uploadPrivateFile(supabase, {
+      bucket: "receipts", path: `${orgId}/receipts/${crypto.randomUUID()}${ending}`, file, owner: { orgId },
+    });
+    return saved.ok ? { ok: true, path: saved.path } : { ok: false, error: saved.error };
+  }
+
   async function submitReimbursement() {
     if (!orgId || !form.amount || !form.description) return;
     setUploading(true);
 
     let receiptUrl = form.receiptUrl;
     if (receiptFile) {
-      const uploaded = await uploadReceipt(receiptFile);
-      if (!uploaded) { setUploading(false); return; }
-      receiptUrl = uploaded;
+      if (formReceipt.current?.file !== receiptFile) {
+        const uploaded = await uploadReceipt(receiptFile);
+        if (!uploaded) { setUploading(false); return; }
+        formReceipt.current = { file: receiptFile, path: uploaded };
+      }
+      receiptUrl = formReceipt.current.path;
     }
 
     const r = await mutate("/api/reimbursements", {
       body: {
         orgId,
+        client_key: (formKey.current ??= crypto.randomUUID()),
         amount: form.amount,
         category: form.category,
         description: form.description,
@@ -208,7 +247,11 @@ export default function ReimbursementsPage() {
       },
     }, { success: "Reimbursement submitted", failure: "Failed to submit" });
     setUploading(false);
-    if (!r.ok) return;
+    // 409: an earlier try was saved, then this one was changed. Show the one that was saved.
+    if (!r.ok && r.status !== 409) return;
+    formKey.current = null;
+    formReceipt.current = null;
+    setTab("pending");
     setSubmitOpen(false);
     setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "", budgetLineId: "" });
     setReceiptFile(null);
@@ -216,7 +259,7 @@ export default function ReimbursementsPage() {
   }
 
   async function deleteReimbursement(id: string) {
-    if (!orgId || !confirm("Delete this reimbursement? This cannot be undone.")) return;
+    if (!orgId || !(await confirm({ title: "Delete this request?", description: "This can't be undone.", confirmLabel: "Delete request", danger: true }))) return;
     setActionLoading(true);
     const r = await mutate(
       `/api/reimbursements?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`,
@@ -270,6 +313,23 @@ export default function ReimbursementsPage() {
     act(selected.id, { action: "attach_receipt", receiptUrl: url }, true);
   }
 
+  async function saveMileageRate() {
+    if (!orgId) return;
+    const text = rateDraft.trim();
+    const n = text === "" ? null : Number(text);
+    if (n !== null && (!/^\d+(\.\d{1,3})?$/.test(text) || n <= 0 || n > 5)) {
+      toast.error("Enter a rate like 0.67, or leave it empty to turn gas by miles off");
+      return;
+    }
+    setSavingRate(true);
+    const r = await mutate("/api/org/settings", {
+      method: "PATCH",
+      body: { orgId, settingsPatch: { reimbursement_mileage_rate: n } },
+    }, { success: n === null ? "Members can't ask for gas by the mile now" : "Gas rate saved", failure: "Couldn't save the gas rate" });
+    setSavingRate(false);
+    if (r.ok) setMileageRate(n);
+  }
+
   async function saveThreshold() {
     if (!orgId) return;
     const n = Number(thresholdDraft);
@@ -318,7 +378,7 @@ export default function ReimbursementsPage() {
             {canReview && (
               <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, "Treasurer approval": r.treasurer_approved_by_name ?? (r.treasurer_approved_at ? "yes" : ""), "President approval": r.president_approved_by_name ?? (r.president_approved_at ? "yes" : ""), "Budget line": r.budget_line?.category ?? "", Date: formatDate(r.created_at) })))}>Export</Button>
             )}
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Request reimbursement</Button>
+            <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Request reimbursement</Button>
           </div>
         }
       />
@@ -355,10 +415,26 @@ export default function ReimbursementsPage() {
                   value={thresholdDraft}
                   onChange={(e) => setThresholdDraft(e.target.value)}
                 />
-                <Button size="sm" variant="secondary" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
+                <Button variant="secondary" className="h-11" loading={savingThreshold} onClick={saveThreshold}>Save</Button>
               </>
             )}
           </div>
+          {quick && canSetThreshold && (
+            <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-end">
+              <p className="flex-1 text-sm text-muted-foreground">
+                {mileageRate ? `Gas is paid at ${formatRate(mileageRate)} a mile.` : "Set a rate per mile and members can ask to be paid for miles driven."}
+              </p>
+              <Input
+                label="Gas rate per mile ($)"
+                inputMode="decimal"
+                className="w-full sm:w-40"
+                placeholder="0.67"
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+              />
+              <Button variant="secondary" className="h-11" loading={savingRate} onClick={saveMileageRate}>Save rate</Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -379,18 +455,21 @@ export default function ReimbursementsPage() {
         <HardshipReviewPanel orgId={orgId} />
       ) : loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && reimbs.length === 0 ? (
+        <ErrorState title="The requests didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Receipt size={24} />}
           title={tab === "pending" ? "No pending requests" : "No reimbursements found"}
           description="Submit a reimbursement request after spending chapter funds."
-          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Submit request</Button> : undefined}
+          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Submit request</Button> : undefined}
         />
       ) : (
         <ReimbursementList
           items={filtered}
           onSelect={setSelected}
           showApprovalHints={tab === "pending" || tab === "approved" || tab === "all"}
+          showTracker={quick}
         />
       )}
 
@@ -508,6 +587,19 @@ export default function ReimbursementsPage() {
               </div>
               <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
+            {quick && <ReimbursementTracker r={selected} />}
+            {quick && orgId && (
+              <ReimbursementThread
+                key={selected.id}
+                requestId={selected.id}
+                status={selected.status}
+                isRequester={isMine}
+                onAnswered={(now) => {
+                  if (now) toast.success("Answer sent");
+                  load(orgId);
+                }}
+              />
+            )}
 
             <div className="p-3 rounded-lg border border-border space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Approvals</p>
@@ -584,7 +676,8 @@ export default function ReimbursementsPage() {
                 onChange={(e) => setRejectNotes(e.target.value)}
               />
             )}
-            {selected.rejection_reason && (
+            {/* With the thread, a question shows there; only the reason for a refusal shows here. */}
+            {selected.rejection_reason && (!quick || selected.status === "rejected") && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 text-sm text-red-700">
                 {selected.rejection_reason}
               </div>
@@ -595,6 +688,41 @@ export default function ReimbursementsPage() {
           </div>
         )}
       </Modal>
+      {orgId && quick && (
+        <ReimbursementSheet
+          key={`${orgId}-${quickRound}`}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          upload={uploadForSheet}
+          onMore={(values) => {
+            const next = fullFormFromSheet(values, mileageRate);
+            setForm(next.form);
+            setReceiptFile(next.receiptFile);
+            setQuickOpen(false);
+            setQuickRound((n) => n + 1);
+            setSubmitOpen(true);
+          }}
+          events={events}
+          mileageRate={mileageRate}
+          onUnclear={() => load(orgId)}
+          onAlreadySent={(message) => {
+            toast.error(message);
+            setTab("pending");
+            load(orgId);
+          }}
+          onShowRequests={() => {
+            setQuickOpen(false);
+            setTab("pending");
+            load(orgId);
+          }}
+          onSent={() => {
+            toast.success("Request sent to the treasurer");
+            setTab("pending");
+            load(orgId);
+          }}
+        />
+      )}
     </div>
   );
 }

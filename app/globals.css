@@ -1071,7 +1071,8 @@
     bottom: 0;
     left: 0;
     right: 0;
-    z-index: 100;
+    /* Over the page, under every dialog, drawer and panel (z-index 50). */
+    z-index: 45;
     display: flex;
     background-color: var(--color-bg-raised);
     border-top: 1px solid var(--color-border);
@@ -1839,6 +1840,14 @@
   :root { --control-height: 44px; }
   .ds-btn.h-8 { height: 40px; }
   .ds-bottom-nav-item { min-height: 48px; font-size: 11px; }
+  .ds-input { height: 44px; }
+  /* The phone menu. */
+  .ds-sidebar .ds-sidebar-nav-item { height: 44px; }
+  .ds-sidebar .ds-sidebar-more-toggle, .ds-sidebar .ds-sidebar-profile { min-height: 44px; }
+  .ds-sidebar .ds-btn-icon, .ds-sidebar .ds-sidebar-tools > * { width: 44px; height: 44px; min-width: 44px; }
+  /* A small text link or chip that looks the same but is 44px tall to a finger. */
+  .ds-tap { position: relative; }
+  .ds-tap::after { content: ""; position: absolute; left: -8px; right: -8px; top: 50%; height: 44px; transform: translateY(-50%); }
 }
 
 /* Never let a single wide element scroll the whole app sideways on a phone. */

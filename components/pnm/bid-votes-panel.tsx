@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Gavel } from "lucide-react";
 import toast from "react-hot-toast";
-import { mutate } from "@/lib/client/mutate";
+import { mutate, type MutateResult } from "@/lib/client/mutate";
 import { formatInZone } from "@/lib/datetime";
 import { Badge, Button, Card, EmptyState, Select, Skeleton } from "@/components/ui";
 import { THRESHOLD_OPTIONS, thresholdLabel, type BallotChoice } from "@/lib/recruitment-vote";
@@ -20,10 +20,19 @@ interface Props {
   onChanged?: () => void;
 }
 
+/** Turned away: what is on screen may be out of date, so it is loaded again. */
+const refused = (r: MutateResult<unknown>) => !r.ok && (r.status === 401 || r.status === 403);
+
 const CHOICE_LABEL: Record<BallotChoice, string> = { yes: "Yes", no: "No", abstain: "Abstain" };
 
-export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
+/** Another chapter starts from nothing: no votes, counts or controls carry over. */
+export function BidVotesPanel(props: Props) {
+  return <ChapterBidVotes key={props.orgId} {...props} />;
+}
+
+function ChapterBidVotes({ orgId, timeZone, leads, onChanged }: Props) {
   const [votes, setVotes] = useState<BidVoteView[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [isLead, setIsLead] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,16 +40,24 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
   const [eligibility, setEligibility] = useState<"members" | "officers">("members");
   const [threshold, setThreshold] = useState("2/3");
 
+  /** The newest load. An older one, or one for a chapter no longer on screen, changes nothing. */
+  const latest = useRef(0);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; latest.current += 1; };
+  }, []);
+
   const load = useCallback(async () => {
-    const res = await fetch(`/api/pnm/bid-votes?org_id=${encodeURIComponent(orgId)}`);
-    if (!res.ok) {
-      setVotes([]);
-      return;
-    }
-    const data = (await res.json()) as { votes: BidVoteView[]; isLead: boolean; unavailable?: boolean };
-    setVotes(data.votes);
-    setIsLead(data.isLead);
-    setUnavailable(Boolean(data.unavailable));
+    const mine = ++latest.current;
+    const res = await fetch(`/api/pnm/bid-votes?org_id=${encodeURIComponent(orgId)}`).catch(() => new Response(null, { status: 503 }));
+    const data = res.ok ? ((await res.json().catch(() => null)) as { votes: BidVoteView[]; isLead: boolean; unavailable?: boolean } | null) : null;
+    if (mine !== latest.current) return;
+    // A failed load isn't "no votes", and nothing from before stays: the person may no longer be allowed to see it.
+    setFailed(!data);
+    setVotes(data?.votes ?? []);
+    setIsLead(Boolean(data?.isLead));
+    setUnavailable(Boolean(data?.unavailable));
   }, [orgId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -55,17 +72,18 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
     if (!pnmId) return;
     setBusy("open");
     const r = await mutate("/api/pnm/bid-votes", { method: "POST", body: { orgId, pnmId, eligibility, threshold } }, { success: "Vote opened" });
+    if (!shown.current) return;
     setBusy(null);
-    if (r.ok) {
-      setPnmId("");
-      void load();
-    }
+    if (r.ok) setPnmId("");
+    if (r.ok || refused(r)) void load();
   }
 
   async function cast(voteId: string, choice: BallotChoice) {
     setBusy(voteId);
     const r = await mutate("/api/pnm/bid-votes/ballot", { method: "POST", body: { orgId, voteId, choice } }, { success: "Your vote is in" });
+    if (!shown.current) return;
     setBusy(null);
+    if (refused(r)) void load();
     if (r.ok) setVotes((prev) => (prev ?? []).map((v) => (v.id === voteId ? { ...v, myChoice: choice } : v)));
   }
 
@@ -76,7 +94,9 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
       { method: "PATCH", body: { orgId, voteId, action } },
       { success: action === "cancel" ? "Vote cancelled" : undefined },
     );
+    if (!shown.current) return;
     setBusy(null);
+    if (refused(r)) void load();
     if (r.ok) {
       if (action === "close") {
         toast.success(r.data.outcome === "passed" ? "Vote passed — moved to Bid voted" : "Vote closed — did not pass");
@@ -88,6 +108,15 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
 
   if (votes === null) return <Skeleton className="h-32 w-full" />;
 
+  if (failed) {
+    return (
+      <Card padding="sm">
+        <p role="alert" className="text-sm mb-3">Couldn&apos;t load the bid votes.</p>
+        <Button size="sm" variant="secondary" onClick={() => { void load(); }}>Try again</Button>
+      </Card>
+    );
+  }
+
   const open = votes.filter((v) => v.status === "open");
   const past = votes.filter((v) => v.status !== "open");
 
@@ -96,9 +125,10 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
       <Card padding="sm">
         <p className="text-sm text-muted-foreground">
           Each eligible member votes once: yes, no or abstain. Your vote is private to you.
+          The count is taken when the vote closes, and only people who can still vote then are counted.
           {isLead
             ? " You can see the counts because you run recruitment. A vote passes when the yes share of yes + no votes reaches the threshold; abstentions don't count either way."
-            : " Results are seen only by the recruitment chair, president and owner."}
+            : " Results are seen only by the people who manage recruitment."}
         </p>
       </Card>
 
@@ -113,10 +143,10 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
           <p className="text-sm font-semibold mb-3">Open a bid vote</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select
-              label="PNM"
+              label="Recruit"
               value={pnmId}
               onChange={(e) => setPnmId(e.target.value)}
-              placeholder={candidates.length ? "Choose a PNM" : "No PNMs ready for a vote"}
+              placeholder={candidates.length ? "Choose a recruit" : "No recruits ready for a vote"}
               options={candidates.map((l) => ({ value: l.id, label: l.full_name }))}
             />
             <Select
@@ -144,7 +174,7 @@ export function BidVotesPanel({ orgId, timeZone, leads, onChanged }: Props) {
       )}
 
       {open.length === 0 ? (
-        <EmptyState icon={<Gavel size={20} />} title="No open bid votes" description={isLead ? "Open a vote for a PNM above." : "When a vote opens, it shows up here."} />
+        <EmptyState icon={<Gavel size={20} />} title="No open bid votes" description={isLead ? "Open a vote for a recruit above." : "When a vote opens, it shows up here."} />
       ) : (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Open votes</p>

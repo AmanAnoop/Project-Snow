@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
-import { Alert, Button, Card, CardHeader, Input } from "@/components/ui";
+import { Alert, Button, Card, CardHeader, Input, useConfirm } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { PushSettingsPanel } from "@/components/notifications/push-settings-panel";
 import { NotificationPreferencesForm } from "@/components/notifications/notification-preferences-form";
@@ -16,6 +16,7 @@ import {
   type NotificationPreferences,
 } from "@/lib/notification-preferences";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 export type AccountSection = "security" | "notifications" | "orgs";
 
@@ -24,6 +25,7 @@ export type AccountSection = "security" | "notifications" | "orgs";
  * single profile page (`/profile`); `/account` redirects there.
  */
 export function AccountSettings({ section }: { section: AccountSection }) {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId } = useOrg();
   const [userId, setUserId] = useState<string | null>(null);
@@ -34,6 +36,8 @@ export function AccountSettings({ section }: { section: AccountSection }) {
   const [channels, setChannels] = useState({ email: true, sms: true, push: false });
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const push = usePushNotifications();
+  const signOutHere = useSignOut();
+  const [signingOut, setSigningOut] = useState(false);
 
   const [orgMemberships, setOrgMemberships] = useState<Array<{
     id: string; role: string; status: string; joined_at: string;
@@ -149,7 +153,7 @@ export function AccountSettings({ section }: { section: AccountSection }) {
   }
 
   async function leaveOrg(membershipId: string) {
-    if (!confirm("Leave this organization? You can rejoin with an invite code.")) return;
+    if (!(await confirm({ title: "Leave this organization?", description: "You can come back with an invite code.", confirmLabel: "Leave", danger: true }))) return;
     const res = await fetch("/api/account", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -192,10 +196,10 @@ export function AccountSettings({ section }: { section: AccountSection }) {
 
           <Card className="border-red-200 dark:border-red-900">
             <CardHeader title="Security" icon={<Shield size={16} className="text-red-500" />} />
-            <p className="text-sm text-muted-foreground mb-3">Sign out from all devices for extra security.</p>
-            <Button variant="secondary" onClick={async () => {
-              await supabase.auth.signOut({ scope: "global" });
-              window.location.href = "/login";
+            <p className="text-sm text-muted-foreground mb-3">Signs you out and stops alerts on every device, this one included.</p>
+            <Button variant="secondary" loading={signingOut} onClick={async () => {
+              setSigningOut(true);
+              if (!(await signOutHere("/login", { everywhere: true }))) setSigningOut(false);
             }}>Sign out all devices</Button>
           </Card>
         </div>

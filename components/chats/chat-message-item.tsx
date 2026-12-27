@@ -121,7 +121,7 @@ export function ChatMessageItem({
                   type="button"
                   onClick={() => onReact(message.id, emoji)}
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-sm",
+                    "rounded-full border px-2 py-0.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11",
                     meta.mine
                       ? "border-border-strong bg-bg-subtle font-medium"
                       : "border-border bg-bg-subtle",
@@ -153,7 +153,7 @@ export function ChatMessageItem({
             <MoreHorizontal size={16} />
           </Button>
           {menuOpen && (
-            <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-lg border border-border bg-bg-raised py-1 shadow-lg">
+            <div className="absolute right-0 top-full mt-1 z-10 min-w-[140px] rounded-lg border border-border bg-bg-raised py-1 shadow-lg">
               <button
                 type="button"
                 className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"

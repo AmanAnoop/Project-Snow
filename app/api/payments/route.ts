@@ -3,6 +3,7 @@ import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { lateFeeDue } from "@/lib/payment-checkout";
 import { chargeActiveMembers } from "@/lib/payments/charges";
 import { fetchAllRows } from "@/lib/supabase/paging";
@@ -59,11 +60,12 @@ interface ChargeRow {
  * dues never get the parent link, notes, receipts or payment ids.
  */
 export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
-  const [charges, bank] = await Promise.all([
+  const [charges, bank, timeZone] = await Promise.all([
     fetchAllRows<ChargeRow>(() => supabase.from("payment_charges")
       .select("*, payment_items(title, category, event_id), member_profiles(full_name, email, profile_photo_url)").eq("org_id", orgId)),
     fetchAllRows<{ id: string; payment_id: string | null }>(() => supabase.from("payment_checkouts")
       .select("id, payment_id").eq("org_id", orgId).eq("status", "processing")),
+    loadOrgTimeZone(supabase, orgId),
   ]);
   if (charges.error) throw charges.error;
   if (bank.error) throw bank.error;
@@ -71,7 +73,7 @@ export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supa
   const processing = new Set(bank.data.map((c) => c.payment_id));
   const rows = charges.data
     // Same rule as the payment page: the late fee shows only when it would be charged.
-    .map((row) => ({ ...row, late_fee: lateFeeDue(row) > 0 ? row.late_fee : 0, processing: processing.has(row.id) }))
+    .map((row) => ({ ...row, late_fee: lateFeeDue(row, timeZone) > 0 ? row.late_fee : 0, processing: processing.has(row.id) }))
     .sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
   return NextResponse.json(rows);
 });

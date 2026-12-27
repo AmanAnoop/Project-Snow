@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
+import { closeoutOn } from "@/lib/recruitment-closeout";
+import { isOfficerConsentSource } from "@/lib/pnm-text-consent";
 import { createClient } from "@/lib/supabase/server";
+
+const SAY_HOW = "Say how they agreed to get texts.";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -17,6 +21,10 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Closed-out recruits leave the active list while the chapter has closeout on.
+  if (data?.some((l) => l.archived_at) && (await closeoutOn(orgId))) {
+    return NextResponse.json(data.filter((l) => !l.archived_at));
+  }
   return NextResponse.json(data);
 }
 
@@ -32,6 +40,9 @@ export async function POST(request: Request) {
     consentSource, campaign, tags,
   } = body;
 
+  if (communicationConsent && !isOfficerConsentSource(consentSource)) return NextResponse.json({ error: SAY_HOW }, { status: 400 });
+
+  // The database adds when, and who recorded it.
   const { data, error } = await supabase.from("pnm_leads").insert({
     org_id: orgId,
     full_name: fullName,
@@ -44,8 +55,7 @@ export async function POST(request: Request) {
     referral_source: referralSource || null,
     active_member_connection: activeMemberConnection || null,
     communication_consent: communicationConsent ?? false,
-    consent_timestamp: communicationConsent ? new Date().toISOString() : null,
-    consent_source: consentSource || null,
+    consent_source: communicationConsent ? consentSource : null,
     campaign: campaign || null,
     tags: tags ?? [],
     status: "lead",
@@ -60,9 +70,15 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { id, status, notes, tags, optedOut } = await request.json();
+  const { id, status, notes, tags, optedOut, communicationConsent, consentSource } = await request.json();
+
+  if (communicationConsent && !isOfficerConsentSource(consentSource)) return NextResponse.json({ error: SAY_HOW }, { status: 400 });
 
   const updates: Record<string, unknown> = {};
+  if (communicationConsent !== undefined) {
+    updates.communication_consent = communicationConsent === true;
+    updates.consent_source = communicationConsent === true ? consentSource : null;
+  }
   if (status !== undefined) updates.status = status;
   if (notes !== undefined) updates.notes = notes;
   if (tags !== undefined) updates.tags = tags;

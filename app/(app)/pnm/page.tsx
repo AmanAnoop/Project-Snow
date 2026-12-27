@@ -3,8 +3,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
+import { TextConsent } from "@/components/pnm/text-consent";
+import { textConsentOf } from "@/lib/pnm-text-consent";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   Avatar, Badge, Button, Card, EmptyState, Modal,
   CardHeader, Input, PageHeader, SearchInput, StatCard, Tabs,
@@ -15,6 +18,7 @@ import {
   PNM_STAGES, STAGE_COLOR, STAGE_LABEL, recruitmentNumbers, stageOf, type PnmStage,
 } from "@/lib/recruitment";
 import { BidVotesPanel } from "@/components/pnm/bid-votes-panel";
+import { CloseoutPanel } from "@/components/pnm/closeout-panel";
 import type { PnmAttendance } from "@/app/api/pnm/attendance/route";
 import { PnmVotingPanel } from "@/components/pnm/voting-panel";
 import { ProfileEnrichmentPanel } from "@/components/pnm/profile-enrichment-panel";
@@ -26,12 +30,13 @@ import { PnmLeadAutofillFields } from "@/components/pnm/pnm-lead-autofill-fields
 import { PnmEventsTab } from "@/components/pnm/pnm-events-tab";
 import { PnmConnectionsTab } from "@/components/pnm/pnm-connections-tab";
 
-/** Roles that see the recruitment CRM; everyone else only sees bid votes. */
+/** Roles that see the recruitment CRM. Everyone else only sees bid votes, unless a seat lets them manage recruitment. */
 const NON_OFFICER_ROLES = new Set(["general_member", "alumni", "parent", "player", "university_admin", "campus_rec_admin"]);
 
 export default function PnmPage() {
   const { orgId, orgName, role, orgTimeZone, loading: orgLoading } = useOrg();
-  if (!orgLoading && NON_OFFICER_ROLES.has(role)) {
+  const { can } = usePermissions();
+  if (!orgLoading && NON_OFFICER_ROLES.has(role) && !can("manage_recruitment")) {
     return (
       <div className="ds-page-stack">
         <PageHeader title="Bid votes" description="Vote on potential new members. Your vote is private to you." />
@@ -131,10 +136,10 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       }),
     });
     if (!res.ok) {
-      toast.error((await res.json()).error ?? "Failed to add PNM");
+      toast.error((await res.json()).error ?? "Failed to add recruit");
       return;
     }
-    toast.success("PNM added");
+    toast.success("Recruit added");
     setAddOpen(false);
     setNewLead({ fullName: "", email: "", phone: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnections: [], communicationConsent: false });
     loadLeads(orgId);
@@ -145,7 +150,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
     const r = await mutate<{ stage?: string; status?: PnmLead["status"] }>(
       "/api/pnm/stage",
       { method: "PATCH", body: { orgId, pnmId: id, stage } },
-      { success: `Moved to ${STAGE_LABEL[stage]}`, failure: "Couldn't move this PNM" },
+      { success: `Moved to ${STAGE_LABEL[stage]}`, failure: "Couldn't move this recruit" },
     );
     if (r.ok) {
       setLeads((prev) => prev.map((l) => l.id === id ? { ...l, stage, status: r.data.status ?? l.status } : l));
@@ -154,7 +159,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
 
   async function sendMassText() {
     const opted = leads.filter(
-      (l) => selectedLeads.includes(l.id) && l.communication_consent && !l.opted_out && l.phone,
+      (l) => selectedLeads.includes(l.id) && textConsentOf(l) === "yes",
     );
     if (opted.length === 0) {
       toast.error("No opted-in leads selected with valid phone numbers");
@@ -176,8 +181,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="PNM Recruitment CRM"
-        description={`${leads.length} potential new members · ${leads.filter((l) => l.communication_consent).length} opted in to SMS`}
+        title="Recruitment"
+        description={`${leads.length} ${leads.length === 1 ? "recruit" : "recruits"} (potential new members, or PNMs) · ${leads.filter((l) => textConsentOf(l) === "yes").length} agreed to texts`}
         action={
           <div className="flex gap-2">
             <Button
@@ -185,12 +190,12 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
               size="sm"
               icon={<MessageSquare size={14} />}
               onClick={() => setTextOpen(true)}
-              disabled={leads.filter((l) => l.communication_consent && !l.opted_out).length === 0}
+              disabled={leads.filter((l) => textConsentOf(l) === "yes").length === 0}
             >
               Mass text
             </Button>
             <Button size="sm" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>
-              Add PNM
+              Add recruit
             </Button>
           </div>
         }
@@ -210,6 +215,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         </div>
       </Card>
 
+      {orgId && <CloseoutPanel orgId={orgId} onChanged={() => loadLeads(orgId)} />}
+
       <Tabs
         tabs={[
           { id: "pipeline", label: "Pipeline", count: leads.length },
@@ -227,12 +234,12 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       />
 
       <div className="flex gap-3 flex-wrap">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search PNMs..." className="flex-1 min-w-[200px]" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search recruits..." className="flex-1 min-w-[200px]" />
         <select
           value={stageFilter}
           onChange={(e) => setStageFilter(e.target.value)}
           aria-label="Filter by stage"
-          className="h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          className="min-h-11 h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <option value="all">All stages</option>
           {PNM_STAGES.map((s) => (
@@ -272,14 +279,14 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                       {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                       {(attendance?.invited[lead.id] ?? 0) > 0 ? ` · ${attendance?.invited[lead.id]} invited` : ""}
                     </p>
-                    {lead.communication_consent && (
-                      <div className="mt-1 flex items-center gap-1 text-[10px] text-green-600">
+                    {textConsentOf(lead) === "yes" && (
+                      <div className="mt-1 flex items-center gap-1 text-[10px] text-success">
                         <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         SMS opt-in
                       </div>
                     )}
                     <select
-                      className="mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                      className="min-h-11 mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                       value={stageOf(lead)}
                       aria-label={`Stage for ${lead.full_name}`}
                       onChange={(e) => moveStage(lead.id, e.target.value as PnmStage)}
@@ -306,8 +313,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
               <EmptyState
                 className="py-8"
                 icon={<User size={20} />}
-                title="No PNMs found"
-                action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>Add PNM</Button>}
+                title="No recruits found"
+                action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>Add recruit</Button>}
               />
             ) : filtered.map((lead) => (
               <div key={lead.id} className="flex items-center gap-3 p-4 hover:bg-surface-1 transition-colors">
@@ -323,7 +330,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-medium text-foreground">{lead.full_name}</p>
                     <Badge label={STAGE_LABEL[stageOf(lead)]} color={STAGE_COLOR[stageOf(lead)]} />
-                    {lead.communication_consent && !lead.opted_out && (
+                    {textConsentOf(lead) === "yes" && (
                       <Badge label="SMS opt-in" color="green" dot />
                     )}
                   </div>
@@ -333,6 +340,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                   <p className="text-xs text-muted-foreground">
                     {attendance?.attended[lead.id] ?? 0} event{(attendance?.attended[lead.id] ?? 0) === 1 ? "" : "s"} attended
                   </p>
+                  <TextConsent lead={lead} timeZone={orgTimeZone} onChange={(next) => setLeads((prev) => prev.map((l) => (l.id === next.id ? next : l)))} />
                   {lead.referral_source && (
                     <p className="text-xs text-muted-foreground">
                       Referred by: {lead.referral_source}
@@ -373,13 +381,13 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       <Modal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        title="Add PNM"
+        title="Add recruit"
         description="All contact info is voluntary. SMS requires explicit opt-in."
         size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button onClick={addLead} disabled={!newLead.fullName}>Add PNM</Button>
+            <Button onClick={addLead} disabled={!newLead.fullName}>Add recruit</Button>
           </>
         }
       >
@@ -441,7 +449,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       {tab === "matcher" && orgId && (
         <div className="grid lg:grid-cols-3 gap-5">
           <Card className="lg:col-span-1 max-h-[70vh] overflow-y-auto">
-            <CardHeader title="PNMs" />
+            <CardHeader title="Recruits" />
             <div className="space-y-1">
               {filtered.filter((l) => !["declined", "dropped"].includes(stageOf(l))).map((l) => (
                 <button
@@ -495,7 +503,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         open={textOpen}
         onClose={() => setTextOpen(false)}
         title="Send mass text"
-        description={`Only sends to PNMs who have opted in. ${leads.filter((l) => l.communication_consent && !l.opted_out && l.phone).length} eligible.`}
+        description={`Only sends to recruits who have opted in. ${leads.filter((l) => textConsentOf(l) === "yes").length} eligible.`}
         footer={
           <>
             <Button variant="secondary" onClick={() => setTextOpen(false)}>Cancel</Button>
@@ -507,7 +515,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       >
         <div className="space-y-4">
           <div className="bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3 text-sm text-yellow-800 dark:text-yellow-300">
-            <strong>Consent required.</strong> Only opted-in PNMs will receive messages. STOP/HELP handling is automatic. Quiet hours apply (9pm–9am).
+            <strong>Consent required.</strong> Only opted-in recruits will receive messages. STOP/HELP handling is automatic. Quiet hours apply (9pm–9am).
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium">Message</label>
@@ -520,7 +528,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
             <p className="text-xs text-muted-foreground">Use {"{{name}}"} for personalization. {textBody.length}/160 chars.</p>
           </div>
           <p className="text-xs text-muted-foreground">
-            {selectedLeads.length === 0 ? "Select PNMs in the list view to send to specific leads." : `${selectedLeads.length} leads selected.`}
+            {selectedLeads.length === 0 ? "Select recruits in the list view to send to specific leads." : `${selectedLeads.length} leads selected.`}
           </p>
         </div>
       </Modal>

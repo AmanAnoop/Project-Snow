@@ -3,10 +3,11 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
-  Flag, Heart, Info, RotateCcw, Settings, Shield, Star, X,
+  Flag, Heart, Info, Settings, Shield, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { Badge, Button, EmptyState, Modal, Skeleton, Textarea } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import toast from "react-hot-toast";
 
 interface GmProfile {
@@ -19,10 +20,9 @@ interface GmProfile {
   major: string | null;
   graduation_year: number | null;
   interests: string[];
-  gender: string | null;
   show_org_name: boolean;
   org_name?: string;
-  matchScore?: number;
+  matchScore?: number | null;
 }
 
 export default function GreekMatchPage() {
@@ -34,12 +34,20 @@ export default function GreekMatchPage() {
   const [animating, setAnimating] = useState<"left" | "right" | null>(null);
   const [matchModal, setMatchModal] = useState<GmProfile | null>(null);
   const [detailModal, setDetailModal] = useState(false);
+  /** The person being reported, while the report form is open. */
+  const [reporting, setReporting] = useState<GmProfile | null>(null);
+  const [reportReason, setReportReason] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
   const [profileSuspended, setProfileSuspended] = useState(false);
   const [seenCount, setSeenCount] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const [drag, setDrag] = useState({ x: 0, rotation: 0 });
+
+  /** Each round is one page of people not yet answered. */
+  const [round, setRound] = useState(0);
+  const [noCampus, setNoCampus] = useState(false);
+  const [paused, setPausedState] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -63,53 +71,87 @@ export default function GreekMatchPage() {
         setLoading(false);
         return;
       }
+      if (data.paused) {
+        setPausedState(true);
+        setLoading(false);
+        return;
+      }
       setCandidates((data.candidates ?? []) as GmProfile[]);
       setSeenCount(data.seenCount ?? 0);
+      setNoCampus(data.noCampus === true);
+      setCurrent(0);
       setLoading(false);
     }
     init();
-  }, [supabase]);
+  }, [supabase, round]);
+
+  // At the end of a page, ask for the next one before saying there is nobody left.
+  useEffect(() => {
+    if (loading || !candidates.length || current < candidates.length) return;
+    setLoading(true);
+    setCandidates([]);
+    setRound((r) => r + 1);
+  }, [loading, candidates.length, current]);
 
   const currentProfile = candidates[current];
 
-  const moderate = useCallback(async (action: "block" | "report") => {
-    if (!currentProfile) return;
-    const reason = action === "report"
-      ? window.prompt("Why are you reporting this profile? (optional)") ?? ""
-      : undefined;
+  /** Blocks or reports. Returns why it failed, or nothing when it worked. */
+  const moderate = useCallback(async (action: "block" | "report", target: GmProfile, reason?: string) => {
     const res = await fetch("/api/greekmatch/interactions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUserId: currentProfile.user_id, action, reportReason: reason }),
-    });
-    if (!res.ok) {
-      toast.error("Could not submit");
-      return;
+      body: JSON.stringify({ targetUserId: target.user_id, action, reportReason: reason }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      return (data?.error as string | undefined) ?? "That didn't go through. Please try again.";
     }
-    toast.success(action === "block" ? "Profile blocked" : "Report submitted — thank you");
+    toast.success(action === "block" ? "Profile blocked" : "Report submitted. Thank you.");
     setCurrent((c) => c + 1);
     setSeenCount((s) => s + 1);
     setDetailModal(false);
-  }, [currentProfile]);
+  }, []);
 
-  const interact = useCallback(async (action: "like" | "pass" | "super_like") => {
-    if (!userId || !currentProfile) return;
+  async function block() {
+    if (!currentProfile) return;
+    const failure = await moderate("block", currentProfile);
+    if (failure) toast.error(failure);
+  }
+
+  function openReport() {
+    if (!currentProfile) return;
+    setDetailModal(false);
+    setReportReason("");
+    setReporting(currentProfile);
+  }
+
+  const sending = useRef(false);
+
+  /** The card moves on only once the answer is saved, so none is lost. */
+  const interact = useCallback(async (action: "like" | "pass") => {
+    if (!userId || !currentProfile || sending.current) return;
+    sending.current = true;
 
     setAnimating(action === "pass" ? "left" : "right");
-    await new Promise((r) => setTimeout(r, 300));
+    const [res] = await Promise.all([
+      fetch("/api/greekmatch/interactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: currentProfile.user_id, action }),
+      }).catch(() => null),
+      new Promise((r) => setTimeout(r, 300)),
+    ]);
+    const data = await res?.json().catch(() => ({}));
     setAnimating(null);
     setDrag({ x: 0, rotation: 0 });
+    sending.current = false;
 
-    const res = await fetch("/api/greekmatch/interactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUserId: currentProfile.user_id, action }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.isMatch) {
-      setMatchModal(currentProfile);
+    if (!res?.ok) {
+      toast.error((data?.error as string | undefined) ?? "That didn't go through. Please try again.");
+      return;
     }
-
+    if (data?.isMatch) setMatchModal(currentProfile);
+    setSeenCount((s) => s + 1);
     setCurrent((prev) => prev + 1);
   }, [userId, currentProfile]);
 
@@ -136,16 +178,29 @@ export default function GreekMatchPage() {
     }
   }
 
-  if (loading) {
+  // Between pages there is no card to show, and it is not yet the end.
+  if (loading || (candidates.length > 0 && current >= candidates.length)) {
     return (
       <div className="max-w-sm mx-auto px-4 py-8 space-y-4" aria-busy="true">
         <Skeleton style={{ height: 40, width: "100%", borderRadius: 8 }} />
         <Skeleton style={{ height: 420, width: "100%", borderRadius: 24 }} />
         <div className="flex justify-center gap-4">
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
-          <Skeleton style={{ height: 48, width: 48, borderRadius: "50%" }} />
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
         </div>
+      </div>
+    );
+  }
+
+  if (paused) {
+    return (
+      <div className="max-w-sm mx-auto pt-16 px-4">
+        <EmptyState
+          icon={<Heart size={28} className="text-rose-400" />}
+          title="GreekMatch is paused"
+          description="Nobody sees your profile until you resume."
+          action={<Link href="/profile?tab=greekmatch"><Button>Resume in your profile</Button></Link>}
+        />
       </div>
     );
   }
@@ -258,10 +313,10 @@ export default function GreekMatchPage() {
                   <div>
                     <h2 className="text-2xl font-bold leading-tight">
                       {currentProfile.display_name}
-                      {(currentProfile as GmProfile & { matchScore?: number }).matchScore != null && (
-                        <Badge label={`${(currentProfile as GmProfile & { matchScore?: number }).matchScore}% match`} color="green" />
-                      )}
                       {currentProfile.age && <span className="text-xl font-normal ml-2">{currentProfile.age}</span>}
+                      {(currentProfile as GmProfile).matchScore != null && (
+                        <Badge label={`${(currentProfile as GmProfile).matchScore}% match`} color="green" className="ml-2 align-middle" />
+                      )}
                     </h2>
                     {currentProfile.major && (
                       <p className="text-white/80 text-sm">{currentProfile.major}</p>
@@ -303,9 +358,9 @@ export default function GreekMatchPage() {
               <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/30 flex items-center justify-center mx-auto mb-4">
                 <Heart size={28} className="text-rose-400" />
               </div>
-              <p className="font-semibold text-foreground">You&apos;ve seen everyone!</p>
+              <p className="font-semibold text-foreground">{noCampus ? "Your chapter has no campus set" : "You've seen everyone!"}</p>
               <p className="text-sm text-muted-foreground mt-1">
-                Check back soon for new profiles.
+                {noCampus ? "GreekMatch shows people on your campus. Ask an officer to add it in chapter settings." : "Check back soon for new profiles."}
               </p>
               <p className="text-xs text-muted-foreground mt-3">{seenCount} profiles seen today</p>
             </div>
@@ -323,13 +378,6 @@ export default function GreekMatchPage() {
             <X size={24} className="text-red-500" />
           </button>
 
-          <button aria-label="Super like"
-            onClick={() => interact("super_like")}
-            className="w-12 h-12 rounded-full bg-bg-raised border-2 border-blue-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
-          >
-            <Star size={18} className="text-blue-500 fill-blue-500" />
-          </button>
-
           <button aria-label="Like"
             onClick={() => interact("like")}
             className="w-14 h-14 rounded-full bg-bg-raised border-2 border-rose-200 flex items-center justify-center shadow-card hover:scale-110 transition-transform active:scale-95"
@@ -343,7 +391,7 @@ export default function GreekMatchPage() {
         <div className="mt-3 flex items-center justify-center gap-4 flex-wrap">
           <button
             type="button"
-            onClick={() => moderate("report")}
+            onClick={openReport}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-600"
           >
             <Flag size={12} />
@@ -351,18 +399,10 @@ export default function GreekMatchPage() {
           </button>
           <button
             type="button"
-            onClick={() => moderate("block")}
+            onClick={block}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-red-600"
           >
             Block
-          </button>
-          <button
-            type="button"
-            onClick={() => { setCurrent(0); toast.success("Reloaded profiles"); }}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <RotateCcw size={12} />
-            Reset
           </button>
         </div>
       )}
@@ -375,7 +415,7 @@ export default function GreekMatchPage() {
         size="md"
         footer={
           <div className="flex gap-2 w-full">
-            <Button variant="secondary" size="sm" onClick={() => moderate("report")} icon={<Flag size={14} />}>Report</Button>
+            <Button variant="secondary" size="sm" onClick={openReport} icon={<Flag size={14} />}>Report</Button>
             <Button variant="secondary" className="flex-1" onClick={() => { interact("pass"); setDetailModal(false); }} icon={<X size={14} />}>Pass</Button>
             <Button className="flex-1 bg-rose-500 hover:bg-rose-600" onClick={() => { interact("like"); setDetailModal(false); }} icon={<Heart size={14} className="fill-white" />}>Like</Button>
           </div>
@@ -407,7 +447,7 @@ export default function GreekMatchPage() {
             )}
             <button
               type="button"
-              onClick={() => { setDetailModal(false); moderate("report"); }}
+              onClick={openReport}
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-red-500 pt-2"
             >
               <Flag size={12} />
@@ -416,6 +456,18 @@ export default function GreekMatchPage() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(reporting)}
+        onClose={() => setReporting(null)}
+        title={`Report ${reporting?.display_name ?? "this profile"}?`}
+        description="They won't be told that you reported them."
+        confirmLabel="Send report"
+        onConfirm={() => (reporting ? moderate("report", reporting, reportReason.trim()) : undefined)}
+      >
+        <Textarea label="What happened? (optional)" rows={3} maxLength={500} value={reportReason}
+          onChange={(e) => setReportReason(e.target.value)} />
+      </ConfirmDialog>
 
       {/* It's a match! modal */}
       <Modal

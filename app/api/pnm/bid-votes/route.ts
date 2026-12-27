@@ -3,9 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { logActivity } from "@/lib/activity";
-import { isRecruitmentLead, stageOf, stageRank, RECRUITMENT_LEAD_ROLES } from "@/lib/recruitment";
+import { dbError } from "@/lib/api/errors";
+import { requirePermission } from "@/lib/api-org-role";
+import { stageOf, stageRank } from "@/lib/recruitment";
 import { parseThreshold, tallyBidVote, type BallotCounts, type VoteTally } from "@/lib/recruitment-vote";
-import type { RoleName } from "@/lib/permissions";
 
 const PNM_ENTITY = "pnm" as const;
 
@@ -29,7 +30,7 @@ export interface BidVoteRow {
 export interface BidVoteView extends BidVoteRow {
   /** The caller's own ballot, if they voted. */
   myChoice: "yes" | "no" | "abstain" | null;
-  /** Recruitment leads only: live or final counts. */
+  /** Only for people who manage recruitment: live or final counts. */
   tally: (VoteTally & { eligible: number }) | null;
 }
 
@@ -53,13 +54,17 @@ function thresholdOf(v: Pick<BidVoteRow, "threshold_numerator" | "threshold_deno
 }
 
 /**
- * Bid votes. Recruitment leads (owner, president, recruitment chair) see every
- * vote with counts. Everyone else sees the open votes they may vote in and
+ * Bid votes. Whoever manages recruitment, by role or seat, sees every vote with
+ * counts. Everyone else sees the open votes they may vote in and
  * their own ballot only — never counts or anyone else's choice (RLS).
  */
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid }) },
-  async ({ supabase, user, orgId, role }) => {
+  async ({ supabase, user, orgId }) => {
+    const denied = await requirePermission(supabase, orgId, "manage_recruitment");
+    // Couldn't check: say so, rather than show someone who runs the vote a member's view.
+    if (denied && denied.status !== 403) return denied;
+    const lead = !denied;
     const { data: votes, error } = await supabase
       .from("pnm_bid_votes")
       .select(COLUMNS)
@@ -67,8 +72,8 @@ export const GET = orgRoute(
       .order("opened_at", { ascending: false })
       .limit(200);
     if (error) {
-      if (error.code === "42P01") return NextResponse.json({ votes: [], isLead: isRecruitmentLead(role), unavailable: true });
-      return jsonError(error.message, 500);
+      if (error.code === "42P01") return NextResponse.json({ votes: [], isLead: lead, unavailable: true });
+      return dbError(error, { where: "pnm.bid-votes", fallback: "Couldn't load the votes. Try again." });
     }
     const rows = (votes ?? []) as BidVoteRow[];
 
@@ -83,7 +88,6 @@ export const GET = orgRoute(
       for (const b of ballots ?? []) mine.set(String(b.vote_id), b.choice as BidVoteView["myChoice"]);
     }
 
-    const lead = isRecruitmentLead(role);
     const out: BidVoteView[] = [];
     for (const v of rows) {
       let tally: BidVoteView["tally"] = null;
@@ -113,7 +117,7 @@ export const POST = orgRoute(
       eligibility: z.enum(["members", "officers"]).default("members"),
       threshold: z.string().default("2/3"),
     }),
-    roles: RECRUITMENT_LEAD_ROLES as unknown as RoleName[],
+    permission: "manage_recruitment",
   },
   async ({ supabase, user, orgId, body }) => {
     const threshold = parseThreshold(body.threshold);
@@ -146,7 +150,7 @@ export const POST = orgRoute(
     if (error) {
       if (error.code === "23505") return jsonError("A vote is already open for this PNM.", 409);
       if (error.code === "42P01") return jsonError("Bid votes need the latest database update (migration 086).", 503);
-      return jsonError(error.message, 500);
+      return dbError(error, { where: "pnm.bid-votes", fallback: "Couldn't save that. Try again." });
     }
 
     await logActivity(supabase, {
@@ -168,7 +172,7 @@ export const POST = orgRoute(
 export const PATCH = orgRoute(
   {
     body: z.object({ orgId: uuid, voteId: uuid, action: z.enum(["close", "cancel"]) }),
-    roles: RECRUITMENT_LEAD_ROLES as unknown as RoleName[],
+    permission: "manage_recruitment",
   },
   async ({ supabase, user, orgId, body }) => {
     const { data: vote } = await supabase
@@ -187,7 +191,7 @@ export const PATCH = orgRoute(
         .update({ status: "cancelled", closed_by: user.id })
         .eq("id", v.id)
         .eq("status", "open");
-      if (error) return jsonError(error.message, 500);
+      if (error) return dbError(error, { where: "pnm.bid-votes", fallback: "Couldn't save that. Try again." });
       await logActivity(supabase, {
         orgId, actorId: user.id, entityType: PNM_ENTITY, entityId: v.pnm_id,
         action: "bid_vote_cancelled", summary: "cancelled a bid vote",
@@ -195,7 +199,8 @@ export const PATCH = orgRoute(
       return NextResponse.json({ ok: true, status: "cancelled" });
     }
 
-    // Count first, then close in one update guarded on status = 'open'.
+    // Close in one update guarded on status = 'open'. The database counts again
+    // as it closes (migration 357), and what it recorded is what is reported.
     const counts = await liveCounts(supabase, v.id);
     if (!counts) return jsonError("Could not count the ballots", 500);
     const tally = tallyBidVote(counts, thresholdOf(v));
@@ -214,19 +219,26 @@ export const PATCH = orgRoute(
       })
       .eq("id", v.id)
       .eq("status", "open")
-      .select("id")
+      .select("id, outcome, yes_count, no_count, abstain_count, eligible_count")
       .maybeSingle();
-    if (error) return jsonError(error.message, 500);
+    if (error) return dbError(error, { where: "pnm.bid-votes", fallback: "Couldn't save that. Try again." });
     if (!closed) return jsonError("This vote is already closed.", 409);
 
-    // Results stay with the recruitment leads: the timeline says closed, not how.
+    const recorded = closed as unknown as Pick<BidVoteRow, "outcome" | "yes_count" | "no_count" | "abstain_count">;
+    const result = tallyBidVote(
+      { yes: recorded.yes_count ?? tally.yes, no: recorded.no_count ?? tally.no, abstain: recorded.abstain_count ?? tally.abstain },
+      thresholdOf(v),
+    );
+    const passed = (recorded.outcome ?? outcome) === "passed";
+
+    // Results stay with the people who manage recruitment: the timeline says closed, not how.
     await logActivity(supabase, {
       orgId, actorId: user.id, entityType: PNM_ENTITY, entityId: v.pnm_id,
       action: "bid_vote_closed", summary: "closed a bid vote",
     });
 
     let moved = false;
-    if (tally.passed) {
+    if (passed) {
       const { data: lead } = await supabase
         .from("pnm_leads")
         .select("id, stage, status")
@@ -253,6 +265,6 @@ export const PATCH = orgRoute(
       }
     }
 
-    return NextResponse.json({ ok: true, status: "closed", outcome, tally, moved });
+    return NextResponse.json({ ok: true, status: "closed", outcome: passed ? "passed" : "failed", tally: result, moved });
   },
 );

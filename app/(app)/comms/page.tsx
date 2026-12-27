@@ -9,7 +9,7 @@ import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import {
   Alert, Button, Card,
-  Modal, PageHeader, SearchInput, Tabs, Textarea,
+  Modal, PageHeader, SearchInput, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import type { Announcement } from "@/types";
 import { AnnouncementFeed, COMMS_AUDIENCES } from "@/components/comms/announcement-feed";
@@ -17,6 +17,8 @@ import { ScheduledMessagesPanel } from "@/components/comms/scheduled-messages-pa
 import { SentMessagesPanel } from "@/components/comms/sent-messages-panel";
 import { CommsAnalyticsPanel } from "@/components/comms/comms-analytics-panel";
 import { useOrg } from "@/hooks/use-org";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { MessageChapterSheet } from "@/components/comms/message-chapter-sheet";
 import { usePermissions } from "@/hooks/use-permissions";
 
 // Texting and email keys are set for all of TouseOS by its team, not by a
@@ -25,7 +27,14 @@ const TEXTING_OFF = "Texts won't send yet. TouseOS turns texting on for every ch
 const EMAIL_OFF = "Email won't send yet. TouseOS turns email on for every chapter, so there is nothing for you to set up.";
 
 export default function CommsPage() {
+  const confirm = useConfirm();
   const { orgId, orgName, userId, loading: orgLoading } = useOrg();
+  // Behind short_menu: one sheet to message the chapter (#280).
+  const { access: quickSheets, refresh: refreshQuickSheets, recount: quickRecount } = useQuickSheets(orgId);
+  const quickPost = quickSheets?.canPost === true;
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep text moved to the full form.
+  const [quickSheetRound, setQuickSheetRound] = useState(0);
   const permissions = usePermissions();
   const canManageComms = !permissions.loading && permissions.can("send_mass_texts");
   const [tab, setTab] = useState("announcements");
@@ -183,12 +192,13 @@ export default function CommsPage() {
   async function sendSmsBlast() {
     if (!orgId || !smsDraft.body.trim() || smsSending) return;
     const count = smsPreview?.willReceive ?? 0;
+    const people = `${count} ${count === 1 ? "person" : "people"}`;
     const question = smsDraft.emergency
-      ? `Send this emergency text to ${count} people now? It skips approval and is recorded in the activity log.`
+      ? { title: `Send this emergency text to ${people} now?`, description: "It skips approval and is recorded in the activity log.", confirmLabel: `Send to ${people}`, danger: true }
       : smsPreview?.needsApproval
-        ? `Save this text for ${count} people? A second officer has to approve it before it goes out.`
-        : `Send this text to ${count} people?`;
-    if (!confirm(question)) return;
+        ? { title: `Save this text for ${people}?`, description: "A second officer has to approve it before it goes out.", confirmLabel: "Save for approval" }
+        : { title: `Send this text to ${people}?`, confirmLabel: `Send to ${people}` };
+    if (!(await confirm(question))) return;
     setSmsSending(true);
     const res = await fetch("/api/comms/sms", {
       method: "POST",
@@ -249,9 +259,15 @@ export default function CommsPage() {
             <Button variant="secondary" size="sm" className="officer-touch" icon={<Mail size={14} />} onClick={() => setEmailBlastOpen(true)}>
               Email blast
             </Button>
-            <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setComposeOpen(true)}>
-              Announcement
-            </Button>
+            {quickPost ? (
+              <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => { void refreshQuickSheets(); setQuickOpen(true); }}>
+                Message the chapter
+              </Button>
+            ) : (
+              <Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setComposeOpen(true)}>
+                Announcement
+              </Button>
+            )}
           </div>
         }
       />
@@ -395,6 +411,29 @@ export default function CommsPage() {
           )}
         </div>
       </Modal>
+
+      {orgId && quickPost && (
+        <MessageChapterSheet
+          key={`${orgId}-${quickSheetRound}`}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          audience={quickSheets?.audience ?? null}
+          audienceState={quickRecount === "idle" ? "ready" : quickRecount}
+          onRetry={() => { void refreshQuickSheets(); }}
+          onRecount={async () => (await refreshQuickSheets({ quiet: true }))?.audience ?? null}
+          onMore={(values) => {
+            setDraft((d) => ({ ...d, title: values.title, body: values.body, pinned: values.pinned }));
+            setQuickOpen(false);
+            setQuickSheetRound((n) => n + 1);
+            setComposeOpen(true);
+          }}
+          onPosted={() => {
+            toast.success("Announcement posted");
+            loadAnnouncements(orgId);
+          }}
+        />
+      )}
 
       {/* Compose modal */}
       <Modal

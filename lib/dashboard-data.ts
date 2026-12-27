@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isPastDateKey } from "@/lib/datetime";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import type { computeHealthScore } from "@/lib/health-score";
 import { loadHealthScoreForOrg } from "@/lib/health-data";
 import { loadFinanceSnapshot, type FinanceSnapshot } from "@/lib/metrics/finance";
@@ -39,6 +41,8 @@ export interface DashboardData {
    * what they can see, so chapter-wide dues totals must not be shown.
    */
   financeComplete: boolean;
+  /** Reads that failed, so a screen doesn't treat their empty lists as facts. */
+  readFailed: { events: boolean; budgets: boolean };
   members: MemberProfile[];
   events: Event[];
   payments: Payment[];
@@ -124,6 +128,7 @@ function buildDeadlineItems(
     payment_items?: { title: string } | { title: string }[] | null;
   }>,
   members: MemberProfile[],
+  timeZone: string,
 ): DeadlineItem[] {
   const nowMs = Date.now();
   const items: DeadlineItem[] = [];
@@ -155,7 +160,7 @@ function buildDeadlineItems(
       dueAt: pay.due_date,
       href: "/payments",
       meta: `$${remaining.toFixed(0)} remaining`,
-      overdue: pay.status === "overdue" || new Date(pay.due_date).getTime() < nowMs,
+      overdue: pay.status === "overdue" || isPastDateKey(pay.due_date, timeZone),
     });
   }
 
@@ -406,7 +411,7 @@ export async function loadDashboardData(
   const { attendanceTrend, engagementTrend } = trendPoints(trends);
   const eventsTotal = Number(trends?.events_total ?? 0);
 
-  const deadlineItems = buildDeadlineItems(tasks, paymentRows, members);
+  const deadlineItems = buildDeadlineItems(tasks, paymentRows, members, await loadOrgTimeZone(supabase, orgId));
 
   // Member counts, reimbursements and dues come from the shared metrics layer,
   // the same numbers the Dues, Admin and Health pages show.
@@ -461,6 +466,7 @@ export async function loadDashboardData(
   return {
     finance: financeSnapshot,
     financeComplete,
+    readFailed: { events: Boolean(eventsRes.error), budgets: Boolean(budgetsRes.error) },
     members,
     events,
     payments,

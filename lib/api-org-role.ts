@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { can, type Permission, type RoleName } from "@/lib/permissions";
+import type { Permission, RoleName } from "@/lib/permissions";
 
 export async function getMemberRole(
   supabase: SupabaseClient,
@@ -17,16 +17,6 @@ export async function getMemberRole(
   return (data?.role as RoleName) ?? null;
 }
 
-export function forbidUnless(
-  role: RoleName | null,
-  permission: Permission,
-): NextResponse | null {
-  if (!role || !can(role, permission)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  return null;
-}
-
 /** Evaluate the signed-in caller's current role and seats through the database. */
 export async function requirePermission(
   supabase: SupabaseClient,
@@ -40,6 +30,18 @@ export async function requirePermission(
   if (error) return NextResponse.json({ error: "Couldn't check your access. Try again." }, { status: 503 });
   if (data === true) return null;
   return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
+}
+
+/** Like requirePermission, for work that more than one permission covers: any one of them is enough. */
+export async function requireAnyPermission(
+  supabase: SupabaseClient,
+  orgId: string,
+  permissions: readonly [Permission, ...Permission[]],
+): Promise<NextResponse | null> {
+  const answers = await Promise.all(permissions.map((p) => requirePermission(supabase, orgId, p)));
+  if (answers.includes(null)) return null;
+  // "Couldn't check" comes before "not allowed": one of the checks may have been the yes.
+  return answers.find((a) => a?.status === 503) ?? answers[0];
 }
 
 export async function requireEventPermission(

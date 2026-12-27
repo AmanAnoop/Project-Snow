@@ -1,3 +1,4 @@
+import type { LedgerMemberBalance } from "@/lib/finance-ledger";
 import type { MemberProfile } from "@/types";
 
 export interface MemberCostRow {
@@ -10,13 +11,6 @@ export interface MemberCostRow {
   estimatedChapterCost: number;
 }
 
-export interface PaymentForCost {
-  member_id: string | null;
-  amount: number;
-  paid_amount: number;
-  status: string;
-}
-
 export interface ReimbForCost {
   submitted_by: string | null;
   amount: number;
@@ -25,7 +19,8 @@ export interface ReimbForCost {
 
 export function computePerMemberCost(
   members: MemberProfile[],
-  payments: PaymentForCost[],
+  /** Each member's dues as Dues shows them (loadMemberDues). */
+  balances: Array<Pick<LedgerMemberBalance, "memberId" | "paid" | "outstanding">>,
   reimbursements: ReimbForCost[],
   totalChapterSpend: number,
 ): MemberCostRow[] {
@@ -37,13 +32,7 @@ export function computePerMemberCost(
   const spendPerMember = totalChapterSpend / activeCount;
 
   return active.map((m) => {
-    const memberPayments = payments.filter((p) => p.member_id === m.id);
-    const duesPaid = memberPayments
-      .filter((p) => p.status === "paid")
-      .reduce((s, p) => s + Number(p.paid_amount), 0);
-    const duesOwed = memberPayments
-      .filter((p) => !["paid", "waived", "refunded"].includes(p.status))
-      .reduce((s, p) => s + Math.max(0, Number(p.amount) - Number(p.paid_amount)), 0);
+    const mine = balances.find((b) => b.memberId === m.id);
 
     const reimbSubmitted = reimbursements
       .filter((r) => r.submitted_by === m.user_id && r.status !== "denied")
@@ -53,8 +42,8 @@ export function computePerMemberCost(
       memberId: m.id,
       fullName: m.full_name,
       membershipStatus: m.membership_status,
-      duesPaid,
-      duesOwed,
+      duesPaid: mine?.paid ?? 0,
+      duesOwed: mine?.outstanding ?? 0,
       reimbSubmitted,
       estimatedChapterCost: Math.round(spendPerMember * 100) / 100,
     };

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
 
 export async function POST(
@@ -20,19 +21,21 @@ export async function POST(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("role, organizations(type)")
+    .select("organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .single();
 
-  const role = String(m?.role ?? "general_member") as RoleName;
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (getProductId(orgType) !== "sports" || !can(role, "manage_travel")) {
+  if (getProductId(orgType) !== "sports") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const denied = await requirePermission(supabase, orgId, "manage_travel");
+  if (denied) return denied;
 
   if (action === "remove") {
-    await supabase.from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId);
+    const { error } = await supabase.from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId);
+    if (error) return dbError(error, { where: "sports.travel.roster.remove" });
     return NextResponse.json({ ok: true });
   }
 
@@ -46,7 +49,7 @@ export async function POST(
       }, { onConflict: "trip_id,member_id" })
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "sports.travel.roster.add" });
     return NextResponse.json(data);
   }
 
@@ -63,6 +66,7 @@ export async function POST(
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Confirming needs a travel authorization and an emergency contact. The database checks both (migration 329) and says which is missing.
+  if (error) return dbError(error, { where: "sports.travel.roster.update", fallback: "The roster wasn't saved. Try again." });
   return NextResponse.json(data);
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeBudgetRecord } from "@/lib/budget-api";
 import { budgetWriteClient } from "@/lib/budget-write";
@@ -18,13 +19,14 @@ export async function POST(request: Request) {
   if (!write.ok) return write.response;
 
   try {
-    const { updates, ledger, budget } = await applyBudgetSync(write.db, orgId, budgetId, {
+    const { updates, kept, ledger, budget } = await applyBudgetSync(write.db, orgId, budgetId, {
       actorId: user.id,
     });
 
     return NextResponse.json({
       budget: budget ? normalizeBudgetRecord(budget as Record<string, unknown>) : null,
       updates,
+      kept,
       ledger,
       summary: {
         totalCollected: ledger.totalCollected,
@@ -33,7 +35,6 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Sync failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return dbError(err, { where: "budget.sync", fallback: "The budget wasn't updated. Try again." });
   }
 }

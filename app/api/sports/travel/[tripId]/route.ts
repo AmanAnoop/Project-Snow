@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
 import { getPointsEligibilityMin } from "@/lib/attendance-points";
 import { computeTravelReadiness } from "@/lib/sports-travel-readiness";
@@ -39,15 +39,17 @@ export async function GET(
 
   if (error || !trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
 
-  const [costsRes, rosterRes, membersRes, waiversRes, pointsRes, pointsMin, tripChargeRes] = await Promise.all([
+  const [costsRes, rosterRes, membersRes, waiversRes, pointsRes, pointsMin, tripChargeRes, mineRes] = await Promise.all([
     supabase.from("sports_trip_costs").select("*").eq("trip_id", tripId),
-    supabase.from("sports_travel_roster").select("*, member_profiles(id, full_name, membership_status, payment_status, attendance_rate, is_injured)").eq("trip_id", tripId),
-    supabase.from("member_profiles").select("id, full_name, membership_status, payment_status, attendance_rate, is_injured").eq("org_id", orgId).eq("membership_status", "active"),
+    supabase.from("sports_travel_roster").select("*, member_profiles(id, full_name, membership_status, payment_status, attendance_rate, is_unavailable)").eq("trip_id", tripId),
+    supabase.from("member_profiles").select("id, full_name, membership_status, payment_status, attendance_rate, is_unavailable").eq("org_id", orgId).eq("membership_status", "active"),
     supabase.from("sports_waivers").select("member_id, waiver_type, status").eq("org_id", orgId).eq("status", "completed"),
     supabase.from("member_point_entries").select("member_id, points, entry_type").eq("org_id", orgId),
     getPointsEligibilityMin(supabase, orgId),
     supabase.from("payment_items").select("id").eq("org_id", orgId).eq("trip_id", tripId).maybeSingle(),
+    supabase.from("member_profiles").select("id").eq("org_id", orgId).eq("user_id", user.id).maybeSingle(),
   ]);
+  const myMemberId = mineRes.data?.id as string | undefined;
 
   const pointsByMember = new Map<string, number>();
   for (const row of pointsRes.data ?? []) {
@@ -85,13 +87,30 @@ export async function GET(
       membership_status: String(mem.membership_status),
       payment_status: String(mem.payment_status),
       attendance_rate: Number(mem.attendance_rate ?? 0),
-      is_injured: Boolean(mem.is_injured),
+      is_unavailable: Boolean(mem.is_unavailable),
       completedWaiverTypes: waiversByMember.get(String(mem.id)) ?? [],
       pointsTotal: pointsByMember.get(String(mem.id)) ?? 0,
     })),
     pointsMin,
   });
 
+  // Whether someone can travel, and what they still owe or miss, is for the
+  // people who run the trip or its charges. A teammate gets the roster by name.
+  const access = await requireAnyPermission(supabase, orgId, ["manage_travel", "manage_payments"]);
+  if (access && access.status !== 403) return access;
+  if (access) {
+    return NextResponse.json({
+      trip,
+      costs: costsRes.data ?? [],
+      roster: roster.map(({ member_profiles: member, payment_status, ...row }) => {
+        const person = [member].flat()[0] as { id?: string; full_name?: string } | null;
+        const own = person?.id !== undefined && person.id === myMemberId;
+        return { ...row, payment_status: own ? payment_status : null, member_profiles: person ? { id: person.id, full_name: person.full_name } : null };
+      }),
+      availableMembers: [],
+      readiness: { ...readiness, ineligiblePlayers: [] },
+    });
+  }
   return NextResponse.json({
     trip,
     costs: costsRes.data ?? [],
@@ -119,16 +138,17 @@ export async function PATCH(
 
   const { data: m } = await supabase
     .from("org_members")
-    .select("role, organizations(type)")
+    .select("organizations(type)")
     .eq("user_id", user.id)
     .eq("org_id", orgId)
     .single();
 
-  const role = String(m?.role ?? "general_member") as RoleName;
   const orgType = String(((m?.organizations as unknown) as Record<string, unknown>)?.type ?? "");
-  if (getProductId(orgType) !== "sports" || !can(role, "manage_travel")) {
+  if (getProductId(orgType) !== "sports") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const denied = await requirePermission(supabase, orgId, "manage_travel");
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("sports_travel_trips")

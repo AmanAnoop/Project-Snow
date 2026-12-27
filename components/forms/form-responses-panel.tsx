@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3 } from "lucide-react";
-import { Badge, Card, EmptyState, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Select } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 
 interface FormField {
@@ -23,7 +23,15 @@ interface FormResponseRow {
   responses: Record<string, unknown>;
   signature: string | null;
   submitted_at: string | null;
+  form_version?: number | null;
+  superseded_at?: string | null;
   member_profiles: { full_name?: string; email?: string } | null;
+}
+
+interface FormVersion {
+  version: number;
+  title: string;
+  fields: FormField[];
 }
 
 interface FieldAggregation {
@@ -67,28 +75,40 @@ export function FormResponsesPanel({
   forms: FormTemplate[];
 }) {
   const [selectedFormId, setSelectedFormId] = useState("");
-  const [responses, setResponses] = useState<FormResponseRow[]>([]);
+  const [all, setAll] = useState<FormResponseRow[]>([]);
+  const [versions, setVersions] = useState<FormVersion[]>([]);
+  const [chosenVersion, setChosenVersion] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const selectedForm = forms.find((f) => f.id === selectedFormId);
+  const currentForm = forms.find((f) => f.id === selectedFormId);
+  // Answers are read with the questions they were given to, one version at a time.
+  const answered = useMemo(() => [...new Set(all.map((r) => r.form_version ?? 0))].sort((a, b) => b - a), [all]);
+  const version = chosenVersion !== null && answered.includes(chosenVersion) ? chosenVersion : answered[0] ?? 0;
+  const responses = useMemo(() => all.filter((r) => (r.form_version ?? 0) === version), [all, version]);
+  const words = versions.find((v) => v.version === version);
+  const selectedForm = currentForm && words ? { ...currentForm, title: words.title, fields: words.fields } : currentForm;
 
   const loadResponses = useCallback(async (formId: string) => {
     setLoading(true);
     const res = await fetch(
       `/api/forms/responses?org_id=${encodeURIComponent(orgId)}&form_id=${encodeURIComponent(formId)}`,
-    );
+    ).catch(() => new Response(null, { status: 503 }));
+    setFailed(!res.ok);
     if (res.ok) {
       const json = await res.json();
-      setResponses((json.responses ?? []) as FormResponseRow[]);
+      setAll((json.responses ?? []) as FormResponseRow[]);
+      setVersions((json.versions ?? []) as FormVersion[]);
     } else {
-      setResponses([]);
+      setAll([]);
     }
     setLoading(false);
   }, [orgId]);
 
   useEffect(() => {
+    setChosenVersion(null);
     if (!selectedFormId) {
-      setResponses([]);
+      setAll([]);
       return;
     }
     loadResponses(selectedFormId);
@@ -120,6 +140,12 @@ export function FormResponsesPanel({
         />
       ) : loading ? (
         <Card className="h-32 animate-pulse bg-surface-2 border-0">&nbsp;</Card>
+      ) : failed ? (
+        // Not "no responses yet": there may be some.
+        <Card padding="sm">
+          <p role="alert" className="text-sm mb-3">Couldn&apos;t load the responses.</p>
+          <Button size="sm" variant="secondary" onClick={() => { void loadResponses(selectedFormId); }}>Try again</Button>
+        </Card>
       ) : responses.length === 0 ? (
         <EmptyState title="No responses yet" description="Copy the public or member fill link from the form list to collect answers." />
       ) : (
@@ -127,6 +153,15 @@ export function FormResponsesPanel({
           <p className="text-sm text-muted-foreground">
             {responses.length} response{responses.length !== 1 ? "s" : ""} for <strong>{selectedForm?.title}</strong>
           </p>
+          {answered.length > 1 && (<>
+            <p className="text-sm">The form changed after people answered. Each version shows its own questions.</p>
+            <Select
+              label="Version"
+              value={String(version)}
+              onChange={(e) => setChosenVersion(Number(e.target.value))}
+              options={answered.map((v) => ({ value: String(v), label: `Version ${v} · ${all.filter((r) => (r.form_version ?? 0) === v).length} answers` }))}
+            />
+          </>)}
 
           <div className="space-y-3">
             {aggregations.map((agg) => (
@@ -186,7 +221,10 @@ export function FormResponsesPanel({
                 <tbody>
                   {responses.map((row) => (
                     <tr key={`${row.member_id}-${row.submitted_at}`}>
-                      <td>{row.member_profiles?.full_name ?? "—"}</td>
+                      <td>
+                        {row.member_profiles?.full_name ?? "—"}
+                        {row.superseded_at && <Badge label="Asked to sign again" color="yellow" className="ml-2" />}
+                      </td>
                       <td className="type-small">{row.submitted_at ? formatDate(row.submitted_at) : "—"}</td>
                       {selectedForm?.fields.slice(0, 4).map((f) => {
                         const v = row.responses[f.id] ?? row.responses[f.label];

@@ -6,7 +6,7 @@
     },
     {
       "path": "/api/cron/overdue-dues",
-      "schedule": "0 6 * * *"
+      "schedule": "0 12 * * *"
     },
     {
       "path": "/api/cron/recurring-dues",
@@ -37,12 +37,24 @@
       "schedule": "0 12 * * *"
     },
     {
+      "path": "/api/cron/expire-signatures",
+      "schedule": "5 * * * *"
+    },
+    {
       "path": "/api/cron/recurring-housing-rent",
       "schedule": "0 7 * * *"
     },
     {
       "path": "/api/cron/task-nudges",
       "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/ride-cleanup",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/clean-up-files",
+      "schedule": "30 10 * * *"
     }
   ]
 }

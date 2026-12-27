@@ -5,10 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { LogOut } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
-import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import {
-  Badge, Button, PageHeader, Section, Tabs,
+  Badge, Button, PageHeader, Section, Tabs, useConfirm
 } from "@/components/ui";
 import { OrgProfileForm, type OrgProfileFormData } from "@/components/settings/org-profile-form";
 import { useOrg } from "@/hooks/use-org";
@@ -23,9 +22,10 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { SidebarEditorPanel } from "@/components/layout/sidebar-editor-panel";
 import { getProductId } from "@/lib/org-product";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 export default function SettingsPage() {
-  const supabase = createClient();
+  const confirm = useConfirm();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { orgId, role: myRole, orgType } = useOrg();
@@ -190,16 +190,16 @@ export default function SettingsPage() {
   }
 
   async function removeMember(memberId: string) {
-    if (!confirm("Remove this member from the organization?")) return;
+    if (!(await confirm({ title: "Remove this member?", description: "They lose access to the organization. Their records stay.", confirmLabel: "Remove member", danger: true }))) return;
     if (await patchMembership(memberId, { status: "removed" })) {
       setMembers((prev) => prev.filter((m) => m.id !== memberId));
       toast.success("Member removed");
     }
   }
 
+  const signOutHere = useSignOut();
   async function signOut() {
-    await supabase.auth.signOut();
-    router.push("/login");
+    await signOutHere();
   }
 
   return (
@@ -316,7 +316,7 @@ export default function SettingsPage() {
                     variant="danger"
                     size="sm"
                     onClick={async () => {
-                      if (!orgId || !confirm("Archive this organization? Members will lose access until restored.")) return;
+                      if (!orgId || !(await confirm({ title: "Archive this organization?", description: "Members lose access until it is restored. Nothing is deleted.", confirmLabel: "Archive it", danger: true }))) return;
                       const res = await fetch("/api/org/settings", {
                         method: "PATCH",
                         headers: { "Content-Type": "application/json" },

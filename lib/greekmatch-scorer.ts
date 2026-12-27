@@ -3,18 +3,19 @@ export interface GreekMatchProfile {
   interests: string[];
   major: string | null;
   graduation_year: number | null;
-  gender: string | null;
+  /** Not used in the score. */
+  gender?: string | null;
 }
 
 function normalizeInterest(s: string): string {
   return s.trim().toLowerCase();
 }
 
-/** Score 0–100 for how well two GreekMatch profiles align. */
+/** Score 0–90 for how much two GreekMatch profiles share. Gender plays no part. */
 export function scoreGreekMatch(
   viewer: GreekMatchProfile,
   candidate: GreekMatchProfile,
-): { score: number; sharedInterests: string[] } {
+): { score: number | null; sharedInterests: string[] } {
   const viewerInterests = (viewer.interests ?? []).map(normalizeInterest).filter(Boolean);
   const candidateInterests = (candidate.interests ?? []).map(normalizeInterest).filter(Boolean);
 
@@ -38,14 +39,15 @@ export function scoreGreekMatch(
     else if (diff <= 2) yearScore = 5;
   }
 
-  let genderScore = 0;
-  if (viewer.gender && candidate.gender && viewer.gender === candidate.gender) {
-    genderScore = 10;
-  }
-
-  const raw = interestScore + majorScore + yearScore + genderScore;
+  // With fewer than two things to compare, a number would mean nothing.
+  const compared = [
+    viewerInterests.length && candidateInterests.length,
+    viewer.major?.trim() && candidate.major?.trim(),
+    viewer.graduation_year && candidate.graduation_year,
+  ].filter(Boolean).length;
+  const raw = interestScore + majorScore + yearScore;
   return {
-    score: Math.min(100, Math.round(raw)),
+    score: compared < 2 ? null : Math.min(100, Math.round(raw)),
     sharedInterests: shared,
   };
 }
@@ -53,11 +55,11 @@ export function scoreGreekMatch(
 export function rankGreekMatchCandidates<T extends GreekMatchProfile>(
   viewer: GreekMatchProfile,
   candidates: T[],
-): Array<T & { matchScore: number; sharedInterests: string[] }> {
+): Array<T & { matchScore: number | null; sharedInterests: string[] }> {
   return candidates
     .map((c) => {
       const { score, sharedInterests } = scoreGreekMatch(viewer, c);
       return { ...c, matchScore: score, sharedInterests };
     })
-    .sort((a, b) => b.matchScore - a.matchScore);
+    .sort((a, b) => (b.matchScore ?? -1) - (a.matchScore ?? -1));
 }

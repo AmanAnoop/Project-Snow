@@ -11,6 +11,7 @@ import { APPROVAL_ROLES, itemBlocker, type ProofKind } from "@/lib/risk-model";
 import { formatCurrency } from "@/lib/utils";
 import { canDebrief, eventPhase } from "@/lib/event-phase";
 import { DayOfPanel, DebriefPanel } from "@/components/events/event-day-of";
+import { RideChecklistLink } from "@/components/rides/ride-card";
 import { TripFromEventButton } from "@/components/travel/trip-from-event-button";
 
 interface Item {
@@ -102,14 +103,14 @@ function ProofControl({
     return (
       <div className="flex flex-wrap items-center gap-2">
         {item.proof_view_url ? (
-          <a href={item.proof_view_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-greek-700 underline">
+          <a href={item.proof_view_url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 text-xs text-greek-700 underline">
             <Paperclip size={12} aria-hidden /> View proof
           </a>
         ) : (
           <span className="text-xs text-muted-foreground">No file yet</span>
         )}
         {canManage && (
-          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-surface-1">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md border border-border px-3 text-xs hover:bg-surface-1">
             <Upload size={12} aria-hidden /> {busy ? "Uploading…" : item.proof_url ? "Replace" : "Upload"}
             <input
               type="file"
@@ -162,7 +163,7 @@ function ProofControl({
                     const next = on ? item.people.filter((p) => p !== m.id) : [...item.people, m.id];
                     save({ people: next, done: next.length >= need });
                   }}
-                  className={`rounded-full border px-2.5 py-1 text-xs ${on ? "border-greek-700 bg-greek-700 text-white" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+                  className={`min-h-11 rounded-full border px-3 text-xs ${on ? "border-greek-700 bg-greek-700 text-white" : "border-border bg-card text-foreground hover:border-greek-400"}`}
                 >
                   {m.full_name}
                 </button>
@@ -301,6 +302,7 @@ function RiskTab({ hub, reload }: { hub: Hub; reload: () => void }) {
                     </p>
                     {i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}
                     <ProofControl item={i} orgId={orgId} checklistId={c.id} canManage={hub.canManage} roster={roster} onSaved={reload} />
+                    {i.key === "transportation" && !i.done && <RideChecklistLink eventId={hub.event.id} />}
                     {blocker && i.required && <p className="text-xs text-amber-700 dark:text-amber-300">Needed: {blocker}</p>}
                   </div>
                 </li>
@@ -439,7 +441,7 @@ export function EventHub({ eventId }: { eventId: string }) {
               ))}
             </ul>
             <div className="border-t border-border px-4 py-2">
-              <Link href="/tasks" className="text-xs text-greek-700 underline">Open the task board</Link>
+              <Link href="/tasks" className="inline-flex min-h-11 items-center text-xs text-greek-700 underline">Open the task board</Link>
             </div>
           </Card>
         )
@@ -469,18 +471,20 @@ export function EventHub({ eventId }: { eventId: string }) {
           ) : (
             <Card>
               <CardHeader title={hub.budget.label} description={`${formatCurrency(spent)} spent of ${formatCurrency(budgeted)} planned`} />
-              <table className="ds-table">
-                <thead><tr><th>Line</th><th>Planned</th><th>Actual</th></tr></thead>
-                <tbody>
-                  {budgetLines.map((l) => (
-                    <tr key={l.id}>
-                      <td>{l.category}{l.type === "income" ? " (income)" : ""}</td>
-                      <td>{formatCurrency(Number(l.budgeted ?? 0))}</td>
-                      <td>{formatCurrency(Number(l.actual ?? 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="ds-table-wrap">
+                <table className="ds-table">
+                  <thead><tr><th>Line</th><th>Planned</th><th>Actual</th></tr></thead>
+                  <tbody>
+                    {budgetLines.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.category}{l.type === "income" ? " (income)" : ""}</td>
+                        <td>{formatCurrency(Number(l.budgeted ?? 0))}</td>
+                        <td>{formatCurrency(Number(l.actual ?? 0))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Card>
           )}
           <Card>

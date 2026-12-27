@@ -1,16 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
+import { CaseAppeal } from "@/components/standards/case-appeal";
 import { CaseObligations } from "@/components/standards/case-obligations";
 import { localInputToIso } from "@/lib/datetime-local";
 import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
 import {
-  Badge, Button, Card, EmptyState, Input,
-  Modal, PageHeader, Select, StatCard, Tabs, Textarea,
+  Badge, Button, Card, EmptyState, ErrorState, Input,
+  Modal, PageHeader, PeoplePicker, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { useOrg } from "@/hooks/use-org";
@@ -26,6 +28,7 @@ interface StandardsCase {
   id: string;
   respondent_id: string | null;
   respondent_name: string | null;
+  named_member_ids?: string[] | null;
   case_type: string;
   description: string;
   status: string;
@@ -51,6 +54,8 @@ const PANEL_LEVELS = [
   { value: "committee", label: "Committee chairs" },
 ];
 
+const NAMED_HINT = "They won't be able to open this case, even if they're officers.";
+
 const STATUS_COLOR: Record<string, string> = {
   open: "yellow",
   hearing_scheduled: "blue",
@@ -72,7 +77,10 @@ const SANCTION_OPTIONS = [
 export default function StandardsPage() {
   const [cases, setCases] = useState<StandardsCase[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  /** Everyone on the roster, whatever their status: a case can name an advisor or an alum too. Null when it didn't load. */
+  const [everyone, setEveryone] = useState<Member[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { orgId, role, loading: orgLoading } = useOrg();
   const router = useRouter();
   // Cases are for officers; members go to their own obligations.
@@ -85,7 +93,10 @@ export default function StandardsPage() {
   const [sanctionInput, setSanctionInput] = useState("");
   const [restorativeForm, setRestorativeForm] = useState({ action: "", dueDate: "" });
   const [editNotes, setEditNotes] = useState("");
-  const [appealNotes, setAppealNotes] = useState("");
+  // Who else the case names: "new" while creating, or null when the list is closed.
+  const [namedFor, setNamedFor] = useState<"new" | "selected" | null>(null);
+  const [namedIds, setNamedIds] = useState<string[]>([]);
+  const [savingNamed, setSavingNamed] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [meetingForm, setMeetingForm] = useState({
     caseId: "",
@@ -105,25 +116,30 @@ export default function StandardsPage() {
     notes: "",
     panelLevel: "",
     panelMemberId: "",
+    namedMemberIds: [] as string[],
   });
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const [caseRes, memberRes] = await Promise.all([
-      fetch(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
+    setFailed(false);
+    const read = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [caseList, memberList] = await Promise.all([
+      read(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
+      read(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
     ]);
-    const caseData = caseRes.ok ? await caseRes.json() : [];
-    const allMembers = memberRes.ok ? await memberRes.json() : [];
+    const gotMembers = Array.isArray(memberList);
+    const allMembers = gotMembers ? memberList : [];
+    if (!Array.isArray(caseList)) setFailed(true);
     const memberData = filterActiveMembers(
       allMembers as Array<{ id: string; full_name: string; membership_status: string; role: string }>,
     ).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }));
-    setCases((caseData as StandardsCase[]).map((c) => ({
+    if (Array.isArray(caseList)) setCases((caseList as StandardsCase[]).map((c) => ({
       ...c,
       sanctions: c.sanctions ?? [],
       restorative_actions: (c.restorative_actions ?? []) as RestorativeAction[],
     })));
     setMembers(memberData as Member[]);
+    setEveryone(gotMembers ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
     setLoading(false);
   }, []);
 
@@ -134,7 +150,6 @@ export default function StandardsPage() {
   useEffect(() => {
     if (selected) {
       setEditNotes(selected.notes ?? "");
-      setAppealNotes("");
     }
   }, [selected]);
 
@@ -154,6 +169,7 @@ export default function StandardsPage() {
         notes: form.notes || null,
         panelLevel: form.panelLevel || null,
         panelMemberIds: form.panelMemberId ? [form.panelMemberId] : [],
+        namedMemberIds: form.namedMemberIds,
       }),
     });
     const data = await res.json();
@@ -163,12 +179,44 @@ export default function StandardsPage() {
     }
     toast.success("Case created");
     setCreateOpen(false);
-    setForm({ respondentId: "", respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "", panelLevel: "", panelMemberId: "" });
+    setForm({ respondentId: "", respondentName: "", caseType: "conduct", description: "", hearingDate: "", notes: "", panelLevel: "", panelMemberId: "", namedMemberIds: [] });
     load(orgId);
   }
 
-  async function patchCase(updates: Record<string, unknown>) {
-    if (!orgId || !selected) return;
+  function openNamed(target: "new" | "selected") {
+    setNamedIds(target === "new" ? form.namedMemberIds : selected?.named_member_ids ?? []);
+    setNamedFor(target);
+  }
+
+  /** Who can be named. People already named are always listed, so saving never drops one by accident. */
+  function peopleToName(): Array<{ id: string; name: string }> {
+    const respondent = namedFor === "new" ? form.respondentId : selected?.respondent_id;
+    const already = namedFor === "new" ? form.namedMemberIds : selected?.named_member_ids ?? [];
+    const listed = (everyone ?? []).filter((m) => m.id !== respondent).map((m) => ({ id: m.id, name: m.full_name }));
+    const known = new Set(listed.map((m) => m.id));
+    return [...listed, ...already.filter((id) => !known.has(id)).map((id) => ({ id, name: "Former member" }))];
+  }
+
+  async function saveNamed() {
+    if (!everyone) return;
+    if (namedFor === "new") {
+      setForm({ ...form, namedMemberIds: namedIds, panelMemberId: namedIds.includes(form.panelMemberId) ? "" : form.panelMemberId });
+    } else {
+      setSavingNamed(true);
+      const saved = await patchCase({ namedMemberIds: namedIds });
+      setSavingNamed(false);
+      if (!saved) return;
+    }
+    setNamedFor(null);
+  }
+
+  /** "Pat Doe, Sam Lee" */
+  function namesOf(ids: string[]): string {
+    return ids.map((id) => everyone?.find((m) => m.id === id)?.full_name ?? "Former member").join(", ");
+  }
+
+  async function patchCase(updates: Record<string, unknown>): Promise<boolean> {
+    if (!orgId || !selected) return false;
     const res = await fetch("/api/standards/cases", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -177,11 +225,12 @@ export default function StandardsPage() {
     const data = await res.json();
     if (!res.ok) {
       toast.error(data.error ?? "Update failed");
-      return;
+      return false;
     }
     setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
     setSelected({ ...selected, ...data });
     toast.success("Case updated");
+    return true;
   }
 
   async function updateStatus(id: string, status: string) {
@@ -295,25 +344,6 @@ export default function StandardsPage() {
     }
   }
 
-  async function fileAppeal() {
-    if (!selected || !appealNotes.trim() || !orgId) return;
-    const notes = `${selected.notes ?? ""}\n\n[Appeal ${formatDate(new Date())}] ${appealNotes.trim()}`.trim();
-    const res = await fetch("/api/standards/cases", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ caseId: selected.id, orgId, status: "appealed", notes }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data.error ?? "Appeal failed");
-      return;
-    }
-    setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
-    setSelected({ ...selected, ...data });
-    setAppealNotes("");
-    toast.success("Appeal recorded");
-  }
-
   return (
     <div className="ds-page-stack">
       <PageHeader
@@ -328,6 +358,11 @@ export default function StandardsPage() {
           </div>
         }
       />
+
+      <p className="text-sm text-muted-foreground">
+        Cases that name you go to another officer and aren&apos;t listed here.{" "}
+        <Link href="/standards/mine" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4">My obligations</Link>
+      </p>
 
       <div className="grid grid-cols-3 gap-3">
         <StatCard title="Open cases" value={open} deltaType={open > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
@@ -348,6 +383,8 @@ export default function StandardsPage() {
 
       {loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && cases.length === 0 ? (
+        <ErrorState title="The cases didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Scale size={24} />}
@@ -405,19 +442,28 @@ export default function StandardsPage() {
           <Select
             label="Respondent (member)"
             value={form.respondentId}
-            onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "" })}
+            onChange={(e) => setForm({ ...form, respondentId: e.target.value, respondentName: "", namedMemberIds: form.namedMemberIds.filter((id) => id !== e.target.value), panelMemberId: form.panelMemberId === e.target.value ? "" : form.panelMemberId })}
             options={[
               { value: "", label: "Anonymous / not listed" },
-              ...members.map((m) => ({ value: m.id, label: m.full_name })),
+              ...(everyone ?? []).map((m) => ({ value: m.id, label: m.full_name })),
             ]}
           />
           {!form.respondentId && (
             <Input
               label="Respondent name (if not on roster)"
+              hint="If they're on the roster, pick them above. Then another officer handles the case."
               value={form.respondentName}
               onChange={(e) => setForm({ ...form, respondentName: e.target.value })}
             />
           )}
+          <div>
+            <p className="text-sm font-medium">Other people named (optional)</p>
+            <p className="text-xs text-muted-foreground">{NAMED_HINT}</p>
+            {form.namedMemberIds.length > 0 && <p className="mt-1 text-sm">{namesOf(form.namedMemberIds)}</p>}
+            <Button size="lg" variant="secondary" className="mt-2" onClick={() => openNamed("new")}>
+              {form.namedMemberIds.length > 0 ? "Change people" : "Add people"}
+            </Button>
+          </div>
           <Select label="Case type" value={form.caseType} onChange={(e) => setForm({ ...form, caseType: e.target.value })} options={[
             { value: "conduct", label: "Conduct" },
             { value: "attendance", label: "Attendance violation" },
@@ -438,6 +484,7 @@ export default function StandardsPage() {
               options={[
                 { value: "", label: "Select member…" },
                 ...members
+                  .filter((m) => m.id !== form.respondentId && !form.namedMemberIds.includes(m.id))
                   .filter((m) => {
                     if (form.panelLevel === "exec") {
                       return ["owner", "president", "vice_president", "treasurer", "secretary"].includes(m.role ?? "");
@@ -478,13 +525,13 @@ export default function StandardsPage() {
             )}
             {selected?.status === "resolved" && (
               <>
-                <Button variant="secondary" onClick={() => updateStatus(selected.id, "appealed")}>Record appeal</Button>
                 <Button variant="secondary" onClick={() => updateStatus(selected.id, "closed")}>Close case</Button>
               </>
             )}
+            {/* For cases marked appealed before appeals were kept. With an appeal waiting, the database asks for its answer first. */}
             {selected?.status === "appealed" && (
               <>
-                <Button onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
                 <Button variant="secondary" onClick={() => updateStatus(selected.id, "open")}>Reopen case</Button>
               </>
             )}
@@ -501,6 +548,13 @@ export default function StandardsPage() {
             <div>
               <p className="text-xs text-muted-foreground font-medium mb-1">Description</p>
               <p className="text-sm text-foreground whitespace-pre-wrap">{selected.description}</p>
+            </div>
+
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Other people named</p>
+              <p className="text-sm text-foreground">{selected.named_member_ids?.length ? namesOf(selected.named_member_ids) : "No one else"}</p>
+              <p className="text-xs text-muted-foreground">{NAMED_HINT}</p>
+              <Button size="lg" variant="secondary" className="mt-2" onClick={() => openNamed("selected")}>Change people</Button>
             </div>
 
             <div>
@@ -562,20 +616,42 @@ export default function StandardsPage() {
               </div>
             )}
 
-            {selected.status === "resolved" && (
-              <div className="border-t border-border pt-4 space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">File appeal</p>
-                <Textarea
-                  placeholder="Appeal rationale and requested outcome..."
-                  value={appealNotes}
-                  onChange={(e) => setAppealNotes(e.target.value)}
-                  className="min-h-[80px]"
-                />
-                <Button size="sm" variant="secondary" onClick={fileAppeal} disabled={!appealNotes.trim()}>
-                  Submit appeal
-                </Button>
-              </div>
+            {orgId && selected.respondent_id && (
+              <CaseAppeal
+                orgId={orgId}
+                caseId={selected.id}
+                status={selected.status}
+                onChange={() => { setSelected(null); void load(orgId); }}
+              />
             )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={namedFor !== null}
+        onClose={() => setNamedFor(null)}
+        title="Who else does this case name?"
+        description={NAMED_HINT}
+        size="lg"
+        footer={
+          <>
+            <Button size="lg" variant="secondary" onClick={() => setNamedFor(null)}>Cancel</Button>
+            <Button size="lg" loading={savingNamed} onClick={saveNamed} disabled={!everyone}>{namedFor === "new" ? "Done" : "Save people"}</Button>
+          </>
+        }
+      >
+        {everyone ? (
+          <PeoplePicker
+            label="Who else does this case name?"
+            people={peopleToName()}
+            value={namedIds}
+            onChange={setNamedIds}
+          />
+        ) : (
+          <div role="alert" className="space-y-2">
+            <p className="text-sm">The roster didn&apos;t load, so people can&apos;t be changed right now.</p>
+            <Button size="lg" variant="secondary" onClick={() => orgId && load(orgId)}>Try again</Button>
           </div>
         )}
       </Modal>

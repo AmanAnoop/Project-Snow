@@ -206,6 +206,8 @@ export const GREEK_FEATURE_NAV: NavItemDef[] = [
   { href: "/social-collab", label: "Collab planner", products: ["greek"] },
   { href: "/social-assets", label: "Asset Library", products: ["greek"] },
   { href: "/risk", label: "Risk Management", products: ["greek"] },
+  // Hidden while the safe_rides switch is off.
+  { href: "/rides", label: "Safe Rides", products: ["greek"] },
   { href: "/nme", label: "New Members", products: ["greek"] },
   { href: "/standards", label: "Standards", products: ["greek"] },
   { href: "/housing", label: "Housing", products: ["greek"] },
@@ -218,6 +220,7 @@ export const GREEK_FEATURE_NAV: NavItemDef[] = [
 
 export const SPORTS_FEATURE_NAV: NavItemDef[] = [
   { href: "/tryouts", label: "Tryouts", products: ["sports"] },
+  { href: "/rides", label: "Safe Rides", products: ["sports"] },
   { href: "/tournaments", label: "Tournaments", products: ["sports"] },
   { href: "/standings", label: "League Standings", products: ["sports"] },
   { href: "/social", label: "Photos & Social", products: ["sports"] },
@@ -282,18 +285,17 @@ export function navForProduct(product: ProductId): {
   return { core: dedupeByHref(filter(CORE_NAV)), feature: [], featureSectionTitle: "" };
 }
 
+// Every value below must be one the database accepts (EVENT_TYPES in
+// lib/event-safety.ts), or the event can't be saved. The label can say it the
+// way that group does.
 export const CLUB_EVENT_TYPES = [
-  { value: "general_meeting", label: "General meeting" },
-  { value: "workshop", label: "Workshop / training" },
+  { value: "chapter_meeting", label: "General meeting" },
   { value: "service", label: "Community service" },
   { value: "fundraiser", label: "Fundraiser" },
-  { value: "social", label: "Social event" },
+  { value: "mixer", label: "Social event" },
   { value: "recruitment", label: "Membership info session" },
-  { value: "speaker", label: "Guest speaker" },
-  { value: "conference", label: "Conference / competition" },
-  { value: "election", label: "Officer elections" },
   { value: "retreat", label: "Retreat / bonding" },
-  { value: "other", label: "Other" },
+  { value: "other", label: "Workshop, speaker, conference, election or other" },
 ] as const;
 
 export const SPORTS_EVENT_TYPES = [
@@ -305,7 +307,7 @@ export const SPORTS_EVENT_TYPES = [
   { value: "fundraiser", label: "Fundraiser" },
   { value: "travel", label: "Travel event" },
   { value: "conditioning", label: "Conditioning session" },
-  { value: "alumni_game", label: "Alumni game" },
+  { value: "alumni_event", label: "Alumni game" },
   { value: "volunteer", label: "Volunteer event" },
   { value: "other", label: "Other" },
 ] as const;

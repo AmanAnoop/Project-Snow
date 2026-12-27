@@ -50,12 +50,14 @@ export function timeAgo(date: string | Date) {
   return formatDistanceToNow(new Date(date), { addSuffix: true });
 }
 
+/** Whole dollars read $1,300. Anything with cents shows both digits: $42.50, never $42.5. */
 export function formatCurrency(amount: number) {
+  const whole = Math.round(amount * 100) % 100 === 0;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
   }).format(amount);
 }
 

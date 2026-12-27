@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAnyPermission } from "@/app/api/events/permission-check";
-import { asksSafety, missingSafetyAnswer, type ApprovalSentTo } from "@/lib/event-safety";
+import { asksSafety, EVENT_TYPES, missingSafetyAnswer, type ApprovalSentTo } from "@/lib/event-safety";
 import { notify } from "@/lib/notifications";
 import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 
@@ -21,7 +21,7 @@ const fastBody = z.object({
   /** Made once per event by the page, so a repeated tap makes nothing twice. */
   clientKey: z.string().uuid(),
   title: z.string().trim().min(1, "Give the event a name.").max(200),
-  type: z.string().min(1).max(60),
+  type: z.enum(EVENT_TYPES, { errorMap: () => ({ message: "That kind of event can't be saved yet. Pick another kind." }) }),
   startsAt: z.string().datetime({ offset: true, message: "Pick a date and time." }),
   endsAt: z.string().datetime({ offset: true }).nullish(),
   alcohol: z.boolean().nullish(),
@@ -57,8 +57,11 @@ export async function checkFastEvent(
 }
 
 /**
- * Tells the president (and the advisor, who also signs off) that an event is
- * waiting. Says who was really told, so the page never claims more.
+ * Tells the president (or the owner, when there is no president) and the
+ * advisor, who also signs off, that an event is waiting. Whoever made the
+ * event is never told about their own event, but the other approvers still
+ * are. Says who was really told, so the page never claims more. Safe to call
+ * again for the same event: an alert already sent is not sent twice.
  */
 export async function sendForApproval(
   service: SupabaseClient,
@@ -75,11 +78,13 @@ export async function sendForApproval(
     console.error("[events] approvers not loaded", error.code, error.message);
     return "nobody";
   }
-  const idsOf = (role: string) => (members ?? []).filter((m) => m.role === role && m.user_id).map((m) => String(m.user_id));
+  const idsOf = (role: string) => [...new Set((members ?? []).filter((m) => m.role === role && m.user_id).map((m) => String(m.user_id)))];
   const presidents = idsOf("president");
   const deciders = presidents.length ? presidents : idsOf("owner");
-  if (deciders.includes(actorId)) return "you";
-  if (!deciders.length) return "nobody";
+  const creatorDecides = deciders.includes(actorId);
+  const otherDeciders = deciders.filter((id) => id !== actorId);
+  const advisors = idsOf("advisor").filter((id) => id !== actorId);
+  if (!creatorDecides && !otherDeciders.length) return "nobody";
 
   const message = {
     orgId: event.org_id,
@@ -89,14 +94,28 @@ export async function sendForApproval(
     link: `/events/${event.id}`,
     dedupeKey: `event-approval:${event.id}`,
   };
+  // Told now, or told on an earlier try. An alert is recorded once per person
+  // before it is sent, so a record alone proves nothing: only one marked sent does.
+  const reached = async (r: Awaited<ReturnType<typeof notify>>, userIds: string[]) => {
+    if (r.sent.in_app + r.sent.push > 0) return true;
+    if (r.skipped === 0 || r.error) return false;
+    const { data, error: readError } = await service.from("message_deliveries")
+      .select("id").eq("dedupe_key", message.dedupeKey).eq("channel", "in_app").eq("status", "sent")
+      .in("user_id", userIds).limit(1);
+    return !readError && (data?.length ?? 0) > 0;
+  };
   try {
-    const told = await notify({ ...message, to: { userIds: deciders } }, { service });
-    const advisors = idsOf("advisor").filter((id) => id !== actorId);
-    if (advisors.length) await notify({ ...message, to: { userIds: advisors } }, { service });
-    if (told.sent.in_app + told.sent.push === 0) return "nobody";
+    const decidersTold = otherDeciders.length
+      ? await reached(await notify({ ...message, to: { userIds: otherDeciders } }, { service }), otherDeciders)
+      : false;
+    const advisorsTold = advisors.length
+      ? await reached(await notify({ ...message, to: { userIds: advisors } }, { service }), advisors)
+      : false;
+    if (creatorDecides) return advisorsTold ? "you_and_advisor" : "you";
+    if (!decidersTold) return "nobody";
   } catch (cause) {
     console.error("[events] approval alert not sent", cause);
-    return "nobody";
+    return creatorDecides ? "you" : "nobody";
   }
   return presidents.length ? "president" : "owner";
 }

@@ -1,23 +1,9 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import JSZip from "jszip";
 import { createClient } from "@/lib/supabase/server";
-import { photoDisplayUrl } from "@/lib/photo-access";
-import { can, type RoleName } from "@/lib/permissions";
-
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+import { isHeldBack, photoDisplayUrl } from "@/lib/photo-access";
+import { requireAnyPermission } from "@/lib/api-org-role";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -31,19 +17,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and photoIds required" }, { status: 400 });
   }
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!can(role, "approve_photos") && !can(role, "manage_events")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["approve_photos", "manage_events"]);
+  if (denied) return denied;
 
-  const { data: photos, error } = await supabase
+  const { data: found, error } = await supabase
     .from("photos")
-    .select("id, storage_path, url, caption, is_instagram_ready")
+    .select("id, storage_path, url, caption, is_instagram_ready, status, do_not_post, held_for_person")
     .eq("org_id", orgId)
     .in("id", photoIds);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (!photos?.length) return NextResponse.json({ error: "No photos found" }, { status: 404 });
+  if (error) return dbError(error, { where: "social.content-pack.POST" });
+  if (!found?.length) return NextResponse.json({ error: "No photos found" }, { status: 404 });
+  // Checked again here, whatever the screen chose: approved, and nobody in it asked not to be posted.
+  const photos = found.filter((p) => p.status === "approved" && !isHeldBack(p));
+  const leftOut = found.length - photos.length;
+  if (photos.length === 0) return NextResponse.json({ error: "None of these photos are approved for posting." }, { status: 409 });
 
   const zip = new JSZip();
   const manifest: string[] = [
@@ -83,6 +71,9 @@ export async function POST(request: Request) {
     }
   }
 
+  if (leftOut > 0) {
+    manifest.push("", leftOut === 1 ? "1 photo was left out because it isn't approved for posting." : `${leftOut} photos were left out because they aren't approved for posting.`);
+  }
   manifest.push("", "PR: Review for alcohol, non-members, consent, and chapter guidelines before posting.");
   zip.file("README.txt", manifest.join("\n"));
   zip.file("caption.txt", caption || "");
@@ -100,6 +91,7 @@ export async function POST(request: Request) {
   return new NextResponse(new Uint8Array(zipBlob), {
     headers: {
       "Content-Type": "application/zip",
+      "X-Photos-Left-Out": String(leftOut),
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });

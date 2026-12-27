@@ -28,7 +28,7 @@ export async function GET() {
       ? service.from("organizations").select("id, name").in("id", orgIds)
       : Promise.resolve({ data: [] }),
     userIds.length
-      ? service.from("greekmatch_profiles").select("user_id, display_name, paused, is_active").in("user_id", userIds)
+      ? service.from("greekmatch_profiles").select("user_id, display_name, paused, is_active, suspended_at").in("user_id", userIds)
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -44,7 +44,7 @@ export async function GET() {
         org_name: orgMap.get(r.org_id) ?? "Unknown",
         status: meta?.status ?? "open",
         reason: meta?.reason ?? "unspecified",
-        suspended: meta?.suspended ?? Boolean(profile && !profile.is_active),
+        suspended: Boolean(profile?.suspended_at),
         target_display_name: profile?.display_name ?? null,
         profile_paused: profile?.paused ?? false,
       };

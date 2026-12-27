@@ -65,7 +65,7 @@ export function Tabs({ tabs, active, onChange, className }: TabsProps) {
             aria-selected={on}
             onClick={() => onChange(tab.id)}
             className={cn(
-              "-mb-px flex min-h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[13px] font-medium transition-colors duration-fast",
+              "-mb-px flex min-h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 [@media(pointer:coarse)]:min-h-11 text-[13px] font-medium transition-colors duration-fast",
               on ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground",
             )}
           >

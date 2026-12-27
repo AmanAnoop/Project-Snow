@@ -5,13 +5,16 @@ import {
   Archive, ArchiveRestore, BookOpen, DollarSign, Download, Plus, RefreshCw, Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import {
+import { ErrorState,
   Button, Card, EmptyState,
   Input, Modal, PageHeader, Select, Tabs,
 } from "@/components/ui";
 import { downloadCsv, formatCurrency } from "@/lib/utils";
 import { computeBudgetAlerts } from "@/lib/budget-alerts";
 import { BudgetAlerts } from "@/components/budget/budget-alerts";
+import { mutate } from "@/lib/client/mutate";
+import { BudgetReview } from "@/components/budget/budget-review";
+import type { KeptLine } from "@/lib/budget-sync";
 import { BudgetOverview } from "@/components/budget/budget-overview";
 import { CashFlowForecastPanel } from "@/components/budget/cash-flow-forecast";
 import { computeCashFlowForecast } from "@/lib/cash-flow-forecast";
@@ -39,7 +42,8 @@ import {
   normalizeBudgetRecord,
   type BudgetRecord,
 } from "@/lib/budget-api";
-import type { PaymentForCost, ReimbForCost } from "@/lib/per-member-cost";
+import type { FinanceSnapshot } from "@/lib/metrics/finance";
+import type { ReimbForCost } from "@/lib/per-member-cost";
 import { Alert } from "@/components/ui";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -68,8 +72,10 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [eventPayments, setEventPayments] = useState<Array<{ amount: number; paid_amount: number; status: string; payment_items: { event_id: string | null } | null }>>([]);
   const [payments, setPayments] = useState<PaymentSummary[]>([]);
-  const [paymentsForMembers, setPaymentsForMembers] = useState<PaymentForCost[]>([]);
+  /** Null until the shared totals are in, or when they couldn't be read. */
+  const [dues, setDues] = useState<FinanceSnapshot | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [toReview, setToReview] = useState<KeptLine[]>([]);
   const [ledger, setLedger] = useState<FinanceLedger | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [tab, setTab] = useState("overview");
@@ -94,13 +100,17 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
   const load = useCallback(async (oid: string, opts?: { includeArchived?: boolean }) => {
     setLoading(true);
     const archivedParam = (opts?.includeArchived ?? showArchived) ? "&include_archived=1" : "";
-    const [budgetRes, paymentsRes, reimbRes, eventsRes, membersRes] = await Promise.all([
+    const [budgetRes, paymentsRes, reimbRes, eventsRes, membersRes, duesRes] = await Promise.all([
       fetch(`/api/budget?org_id=${encodeURIComponent(oid)}${archivedParam}`),
       fetch(`/api/payments?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/reimbursements?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/events?org_id=${encodeURIComponent(oid)}`),
       fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
+      fetch(`/api/finance/summary?org_id=${encodeURIComponent(oid)}`),
     ]);
+    const totals = duesRes.ok ? ((await duesRes.json()) as FinanceSnapshot & { scope: "chapter" | "own" }) : null;
+    // One person's own dues are never shown as the chapter's.
+    setDues(paymentsRes.ok && totals?.scope === "chapter" ? totals : null);
     if (budgetRes.ok) {
       const data = normalizeBudgetList(await budgetRes.json());
       setAllBudgets(data);
@@ -126,6 +136,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       status: string;
       due_date: string | null;
       member_id: string | null;
+      created_at?: string | null;
       payment_items?: { category?: string; event_id?: string | null } | { category?: string; event_id?: string | null }[] | null;
     }>)
       : [];
@@ -133,6 +144,8 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       const item = Array.isArray(p.payment_items) ? p.payment_items[0] : p.payment_items;
       return {
         id: p.id,
+        member_id: p.member_id,
+        created_at: p.created_at,
         amount: p.amount,
         paid_amount: p.paid_amount,
         status: p.status,
@@ -140,14 +153,6 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
         category: item?.category ?? null,
       };
     }));
-    setPaymentsForMembers(
-      rawPayments.map((p) => ({
-        member_id: p.member_id,
-        amount: Number(p.amount),
-        paid_amount: Number(p.paid_amount),
-        status: p.status,
-      })),
-    );
     if (reimbRes.ok) {
       setReimbs((await reimbRes.json()) as typeof reimbs);
     }
@@ -201,6 +206,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       setBudgets((prev) => prev.map((b) => (b.id === normalized.id ? normalized : b)));
     }
     if (data.ledger) setLedger(data.ledger);
+    setToReview((data.kept ?? []) as KeptLine[]);
     const s = data.summary;
     if (!opts?.silent) {
       toast.success(
@@ -219,6 +225,12 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
     if (orgId) load(orgId, { includeArchived: showArchived });
     else if (!orgLoading) setLoading(false);
   }, [orgId, orgLoading, showArchived, load]);
+
+  async function handToSync(line: KeptLine) {
+    if (!orgId) return;
+    const r = await mutate("/api/budget", { method: "PATCH", body: { orgId, action: "hand_to_sync", lineId: line.lineId, actual: line.entered } }, { failure: "That wasn't changed. Try again." });
+    if (r.ok || r.status === 409) await syncFullBudget({ silent: true });
+  }
 
   async function createBudget() {
     if (!orgId || !budgetForm.label) return;
@@ -440,11 +452,11 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
     message: a.message,
   }))];
   const cashFlowForecast = computeCashFlowForecast(lines);
-  const duesForecast = computeDuesForecast(payments);
+  const duesForecast = dues && computeDuesForecast(payments, dues.summary);
   const eventPnl = computeEventPnl(events, eventPayments, reimbs);
-  const perMemberRows = computePerMemberCost(
+  const perMemberRows = dues && computePerMemberCost(
     members,
-    paymentsForMembers,
+    dues.members,
     reimbs as ReimbForCost[],
     totalActualExpense,
   );
@@ -601,6 +613,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
         </Card>
       ) : (
         <>
+          <BudgetReview kept={toReview} canEdit={canEditBudget} onUse={(line) => { void handToSync(line); }} />
           <BudgetAlerts alerts={alerts} />
           <FinanceLedgerPanel ledger={ledger} loading={ledgerLoading} showHousing={showHousingLink} />
           <BudgetOverview
@@ -632,11 +645,11 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
           ) : tab === "forecast" ? (
             <CashFlowForecastPanel forecast={cashFlowForecast} />
           ) : tab === "dues" ? (
-            <DuesForecastPanel forecast={duesForecast} onSyncToBudget={() => syncFullBudget()} syncing={syncing} />
+            duesForecast ? <DuesForecastPanel forecast={duesForecast} onSyncToBudget={() => syncFullBudget()} syncing={syncing} /> : <ErrorState title="The dues totals didn't load" description="Nothing is shown, because part of a total would be wrong." onRetry={() => { void (orgId && load(orgId)); }} />
           ) : tab === "events" ? (
             <EventPnlPanel rows={eventPnl} />
           ) : tab === "members" ? (
-            <PerMemberCostPanel rows={perMemberRows} totalChapterSpend={totalActualExpense} />
+            perMemberRows ? <PerMemberCostPanel rows={perMemberRows} totalChapterSpend={totalActualExpense} /> : <ErrorState title="The dues totals didn't load" description="Nothing is shown, because part of a total would be wrong." onRetry={() => { void (orgId && load(orgId)); }} />
           ) : (
           <>
           {canEditBudget && (

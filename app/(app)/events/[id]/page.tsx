@@ -6,7 +6,8 @@ import { EventHub } from "@/components/events/event-hub";
 import { EventPageTabs } from "@/components/events/event-page-tabs";
 import { EventGuestReplies } from "@/components/events/event-guest-replies";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { coHostsOf } from "@/lib/event-cohosts";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { AvatarStack, Badge, ProgressBar } from "@/components/ui";
 import { ChevronLeft, ExternalLink } from "lucide-react";
@@ -21,6 +22,7 @@ import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
+import { RideCard } from "@/components/rides/ride-card";
 import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
 import { EventRotatingTicket } from "@/components/events/event-rotating-ticket";
@@ -49,6 +51,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   const event = eventRes.data as Record<string, unknown>;
   if (String(event.org_id) !== membership.orgId) notFound();
   const rsvps = rsvpRes.data ?? [];
+  // Other chapters' names, by the ids saved on this event. Names only.
+  const coHostIds = Array.isArray(event.co_host_org_ids) ? event.co_host_org_ids : [];
+  const coHosts = coHostIds.length ? (await coHostsOf(await createServiceClient(), coHostIds)) ?? [] : [];
 
   const goingCount = rsvps.filter((r: Record<string, unknown>) => r.status === "going").length;
   const notGoingCount = rsvps.filter((r: Record<string, unknown>) => r.status === "not_going").length;
@@ -86,7 +91,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
       <div>
         <div className="mb-4 flex items-center justify-between gap-2">
-          <Link href="/events" className="inline-flex min-h-9 items-center gap-1 text-[13px] font-medium text-muted no-underline hover:text-foreground">
+          <Link href="/events" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted no-underline hover:text-foreground">
             <ChevronLeft size={16} aria-hidden />
             Events
           </Link>
@@ -159,6 +164,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 <span className="block text-xs text-muted">{timeLine}</span>
               </span>
             </div>
+            {coHosts.length > 0 && (
+              <div className={kv}>
+                <span className="text-muted">With</span>
+                <span className="text-right text-foreground">{coHosts.map((c) => c.name).join(", ")}</span>
+              </div>
+            )}
             {Boolean(event.dress_code) && (
               <div className={kv}>
                 <span className="text-muted">Dress</span>
@@ -174,7 +185,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             {Boolean(event.playlist_url) && (
               <div className={kv}>
                 <span className="text-muted">Playlist</span>
-                <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">
+                <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline underline-offset-4">
                   Open playlist
                   <ExternalLink size={12} aria-hidden />
                 </a>
@@ -184,6 +195,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {!isOver && <RideCard eventId={id} />}
           {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
@@ -221,7 +233,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           ) : null}
           {fillPct !== null && (
             <div className="pt-3">
-              <ProgressBar value={fillPct} />
+              <ProgressBar ariaLabel="Spots taken" value={fillPct} />
               <p className="m-0 mt-1.5 text-xs text-muted">
                 {goingCount} of {capacity} spots taken
               </p>
@@ -229,7 +241,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           )}
           {isPast && goingCount > 0 && (
             <div className="pt-3">
-              <ProgressBar value={Math.round((checkedInCount / goingCount) * 100)} />
+              <ProgressBar ariaLabel="Checked in" value={Math.round((checkedInCount / goingCount) * 100)} />
               <p className="m-0 mt-1.5 text-xs text-muted">
                 {checkedInCount} of {goingCount} who said going checked in
               </p>

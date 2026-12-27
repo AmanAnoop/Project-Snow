@@ -51,12 +51,15 @@ beforeEach(() => {
 
 describe("the app map and the database seed", () => {
   it("contain the same permission catalog and every role grant", () => {
-    const migration = readFileSync(resolve("supabase/migrations/100_permission_catalog.sql"), "utf8");
+    const migration = ["100_permission_catalog", "299_recruitment_permissions", "307_lists_and_events_permissions", "311_points_permissions", "312_member_records_permissions", "342_safe_rides", "360_repairs_help_gifts"]
+      .map((name) => readFileSync(resolve(`supabase/migrations/${name}.sql`), "utf8")).join("\n");
     const keys = [...migration.matchAll(/^  \('([a-z_]+)', '([^']+)', (?:true|false), (?:true|false)\)/gm)];
     expect(keys.map(([, key]) => key).sort()).toEqual([...PERMISSION_KEYS].sort());
     expect(Object.fromEntries(keys.map(([, key, label]) => [key, label]))).toEqual(PERMISSION_LABELS);
-    const map = Object.fromEntries([...migration.matchAll(/^  \('([a-z_]+)', ARRAY\[(.*)\]::text\[\]\)/gm)]
-      .map(([, role, list]) => [role, [...list.matchAll(/'([a-z_]+)'/g)].map(([, key]) => key).sort()]));
+    const map: Record<string, string[]> = {};
+    for (const [, role, list] of migration.matchAll(/^  \('([a-z_]+)', ARRAY\[(.*)\]::text\[\]\)/gm)) {
+      map[role] = [...(map[role] ?? []), ...[...list.matchAll(/'([a-z_]+)'/g)].map(([, key]) => key)].sort();
+    }
     expect(map).toEqual(Object.fromEntries(Object.keys(ROLE_LABELS).map((role) =>
       [role, getRolePermissions(role as RoleName).sort()])));
   });

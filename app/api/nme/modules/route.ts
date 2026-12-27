@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { getMemberRole, requireAnyPermission } from "@/lib/api-org-role";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -12,15 +13,9 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const { data: om } = await supabase
-    .from("org_members")
-    .select("id")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  if (!om) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!(await getMemberRole(supabase, user.id, orgId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const { data: member } = await supabase
     .from("member_profiles")
@@ -65,18 +60,8 @@ export async function POST(request: Request) {
   const { orgId, title, description, content, isRequired, orderIndex, quizQuestions } = await request.json();
   if (!orgId || !title) return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_nme") && !can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
+  if (denied) return denied;
 
   const { data, error } = await supabase.from("nme_modules").insert({
     org_id: orgId,
@@ -88,7 +73,7 @@ export async function POST(request: Request) {
     quiz_questions: Array.isArray(quizQuestions) ? quizQuestions : [],
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.modules.POST" });
   return NextResponse.json(data, { status: 201 });
 }
 
@@ -97,21 +82,18 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { id, orgId, title, description, content, isRequired, orderIndex, quizQuestions } = await request.json();
+  const { id, orgId, title, description, content, isRequired, orderIndex, quizQuestions, isHidden, order } = await request.json();
+  if (Array.isArray(order) && orgId) {
+    const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
+    if (denied) return denied;
+    const { error } = await supabase.rpc("nme_reorder", { p_org_id: orgId, p_ids: order });
+    if (error) return dbError(error, { where: "nme.modules.reorder" });
+    return NextResponse.json({ success: true });
+  }
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_nme") && !can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
+  if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
   if (title !== undefined) updates.title = String(title).trim();
@@ -120,6 +102,7 @@ export async function PATCH(request: Request) {
   if (isRequired !== undefined) updates.is_required = Boolean(isRequired);
   if (orderIndex !== undefined) updates.order_index = Number(orderIndex);
   if (quizQuestions !== undefined) updates.quiz_questions = quizQuestions;
+  if (isHidden !== undefined) updates.is_hidden = Boolean(isHidden);
 
   const { data, error } = await supabase
     .from("nme_modules")
@@ -129,7 +112,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "nme.modules.PATCH" });
   return NextResponse.json(data);
 }
 
@@ -143,20 +126,12 @@ export async function DELETE(request: Request) {
   const orgId = searchParams.get("org_id");
   if (!id || !orgId) return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .neq("status", "removed")
-    .maybeSingle();
+  const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
+  if (denied) return denied;
 
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "manage_nme") && !can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const { error } = await supabase.from("nme_modules").delete().eq("id", id).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data: removed, error } = await supabase
+    .from("nme_modules").delete().eq("id", id).eq("org_id", orgId).select("id");
+  if (error) return dbError(error, { where: "nme.modules.DELETE" });
+  if (!removed?.length) return NextResponse.json({ error: "We couldn't delete that module." }, { status: 404 });
   return NextResponse.json({ success: true });
 }

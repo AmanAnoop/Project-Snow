@@ -3,7 +3,18 @@ import {
   updateSupabaseSession,
   withSessionCookies,
 } from "@/lib/supabase/middleware";
-import { isModulePathAllowedForUser } from "@/lib/module-access";
+import { isModulePathAllowedForUser, isOnForPlatform } from "@/lib/module-access";
+
+/**
+ * Getting a ride home (#271): the rider's page and the routes it calls. Nobody
+ * needs an account, and someone from a chapter without Safe Rides is a guest
+ * here, so their own chapter's switches don't count. It opens only while the
+ * platform has safe_rides on, and each route checks the switch of the event's
+ * chapter. The officers' pages under /rides are not here.
+ */
+function isOpenRidePath(pathname: string): boolean {
+  return pathname === "/ride" || pathname.startsWith("/ride/") || pathname.startsWith("/api/rides/public/");
+}
 
 function isPublicPath(pathname: string): boolean {
   return (
@@ -42,7 +53,12 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/design-lab") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
-    pathname.startsWith("/manifest")
+    pathname.startsWith("/manifest") ||
+    // The service worker and its offline page hold nothing private, and a
+    // browser refuses a service worker that redirects, so signed-out phones
+    // must reach them to get updates.
+    pathname === "/sw.js" ||
+    pathname === "/offline.html"
   );
 }
 
@@ -65,14 +81,17 @@ export default async function middleware(request: NextRequest) {
     return withSessionCookies(redirect, latestCookies);
   }
 
-  if (!isPublicPath(pathname) && !user && pathname.startsWith("/api/")) {
+  const openRide = isOpenRidePath(pathname) && (await isOnForPlatform("safe_rides"));
+  const isPublic = openRide || isPublicPath(pathname);
+
+  if (!isPublic && !user && pathname.startsWith("/api/")) {
     // A fetch() cannot follow a redirect to a sign-in page; it would get
     // HTML back and fail in confusing ways. Say what happened instead.
     const denied = NextResponse.json({ error: "Your session has ended. Sign in again." }, { status: 401 });
     return withSessionCookies(denied, latestCookies);
   }
 
-  if (!isPublicPath(pathname) && !user) {
+  if (!isPublic && !user) {
     const redirectUrl = new URL("/onboarding", request.url);
     redirectUrl.searchParams.set("next", pathname);
     const redirect = NextResponse.redirect(redirectUrl);
@@ -81,7 +100,7 @@ export default async function middleware(request: NextRequest) {
 
   // Modules that are switched off (platform-wide or for this user's
   // organizations) are refused here, for pages and API routes alike.
-  if (user && !(await isModulePathAllowedForUser(pathname, user.id))) {
+  if (user && !openRide && !(await isModulePathAllowedForUser(pathname, user.id))) {
     const blocked = pathname.startsWith("/api/")
       ? NextResponse.json({ error: "This feature is not enabled for your organization" }, { status: 403 })
       : NextResponse.redirect(new URL("/home", request.url));
