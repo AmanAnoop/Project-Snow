@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { ActionSearch } from "@/components/layout/action-search";
 import { CreateButton, useShellAccess } from "@/components/layout/create-button";
 import { buildShortMenu, pageGroupFor } from "@/lib/sidebar-short-menu";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, LogOut, PanelLeft, Plus, Settings, X } from "lucide-react";
 import toast from "react-hot-toast";
-import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/sidebar-preferences";
 import { SIDEBAR_PREFS_UPDATED_EVENT } from "@/components/layout/sidebar-editor-panel";
 import { orgBrandMark } from "@/lib/org-brand-mark";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 interface SidebarProps {
   org: Organization | null;
@@ -48,7 +49,6 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
   const [sidebarPrefs, setSidebarPrefs] = useState<SidebarProductPreferences | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const { count: unreadCount } = useUnreadNotifications();
-  const supabase = createClient();
 
   const product = getProductId(orgType);
   const activeBrandMark = org ? orgBrandMark(org) : null;
@@ -201,9 +201,9 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
     }
   }
 
+  const signOutHere = useSignOut();
   async function signOut() {
-    await supabase.auth.signOut();
-    router.push("/login");
+    await signOutHere();
   }
 
   function isActive(href: string) {
@@ -371,6 +371,12 @@ export function Sidebar({ org, orgs, profile, orgType, featureFlags, onClose, mo
       {featureFlags?.short_menu === true && !mobile && (
         <div style={{ padding: "12px 12px 0" }}>
           <CreateButton variant="sidebar" />
+        </div>
+      )}
+
+      {featureFlags?.action_search === true && (
+        <div style={{ padding: "12px 12px 0" }}>
+          <ActionSearch key={org?.id ?? "none"} shortcuts={!mobile} orgType={orgType} hasGreekMembership={hasGreekMembership} featureFlags={featureFlags} />
         </div>
       )}
 

@@ -92,7 +92,7 @@ describe("planRentCharges", () => {
   it("semester rent is one charge, due on the first day of the stay", () => {
     const { charges } = planRentCharges([a({ rentPeriod: "semester", rentAmount: 2400, moveIn: "2027-01-12" })], spring);
     expect(charges).toEqual([{
-      assignmentId: "a1", memberId: "m1", period: "term:2027-01-01", dueDate: "2027-01-12", amount: 2400, note: "Room 101 · Spring 2027",
+      assignmentId: "a1", memberId: "m1", period: "term:2027-01-01", months: ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"], dueDate: "2027-01-12", amount: 2400, note: "Room 101 · Spring 2027",
     }]);
   });
 

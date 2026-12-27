@@ -153,7 +153,7 @@ export function ChatMessageItem({
             <MoreHorizontal size={16} />
           </Button>
           {menuOpen && (
-            <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-lg border border-border bg-bg-raised py-1 shadow-lg">
+            <div className="absolute right-0 top-full mt-1 z-10 min-w-[140px] rounded-lg border border-border bg-bg-raised py-1 shadow-lg">
               <button
                 type="button"
                 className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-bg-subtle"

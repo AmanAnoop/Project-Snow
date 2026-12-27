@@ -162,14 +162,14 @@ export function EventsCalendarGrid({
                     {dayEvents.slice(0, 2).map((e) => (
                       <div
                         key={e.id}
-                        className="text-[10px] px-1 py-0.5 rounded bg-greek-100 dark:bg-greek-950/50 text-greek-800 dark:text-greek-300 truncate"
+                        className="text-[11px] px-1 py-0.5 rounded bg-greek-100 dark:bg-greek-950/50 text-greek-800 dark:text-greek-300 truncate"
                         title={e.title}
                       >
                         {e.title}
                       </div>
                     ))}
                     {dayEvents.length > 2 && (
-                      <p className="text-[10px] text-muted-foreground px-1">+{dayEvents.length - 2} more</p>
+                      <p className="truncate text-[11px] text-muted-foreground px-1">+{dayEvents.length - 2} more</p>
                     )}
                   </div>
                 </button>

@@ -8,6 +8,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
+import { orgTerms } from "@/lib/terminology";
 import {
   Alert, Badge, Button, Card, EmptyState,
   Modal, Input, PageHeader, Select, Tabs, Textarea,
@@ -257,10 +258,11 @@ export default function InterchapterPage() {
   }
 
   if (!isGreek) {
+    const { groupNoun } = orgTerms(orgType);
     return (
       <div className="ds-page-stack">
-        <PageHeader title="Interchapter" description="Interchapter coordination for Greek organizations" />
-        <Alert type="info" title="Interchapter is for Greek organizations" description="This feature is available for fraternities and sororities to coordinate events with other chapters." />
+        <PageHeader title="Shared events" description="Plan events together with other groups" />
+        <Alert type="info" title={`Shared events aren't available for your ${groupNoun} yet`} description="Your own events are on the Events page." />
       </div>
     );
   }

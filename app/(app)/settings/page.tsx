@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { LogOut } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
-import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import {
   Badge, Button, PageHeader, Section, Tabs,
@@ -23,9 +22,9 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { SidebarEditorPanel } from "@/components/layout/sidebar-editor-panel";
 import { getProductId } from "@/lib/org-product";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 export default function SettingsPage() {
-  const supabase = createClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { orgId, role: myRole, orgType } = useOrg();
@@ -197,9 +196,9 @@ export default function SettingsPage() {
     }
   }
 
+  const signOutHere = useSignOut();
   async function signOut() {
-    await supabase.auth.signOut();
-    router.push("/login");
+    await signOutHere();
   }
 
   return (

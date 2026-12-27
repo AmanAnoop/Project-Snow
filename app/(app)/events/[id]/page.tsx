@@ -86,7 +86,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
       <div>
         <div className="mb-4 flex items-center justify-between gap-2">
-          <Link href="/events" className="inline-flex min-h-9 items-center gap-1 text-[13px] font-medium text-muted no-underline hover:text-foreground">
+          <Link href="/events" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted no-underline hover:text-foreground">
             <ChevronLeft size={16} aria-hidden />
             Events
           </Link>
@@ -174,7 +174,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             {Boolean(event.playlist_url) && (
               <div className={kv}>
                 <span className="text-muted">Playlist</span>
-                <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">
+                <a href={String(event.playlist_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline underline-offset-4">
                   Open playlist
                   <ExternalLink size={12} aria-hidden />
                 </a>

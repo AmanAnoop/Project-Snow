@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Button, Card, Input } from "@/components/ui";
+import { Alert, Button, Card, Input } from "@/components/ui";
 import { AcademicProfileFields } from "@/components/profile/academic-profile-fields";
 import { Heart, CheckCircle2 } from "lucide-react";
 
@@ -17,6 +17,7 @@ export default function PnmInterestFormPage() {
   const [loading, setLoading] = useState(true);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -57,6 +58,7 @@ export default function PnmInterestFormPage() {
   async function submitForm() {
     if (!org || !form.fullName) return;
     setSubmitting(true);
+    setFailure(null);
 
     const res = await fetch("/api/join/interest", {
       method: "POST",
@@ -76,14 +78,16 @@ export default function PnmInterestFormPage() {
         campaign: searchParams.get("campaign"),
         referredByMember: searchParams.get("ref"),
       }),
-    });
+    }).catch(() => null);
 
-    setSubmitting(false);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      alert(err.error ?? "Submission failed. Please try again.");
+    // The answers stay in the form, so a second try is one tap.
+    if (!res?.ok) {
+      const err = await res?.json().catch(() => null);
+      setFailure(err?.error ?? "Check your connection and try again.");
+      setSubmitting(false);
       return;
     }
+    setSubmitting(false);
     setSubmitted(true);
   }
 
@@ -181,6 +185,8 @@ export default function PnmInterestFormPage() {
                 </div>
               </label>
             </div>
+
+            {failure && <Alert type="error" title="That didn't go through" description={failure} />}
 
             <Button
               onClick={submitForm}
