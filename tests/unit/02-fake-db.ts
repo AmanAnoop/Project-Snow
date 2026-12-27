@@ -27,6 +27,8 @@ export interface FakeDb {
   failOn: Set<string>;
   /** Tables whose rows the signed-in person can't see or change. */
   hidden?: string[];
+  /** One unique index per table: the columns that together may appear once. Rows missing one of them don't count. */
+  unique?: Record<string, string[]>;
   /** Permissions the signed-in person holds through a seat today. */
   seats?: Permission[];
 }
@@ -53,7 +55,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       return query;
     };
 
-    function run(): { data: Row[] | null; error: { message: string } | null; count?: number } {
+    function run(): { data: Row[] | null; error: { message: string; code?: string } | null; count?: number } {
       if (op !== "select") {
         db.writes.push({ client, table, op, values });
       }
@@ -61,6 +63,10 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       const rows = (db.tables[table] ??= []);
       if (op === "insert" || op === "upsert") {
         const added = [values].flat().map((v) => ({ id: `new-${(nextId += 1)}`, ...v }));
+        const index = db.unique?.[table];
+        const taken = index && op === "insert" && added.some((row: Row) =>
+          index.every((column) => row[column] != null) && rows.some((old) => index.every((column) => old[column] === row[column])));
+        if (taken) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
         rows.push(...added);
         return { data: added, error: null };
       }
@@ -91,6 +97,7 @@ export function fakeClient(db: FakeDb, client: "user" | "service") {
       neq: (c: string, v: unknown) => where(c, (x) => x !== v),
       lt: (c: string, v: string) => where(c, (x) => x != null && String(x) < v),
       gte: (c: string, v: string) => where(c, (x) => x != null && String(x) >= v),
+      lte: (c: string, v: string) => where(c, (x) => x != null && String(x) <= v),
       in: (c: string, v: unknown[]) => where(c, (x) => v.includes(x)),
       is: (c: string, v: boolean | null) => where(c, (x) => (v === null ? x == null : x === v)),
       not: (c: string, _op: "in" | "is", list: string | null) =>
