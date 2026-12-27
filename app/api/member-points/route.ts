@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_ELIGIBILITY_MIN, getEligibilityMin, getPointRules } from "@/lib/attendance-points";
-import { canManagePoints, getMemberProfileForUser, getOrgRole } from "@/lib/point-access";
+import { dbError } from "@/lib/api/errors";
+import { requirePermission } from "@/lib/api-org-role";
+import { getMemberProfileForUser, pointsAccess } from "@/lib/point-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -11,8 +13,9 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  const isOfficer = canManagePoints(role);
+  const access = await pointsAccess(supabase, orgId, user.id);
+  if (access.refused) return access.refused;
+  const isOfficer = access.manages;
 
   let entriesQuery = supabase
     .from("member_point_entries")
@@ -34,7 +37,7 @@ export async function GET(request: Request) {
   ]);
 
   if (entriesRes.error) {
-    return NextResponse.json({ error: entriesRes.error.message }, { status: 500 });
+    return dbError(entriesRes.error, { where: "member-points.GET", fallback: "Couldn't load points. Try again." });
   }
 
   return NextResponse.json({
@@ -55,10 +58,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, memberId, and points required" }, { status: 400 });
   }
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  if (!canManagePoints(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_points");
+  if (denied) return denied;
 
   const { data, error } = await supabase.from("member_point_entries").insert({
     org_id: orgId,
@@ -70,6 +71,6 @@ export async function POST(request: Request) {
     created_by: user.id,
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "member-points.POST", fallback: "Those points weren't saved. Try again." });
   return NextResponse.json(data, { status: 201 });
 }

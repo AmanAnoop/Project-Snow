@@ -6,7 +6,7 @@ import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 import { requireAnyPermission } from "@/lib/finance-permissions";
 import type { Permission } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
-import { dbError as readError } from "@/lib/api/errors";
+import { dbError } from "@/lib/api/errors";
 import { uuid } from "@/lib/api/org-route";
 import { receiptPathInOrg } from "@/lib/receipt-access";
 import { fetchAllRows } from "@/lib/supabase/paging";
@@ -35,7 +35,7 @@ const NOT_SENT = "The request wasn't sent. Try again.";
 async function alreadySent(supabase: Awaited<ReturnType<typeof createClient>>, wanted: Row): Promise<Response | null> {
   const { data, error } = await supabase.from("reimbursements").select("*")
     .eq("org_id", wanted.org_id).eq("submitted_by", wanted.submitted_by).eq("client_key", wanted.client_key).maybeSingle();
-  if (error) return readError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
+  if (error) return dbError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
   if (!data) return null;
   const same = Number(data.amount).toFixed(2) === Number(wanted.amount).toFixed(2)
     // The screens reuse the first upload for an unchanged receipt, so another path is another receipt.
@@ -85,12 +85,12 @@ export async function GET(request: Request) {
   if (denied && denied.status !== 403) return denied;
   if (denied) {
     const own = await fetchAllRows<Row>(() => supabase.from("reimbursements").select("*").eq("org_id", orgId).eq("submitted_by", user.id));
-    if (own.error) return readError(own.error, { where: "GET /api/reimbursements" });
+    if (own.error) return dbError(own.error, { where: "GET /api/reimbursements" });
     return NextResponse.json(await decorate(supabase, newestFirst(own.data)));
   }
 
   const all = await fetchAllRows<Row>(() => supabase.from("reimbursements").select("*").eq("org_id", orgId));
-  if (all.error) return readError(all.error, { where: "GET /api/reimbursements" });
+  if (all.error) return dbError(all.error, { where: "GET /api/reimbursements" });
   return NextResponse.json(await decorate(supabase, newestFirst(all.data)));
 }
 
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
   if (error) {
     // The database keeps one request per key (migration 301), so an earlier try got there first.
     const sent = key && error.code === "23505" ? await alreadySent(supabase, newRequest) : null;
-    return sent ?? readError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
+    return sent ?? dbError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
   }
 
   await supabase.from("audit_logs").insert({
@@ -183,14 +183,6 @@ function actionFromBody(body: PatchBody): PatchBody["action"] | null {
 }
 
 /** Postgres errors raised by migration 087's trigger carry a readable message. */
-function dbError(message: string, code?: string) {
-  const readable = code === "23514" || code === "42501" || code === "P0001";
-  return NextResponse.json(
-    { error: readable ? message : "Couldn't update the request. Try again." },
-    { status: code === "42501" ? 403 : readable ? 409 : 500 },
-  );
-}
-
 export async function PATCH(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -279,7 +271,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return dbError(error.message, error.code);
+  if (error) return dbError(error, { where: "reimbursements.PATCH", fallback: "Couldn't update the request. Try again." });
 
   const newStatus = String(data.status);
   const step = action === "approve" ? (body.step ?? body.approvalType ?? "treasurer") : null;
@@ -372,7 +364,7 @@ export async function DELETE(request: Request) {
   if (!existing) return NextResponse.json({ error: "Reimbursement not found" }, { status: 404 });
 
   const { error } = await supabase.from("reimbursements").delete().eq("id", id).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "reimbursements.DELETE", fallback: "The request wasn't deleted. Try again." });
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,

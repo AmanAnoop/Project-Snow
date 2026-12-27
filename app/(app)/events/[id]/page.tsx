@@ -6,7 +6,8 @@ import { EventHub } from "@/components/events/event-hub";
 import { EventPageTabs } from "@/components/events/event-page-tabs";
 import { EventGuestReplies } from "@/components/events/event-guest-replies";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { coHostsOf } from "@/lib/event-cohosts";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 import { AvatarStack, Badge, ProgressBar } from "@/components/ui";
 import { ChevronLeft, ExternalLink } from "lucide-react";
@@ -49,6 +50,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
   const event = eventRes.data as Record<string, unknown>;
   if (String(event.org_id) !== membership.orgId) notFound();
   const rsvps = rsvpRes.data ?? [];
+  // Other chapters' names, by the ids saved on this event. Names only.
+  const coHostIds = Array.isArray(event.co_host_org_ids) ? event.co_host_org_ids : [];
+  const coHosts = coHostIds.length ? (await coHostsOf(await createServiceClient(), coHostIds)) ?? [] : [];
 
   const goingCount = rsvps.filter((r: Record<string, unknown>) => r.status === "going").length;
   const notGoingCount = rsvps.filter((r: Record<string, unknown>) => r.status === "not_going").length;
@@ -159,6 +163,12 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 <span className="block text-xs text-muted">{timeLine}</span>
               </span>
             </div>
+            {coHosts.length > 0 && (
+              <div className={kv}>
+                <span className="text-muted">With</span>
+                <span className="text-right text-foreground">{coHosts.map((c) => c.name).join(", ")}</span>
+              </div>
+            )}
             {Boolean(event.dress_code) && (
               <div className={kv}>
                 <span className="text-muted">Dress</span>

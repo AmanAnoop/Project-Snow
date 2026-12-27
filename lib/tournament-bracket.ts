@@ -50,70 +50,129 @@ function roundName(matchCount: number, roundNum: number): string {
 
 export function buildBracket(type: BracketType, teams: string[]): BracketRound[] {
   if (type === "round_robin") return buildRoundRobin(teams);
-  if (type === "double_elimination") return buildDoubleElimination(teams);
-  return buildSingleElimination(teams);
+  return settleBracket(shape(type, firstRound(teams)), type);
 }
 
-function buildSingleElimination(teams: string[]): BracketRound[] {
-  const padded = [...teams];
-  while (padded.length & (padded.length - 1)) padded.push("BYE");
+/** First-round match numbers in the order byes are handed out, so they spread. */
+function spread(count: number): number[] {
+  let order = [0];
+  for (let size = 2; size <= count; size *= 2) order = order.flatMap((i) => [i, size - 1 - i]);
+  // Position in the seeding sheet becomes the match each seed sits in.
+  return order.map((_, seed) => order.indexOf(seed));
+}
 
-  const round1: BracketMatch[] = [];
-  for (let i = 0; i < padded.length; i += 2) {
-    round1.push({
-      id: `w-r1-${i / 2}`,
-      team1: padded[i],
-      team2: padded[i + 1],
-      score1: null,
-      score2: null,
-      winner: null,
+/** Teams in the order given, with a bye beside as many as need one. */
+function firstRound(teams: string[]): BracketMatch[] {
+  const size = Math.max(2, nextPowerOfTwo(teams.length));
+  const withBye = new Set(spread(size / 2).slice(0, size - teams.length));
+  const queue = [...teams];
+  return Array.from({ length: size / 2 }, (_, i) => {
+    const team1 = queue.shift() ?? "BYE";
+    const team2 = withBye.has(i) ? "BYE" : queue.shift() ?? "BYE";
+    return { ...emptyMatch(`w-r1-${i}`, "winners"), team1, team2 };
+  });
+}
+
+/** The empty rounds that follow from a first round. */
+function shape(type: BracketType, first: BracketMatch[]): BracketRound[] {
+  const rounds: BracketRound[] = [{ name: roundName(first.length, 1), matches: first, bracket: "winners" }];
+  for (let count = first.length / 2, n = 2; count >= 1; count /= 2, n++) {
+    rounds.push({
+      name: roundName(count, n),
+      matches: Array.from({ length: count }, (_, i) => emptyMatch(`w-r${n}-${i}`, "winners")),
       bracket: "winners",
     });
   }
+  if (type !== "double_elimination") return rounds;
 
-  const rounds: BracketRound[] = [{ name: roundName(round1.length, 1), matches: round1, bracket: "winners" }];
-  let prevCount = round1.length;
-  let roundNum = 2;
-  while (prevCount > 1) {
-    prevCount = Math.ceil(prevCount / 2);
-    const matches = Array.from({ length: prevCount }, (_, i) =>
-      emptyMatch(`w-r${roundNum}-${i}`, "winners"),
-    );
-    rounds.push({ name: roundName(prevCount, roundNum), matches, bracket: "winners" });
-    roundNum++;
+  // Losers rounds come in pairs: survivors play each other, then meet those
+  // just beaten in the next winners round.
+  const winnersRounds = rounds.length;
+  const losersRounds = 2 * (winnersRounds - 1);
+  for (let n = 1; n <= losersRounds; n++) {
+    const count = first.length / 2 ** Math.ceil(n / 2);
+    rounds.push({
+      name: n === losersRounds ? "Losers final" : `Losers R${n}`,
+      matches: Array.from({ length: count }, (_, i) => emptyMatch(`l-r${n}-${i}`, "losers")),
+      bracket: "losers",
+    });
   }
+  rounds.push({
+    name: "Grand final",
+    // The second is played only if the team from the losers bracket wins the first.
+    matches: [emptyMatch("gf-0", "grand_final"), emptyMatch("gf-1", "grand_final")],
+    bracket: "grand_final",
+  });
   return rounds;
 }
 
-function buildDoubleElimination(teams: string[]): BracketRound[] {
-  const winners = buildSingleElimination(teams);
-  const losersRounds: BracketRound[] = [];
-  const wR1Count = winners[0].matches.length;
+const loserOf = (m: BracketMatch) => (!m.winner ? "TBD" : m.winner === m.team1 ? m.team2 : m.team1);
+const winnerOf = (m: BracketMatch) => m.winner ?? "TBD";
 
-  // Losers bracket mirrors winners depth (simplified double-elim structure)
-  let losersMatchCount = Math.max(1, Math.floor(wR1Count / 2));
-  let lr = 1;
-  while (losersMatchCount >= 1) {
-    const matches = Array.from({ length: losersMatchCount }, (_, i) =>
-      emptyMatch(`l-r${lr}-${i}`, "losers"),
-    );
-    losersRounds.push({
-      name: losersMatchCount === 1 ? "Losers final" : `Losers R${lr}`,
-      matches,
-      bracket: "losers",
-    });
-    if (losersMatchCount === 1) break;
-    losersMatchCount = Math.ceil(losersMatchCount / 2);
-    lr++;
+/** Who belongs in each match, from the matches that feed it. */
+function sides(rounds: BracketRound[], ri: number, i: number): [string, string] {
+  const round = rounds[ri];
+  const winners = rounds.filter((r) => (r.bracket ?? "winners") === "winners");
+  const losers = rounds.filter((r) => r.bracket === "losers");
+  if (round.bracket === "grand_final") {
+    const [first] = round.matches;
+    if (i === 1) return first.winner && first.winner === first.team2 ? [first.team1, first.team2] : ["TBD", "TBD"];
+    const unbeaten = winners[winners.length - 1].matches[0];
+    return [winnerOf(unbeaten), losers.length ? winnerOf(losers[losers.length - 1].matches[0]) : loserOf(unbeaten)];
   }
+  if (round.bracket === "losers") {
+    const n = losers.indexOf(round) + 1;
+    if (n === 1) return [loserOf(winners[0].matches[2 * i]), loserOf(winners[0].matches[2 * i + 1])];
+    const before = losers[n - 2].matches;
+    if (n % 2 === 1) return [winnerOf(before[2 * i]), winnerOf(before[2 * i + 1])];
+    const dropping = winners[n / 2].matches;
+    // Every other time from the far end, so a rematch comes as late as it can.
+    return [winnerOf(before[i]), loserOf(dropping[(n / 2) % 2 === 1 ? dropping.length - 1 - i : i])];
+  }
+  const before = winners[winners.indexOf(round) - 1].matches;
+  return [winnerOf(before[2 * i]), winnerOf(before[2 * i + 1])];
+}
 
-  const grandFinal: BracketRound = {
-    name: "Grand final",
-    matches: [emptyMatch("gf-0", "grand_final")],
-    bracket: "grand_final",
+/**
+ * Fills every match from the results so far: byes go through by themselves,
+ * and a result whose teams have changed is cleared. Safe on saved brackets.
+ */
+export function settleBracket(saved: BracketRound[], type: BracketType): BracketRound[] {
+  if (type === "round_robin" || !saved.length) return saved;
+  const played = new Map(saved.flatMap((r) => r.matches).map((m) => [m.id, m]));
+  const first = saved[0].matches.map((m) => ({ ...emptyMatch(m.id, "winners"), team1: m.team1, team2: m.team2 }));
+  const rounds = shape(type, first);
+  const settled = (match: BracketMatch, team1: string, team2: string): BracketMatch => {
+    const next = { ...match, team1, team2 };
+    if (team1 === "BYE" || team2 === "BYE") {
+      const other = team1 === "BYE" ? team2 : team1;
+      return { ...next, winner: other === "TBD" ? null : other };
+    }
+    const old = played.get(match.id);
+    if (old?.winner && old.team1 === team1 && old.team2 === team2) {
+      return { ...next, score1: old.score1, score2: old.score2, winner: old.winner };
+    }
+    return next;
   };
+  // One at a time: a later match may depend on the one just filled.
+  rounds.forEach((round, ri) => {
+    round.matches.forEach((match, i) => {
+      const [team1, team2] = ri === 0 ? [match.team1, match.team2] : sides(rounds, ri, i);
+      round.matches[i] = settled(match, team1, team2);
+    });
+  });
+  return rounds;
+}
 
-  return [...winners, ...losersRounds, grandFinal];
+/** The winner of the whole bracket, once there is one. */
+export function champion(rounds: BracketRound[], type: BracketType): string | null {
+  if (type === "round_robin" || !rounds.length) return null;
+  const last = rounds[rounds.length - 1].matches;
+  if (type === "double_elimination" && last.length === 2) {
+    const [first, again] = last;
+    return first.winner && first.winner === first.team1 ? first.winner : again.winner;
+  }
+  return last[0].winner;
 }
 
 function buildRoundRobin(teams: string[]): BracketRound[] {
@@ -149,7 +208,7 @@ export function resolveWinner(match: BracketMatch, score1: number, score2: numbe
   return score1 > score2 ? match.team1 : match.team2;
 }
 
-/** Advance winner through bracket after a score is recorded. */
+/** Records a result and moves teams on. A tie, or a team not in the match, records nothing. */
 export function advanceWinner(
   rounds: BracketRound[],
   roundIdx: number,
@@ -159,56 +218,15 @@ export function advanceWinner(
   score2: number,
   bracketType: BracketType,
 ): BracketRound[] {
-  const updated = rounds.map((r) => ({
-    ...r,
-    matches: r.matches.map((m) => ({ ...m })),
-  }));
+  const current = settleBracket(rounds, bracketType);
+  const match = current[roundIdx]?.matches.find((m) => m.id === matchId);
+  if (!match || score1 === score2 || (winner !== match.team1 && winner !== match.team2)
+    || [match.team1, match.team2].some((t) => t === "TBD" || t === "BYE")) return current;
 
-  const round = updated[roundIdx];
-  const matchIdx = round.matches.findIndex((m) => m.id === matchId);
-  if (matchIdx < 0) return updated;
-
-  round.matches[matchIdx] = { ...round.matches[matchIdx], score1, score2, winner };
-
-  if (bracketType === "round_robin") return updated;
-
-  const currentBracket = round.matches[matchIdx].bracket ?? "winners";
-
-  if (bracketType === "single_elimination" || currentBracket === "winners") {
-    if (roundIdx + 1 < updated.length && updated[roundIdx + 1].bracket !== "losers") {
-      const nextRound = updated[roundIdx + 1];
-      const nextMatchIdx = Math.floor(matchIdx / 2);
-      const slot = matchIdx % 2 === 0 ? "team1" : "team2";
-      if (nextRound.matches[nextMatchIdx]) {
-        nextRound.matches[nextMatchIdx] = {
-          ...nextRound.matches[nextMatchIdx],
-          [slot]: winner,
-        };
-      }
-    }
-  }
-
-  // Double elim: drop loser into losers bracket first losers round
-  if (bracketType === "double_elimination" && currentBracket === "winners") {
-    const loser = round.matches[matchIdx].team1 === winner
-      ? round.matches[matchIdx].team2
-      : round.matches[matchIdx].team1;
-    if (loser && loser !== "TBD" && loser !== "BYE") {
-      const losersStart = updated.findIndex((r) => r.bracket === "losers");
-      if (losersStart >= 0) {
-        const slot = updated[losersStart].matches.findIndex(
-          (m) => m.team1 === "TBD" || m.team2 === "TBD",
-        );
-        if (slot >= 0) {
-          const lm = updated[losersStart].matches[slot];
-          if (lm.team1 === "TBD") lm.team1 = loser;
-          else if (lm.team2 === "TBD") lm.team2 = loser;
-        }
-      }
-    }
-  }
-
-  return updated;
+  const scored = current.map((r, i) => (i === roundIdx
+    ? { ...r, matches: r.matches.map((m) => (m.id === matchId ? { ...m, score1, score2, winner } : m)) }
+    : r));
+  return settleBracket(scored, bracketType);
 }
 
 /** CSS grid row span for bracket tree alignment (single/double elim). */
