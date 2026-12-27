@@ -20,6 +20,8 @@ const state = {
   copiesFail: false,
   /** Claiming an event to finish its setup fails. */
   claimFails: false,
+  /** The platform's switches can't be read. */
+  platformFails: false,
   /** Alerts recorded as really sent (message_deliveries rows marked sent). */
   sentRows: [] as Array<{ id: string }>,
 };
@@ -73,8 +75,8 @@ function table(name: string) {
     limit: () => query,
     single: async () => result,
     maybeSingle: async () => {
-      if (name === "platform_settings") return { data: { value: state.platform }, error: null };
-      if (name === "organizations") return { data: { settings: state.chapter }, error: null };
+      if (name === "platform_settings") return state.platformFails ? { data: null, error: { code: "57014" } } : { data: { value: state.platform }, error: null };
+      if (name === "organizations") return { data: { type: "fraternity", settings: state.chapter }, error: null };
       return claim ?? { data: state.existing, error: null };
     },
     then: (done: (value: unknown) => unknown) => Promise.resolve(
@@ -116,10 +118,33 @@ beforeEach(() => {
   Object.assign(state, {
     allowed: true, platform: { fast_events: true }, chapter: { platform_modules: { fast_events: true } },
     members: [{ user_id: "pres", role: "president" }, { user_id: "own", role: "owner" }, { user_id: "adv", role: "advisor" }],
-    existing: null, inserted: [], delivered: 1, alreadySent: 0, copies: [], copiesFail: false, claimFails: false, sentRows: [],
+    existing: null, inserted: [], delivered: 1, alreadySent: 0, copies: [], copiesFail: false, claimFails: false, platformFails: false, sentRows: [],
   });
   told.length = 0;
   blueprint.mockClear();
+});
+
+describe("co-hosts, from either form", () => {
+  const PHI = "77777777-7777-4777-8777-777777777777";
+  it.each([["the fast page", {}], ["the full form", { flow: undefined }]])("%s refuses them with shared events off, and saves the event without them", async (_form, form) => {
+    const refused = await publish({ ...form, coHostOrgIds: [PHI] });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toContain("Co-hosts aren't turned on");
+    expect(state.inserted).toEqual([]);
+    expect((await publish(form)).status).toBe(201);
+    expect("co_host_org_ids" in state.inserted[0]).toBe(false);
+  });
+});
+
+describe("co-hosts when the platform's switches can't be read", () => {
+  it("are refused even for a chapter with shared events on, while the event can still be saved without them", async () => {
+    state.chapter = { platform_modules: { fast_events: true, interchapter: true } };
+    state.platformFails = true;
+    const refused = await publish({ flow: undefined, coHostOrgIds: ["77777777-7777-4777-8777-777777777777"] });
+    expect(refused.status).toBe(503);
+    expect(state.inserted).toEqual([]);
+    expect((await publish({ flow: undefined })).status).toBe(201);
+  });
 });
 
 describe("the safety questions", () => {

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { canManagePoints, getMemberProfileForUser, getOrgRole } from "@/lib/point-access";
+import { dbError } from "@/lib/api/errors";
+import { getMemberRole } from "@/lib/api-org-role";
+import { getMemberProfileForUser, pointsAccess } from "@/lib/point-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -12,8 +14,9 @@ export async function GET(request: Request) {
   const status = searchParams.get("status");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await getOrgRole(supabase, orgId, user.id);
-  const isOfficer = canManagePoints(role);
+  const access = await pointsAccess(supabase, orgId, user.id);
+  if (access.refused) return access.refused;
+  const isOfficer = access.manages;
 
   let query = supabase
     .from("point_requests")
@@ -35,7 +38,7 @@ export async function GET(request: Request) {
   if (status) query = query.eq("status", status);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "point-requests" });
 
   const rows = await Promise.all(
     (data ?? []).map(async (row) => {
@@ -65,8 +68,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and reason required" }, { status: 400 });
   }
 
-  const profile = await getMemberProfileForUser(supabase, orgId, user.id);
-  if (!profile) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const [role, profile] = await Promise.all([getMemberRole(supabase, user.id, orgId), getMemberProfileForUser(supabase, orgId, user.id)]);
+  if (!role || !profile) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let points = parseInt(String(pointsRequested ?? 0), 10);
   let cat = category?.trim() || null;
@@ -104,6 +107,6 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "point-requests" });
   return NextResponse.json(data, { status: 201 });
 }

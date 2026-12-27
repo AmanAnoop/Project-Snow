@@ -10,6 +10,7 @@ import { FormScanPanel } from "@/components/forms/form-scan-panel";
 import { FormSignersModal } from "@/components/forms/form-signers-modal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatInZone, isPastDateKey } from "@/lib/datetime";
+import { isPublicFormClosed } from "@/lib/form-public";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import type { ScannedFormDraft } from "@/lib/form-ai";
 import toast from "react-hot-toast";
@@ -173,6 +174,10 @@ export default function FormsPage() {
     }
     const url = `${window.location.origin}/f/${form.share_token}`;
     navigator.clipboard.writeText(url);
+    if (isPublicFormClosed(form.due_date, orgTimeZone)) {
+      toast("Link copied, but it's closed because the due date has passed. Edit the due date to open it again.", { duration: 8000 });
+      return;
+    }
     toast.success("Public form link copied (anyone can submit)");
   }
 
@@ -502,7 +507,7 @@ export default function FormsPage() {
             <div className="space-y-3">
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
               <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={FORM_TYPES} />
-              <Input label="Due date (optional)" type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
+              <Input label="Due date (optional)" hint="The public link closes after this day. Members can still submit late." type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
               <label className="flex items-center gap-2 cursor-pointer min-h-[44px]">
                 <input type="checkbox" className="rounded" checked={newForm.isRequired} onChange={(e) => setNewForm({ ...newForm, isRequired: e.target.checked })} />
                 <span className="text-sm">Required for all members</span>
