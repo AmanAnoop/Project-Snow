@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { chooseRideMatch, fallbackDriveMinutes, prepareRideMatch, type RidePoint, type WaitingRide } from "@/lib/rides/match";
 import { loadRideDurations } from "@/lib/rides/matrix";
+import { sendRideTexts } from "@/lib/rides/texts";
 import { readRideSettings } from "@/lib/rides/settings";
 
 interface Night {
@@ -73,6 +74,8 @@ export async function dispatchRides(service: SupabaseClient, eventId: string, { 
   } catch (err) {
     console.error("[rides] dispatch", (err as { message?: string })?.message);
   }
+  // Everyone who got a car just now, and anyone still to hear about theirs.
+  await sendRideTexts(service, eventId);
 }
 
 /** Open pages call this as they refresh, so a car waiting for a second rider leaves on time without a clock. */
