@@ -25,7 +25,9 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF coalesce(btrim(NEW.email), '') <> '' THEN
     UPDATE public.alumni_profiles a SET member_id = NEW.id
-    WHERE a.org_id = NEW.org_id AND a.member_id IS NULL AND lower(btrim(a.email)) = lower(btrim(NEW.email));
+    WHERE a.org_id = NEW.org_id AND a.member_id IS NULL AND lower(btrim(a.email)) = lower(btrim(NEW.email))
+      -- Only when the chapter has one member with this email; two is no answer.
+      AND (SELECT count(*) FROM public.member_profiles x WHERE x.org_id = NEW.org_id AND lower(btrim(x.email)) = lower(btrim(NEW.email))) = 1;
   END IF;
   RETURN NEW;
 END;
