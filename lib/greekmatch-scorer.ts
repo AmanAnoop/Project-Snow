@@ -3,7 +3,8 @@ export interface GreekMatchProfile {
   interests: string[];
   major: string | null;
   graduation_year: number | null;
-  gender: string | null;
+  /** Not used in the score. */
+  gender?: string | null;
 }
 
 function normalizeInterest(s: string): string {
