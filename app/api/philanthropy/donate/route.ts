@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
 
 /** Roles that may record an offline (cash / check) donation. Card donations go through /api/philanthropy/checkout. */
 const DONATION_RECORDER_ROLES = ["owner", "president", "vice_president", "treasurer", "philanthropy_chair"];
 const MAX_MANUAL_DONATION = 100_000;
+const NOT_OPEN = {
+  ended: "This campaign has ended, so it can't take new gifts.",
+  scheduled: "This campaign hasn't started yet.",
+};
 
 export async function POST(request: Request) {
   const auth = await createClient();
@@ -19,11 +24,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "campaignId and positive amount required" }, { status: 400 });
   }
 
-  const { data: campaign } = await supabase
+  const { data: campaign, error: campaignError } = await supabase
     .from("philanthropy_campaigns")
-    .select("id, org_id, raised_amount, is_active")
+    .select("id, org_id, is_active")
     .eq("id", campaignId)
-    .single();
+    .maybeSingle();
+  if (campaignError) return dbError(campaignError, { where: "philanthropy.donate.campaign" });
 
   if (!campaign || !campaign.is_active) {
     return NextResponse.json({ error: "Campaign not found or inactive" }, { status: 404 });
@@ -34,25 +40,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Only chapter officers can record offline donations" }, { status: 403 });
   }
 
-  const donationAmount = Math.round(Number(amount) * 100) / 100;
+  // The database saves the gift and the new total together, and checks the campaign's dates.
+  const { data, error } = await supabase.rpc("record_offline_donation", {
+    p_org: campaign.org_id,
+    p_campaign: campaign.id,
+    p_recorded_by: user.id,
+    p_amount: Number(amount),
+    p_donor_name: donorName ?? null,
+    p_donor_email: donorEmail ?? null,
+    p_message: message ?? null,
+    p_anonymous: Boolean(isAnonymous),
+  });
+  if (error) return dbError(error, { where: "philanthropy.donate", fallback: "The gift wasn't recorded. Try again." });
 
-  const { data: donation, error } = await supabase.from("donations").insert({
-    campaign_id: campaignId,
-    org_id: campaign.org_id,
-    donor_name: isAnonymous ? "Anonymous" : (donorName ?? "Guest"),
-    donor_email: donorEmail ?? null,
-    amount: donationAmount,
-    message: message ?? null,
-    is_anonymous: Boolean(isAnonymous),
-  }).select().single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const newRaised = Number(campaign.raised_amount ?? 0) + donationAmount;
-  await supabase
-    .from("philanthropy_campaigns")
-    .update({ raised_amount: newRaised })
-    .eq("id", campaignId);
-
-  return NextResponse.json({ donation, raisedAmount: newRaised }, { status: 201 });
+  const saved = data as { status: "recorded"; donation_id: string; raised: number } | { status: keyof typeof NOT_OPEN };
+  if (saved.status !== "recorded") return NextResponse.json({ error: NOT_OPEN[saved.status] }, { status: 409 });
+  return NextResponse.json({ donationId: saved.donation_id, raisedAmount: Number(saved.raised) }, { status: 201 });
 }
