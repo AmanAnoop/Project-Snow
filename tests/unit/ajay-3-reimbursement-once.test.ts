@@ -38,11 +38,18 @@ describe("a reimbursement request sent again (#294)", () => {
     expect(writesTo(db, "audit_logs")).toHaveLength(1);
   });
 
-  it("is still one when the retry uploaded the same receipt to a new place", async () => {
+  it("is still one when the retry sends the same receipt", async () => {
     await send({ receiptUrl: RECEIPT });
-    expect((await send({ receiptUrl: `${ORG}/receipts/b.jpg` })).status).toBe(200);
+    expect((await send({ receiptUrl: RECEIPT })).status).toBe(200);
     expect(db.tables.reimbursements).toHaveLength(1);
-    expect(db.tables.reimbursements[0].receipt_url).toBe(RECEIPT);
+  });
+
+  it.each([["replaced", `${ORG}/receipts/b.jpg`], ["removed", null]])("says so when the receipt was %s after a lost answer, and keeps the first", async (_how, receiptUrl) => {
+    await send({ receiptUrl: RECEIPT });
+    const again = await send({ receiptUrl });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toContain("already sent for $24.50");
+    expect(db.tables.reimbursements.map((r) => r.receipt_url)).toEqual([RECEIPT]);
   });
 
   it.each([
