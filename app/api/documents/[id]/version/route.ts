@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api-org-role";
 import { dbError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { privatePathOf } from "@/lib/supabase/private-files";
 
 /**
  * Replaces a document's file. The old version goes into its history and the
@@ -30,12 +31,13 @@ export const POST = orgRoute(
     if (docError) return dbError(docError, { where: "documents.version.find" });
     if (!doc) return jsonError("We couldn't find that document.", 404);
 
-    const { data: urlData } = supabase.storage.from("documents").getPublicUrl(body.storagePath);
+    const path = privatePathOf("documents", body.storagePath, { orgId });
+    if (!path) return jsonError("That file could not be used. Upload it again.", 400);
     const { data: saved, error } = await supabase.rpc("save_document_version", {
       p_document_id: params.id,
       p_expected_version: body.expectedVersion,
-      p_storage_path: body.storagePath,
-      p_url: urlData.publicUrl,
+      p_storage_path: path,
+      p_url: `storage:documents/${path}`,
       p_file_size_bytes: body.fileSizeBytes ?? null,
       p_mime_type: body.mimeType ?? null,
     });

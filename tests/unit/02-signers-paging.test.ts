@@ -33,6 +33,7 @@ const client = {
       eq: (c: string, v: unknown) => where((r) => r[c] === v),
       in: (c: string, v: unknown[]) => where((r) => v.includes(r[c])),
       not: (c: string) => where((r) => r[c] != null),
+      is: (c: string) => where((r) => r[c] == null),
       gt: (c: string, v: string) => where((r) => String(r[c]) > v),
       order: () => query,
       limit: (n: number) => { most = Math.min(1000, n); return query; },
@@ -115,6 +116,15 @@ it("the response counts, list and file cover every page", async () => {
   const file = await answers(get(`&form_id=${CHAPTER_FORM}&export=csv`));
   expect(file.status).toBe(200);
   expect((await file.text()).split("\r\n")).toHaveLength(1 + LAST);
+});
+
+it("someone who was asked to sign the new version counts as not signed", async () => {
+  tables.form_responses.find((r) => r.id === id("a", 1150))!.superseded_at = "2026-12-20T00:00:00Z";
+  const report = await (await signers.GET(get(), params(CHAPTER_FORM))).json();
+  expect(report.notSigned.map((s: { memberId: string }) => s.memberId)).toEqual([id("m", 1150), id("m", LAST)]);
+  expect((await (await signerCounts(get())).json()).forms[CHAPTER_FORM]).toMatchObject({ signed: LAST - 1, notSigned: 2 });
+  expect((await remindAll(post())).status).toBe(200);
+  expect(notified).toEqual([id("u", 1150), id("u", LAST)]);
 });
 
 it("the reminder for all required forms goes only to the last member", async () => {
