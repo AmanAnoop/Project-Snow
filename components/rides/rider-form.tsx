@@ -151,7 +151,7 @@ export function RiderForm({ ride, door, event, forFriend = false, notice, onSend
       ) : (
         <div className="space-y-3">
           <Input label={`${who} first name`} autoComplete={forSomeoneElse ? "off" : "given-name"} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <Input label={forSomeoneElse ? "Their phone, or yours" : "Your phone"} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} hint={forSomeoneElse ? "Leave it empty if nobody has a free one. A phone can have one open ride." : "Only for this ride. We delete it after 7 days."} />
+          <Input label={forSomeoneElse ? "Their phone, or yours" : "Your phone"} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} hint={forSomeoneElse ? "Leave it empty if nobody has a free one. A phone can have one open ride." : "We text you about this ride only, and delete it after 7 days."} />
         </div>
       )}
       <label className="flex min-h-11 items-center gap-3 text-sm">

@@ -6,7 +6,13 @@ import { uuid } from "@/lib/api/org-route";
 import { dispatchRides, matchIfDue } from "@/lib/rides/dispatch";
 import type { DriverView } from "@/lib/rides/driver-view";
 import { fallbackDriveMinutes, type RidePoint } from "@/lib/rides/match";
+import { sendRideTexts } from "@/lib/rides/texts";
 import { readRideSettings } from "@/lib/rides/settings";
+
+export const driverSignUp = z.object({
+  action: z.literal("sign_up"), firstName: z.string().trim().min(1).max(80), phone: z.string().trim().max(40), car: z.string().trim().min(1).max(120),
+  seats: z.number().int().min(1).max(12), confirmed: z.literal(true),
+});
 
 /** What a driver's screen can do. A member and an outside driver send the same things. */
 export const driverActions = [
@@ -60,7 +66,10 @@ export async function driverAction(client: SupabaseClient, service: SupabaseClie
     const { lat, lng } = before.stop;
     await noteWayBack(service, eventId as string, after.driver_id, lat === null || lng === null ? null : { lat, lng }).catch(() => {});
   }
-  if (after?.stage !== "waiting" && ask.action !== "problem") return after;
+  if (after?.stage !== "waiting" && ask.action !== "problem") {
+    if (ask.action === "arrived" || ask.action === "no_show") await sendRideTexts(service, eventId as string);
+    return after;
+  }
   await dispatchRides(service, eventId as string);
   return readView(client, key);
 }

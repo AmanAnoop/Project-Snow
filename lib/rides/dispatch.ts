@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { chooseRideMatch, fallbackDriveMinutes, prepareRideMatch, type RidePoint, type WaitingRide } from "@/lib/rides/match";
 import { loadRideDurations } from "@/lib/rides/matrix";
+import { sendRideTexts } from "@/lib/rides/texts";
 import { readRideSettings } from "@/lib/rides/settings";
 
 interface Night {
@@ -31,7 +32,13 @@ async function call<T>(service: SupabaseClient, fn: string, args: Record<string,
  * a seat is only taken in ride_reserve_run. Never throws. Whoever asked keeps
  * their place, and the next open page tries again.
  */
-export async function dispatchRides(service: SupabaseClient, eventId: string, { now = Date.now, durations = loadRideDurations }: Options = {}): Promise<void> {
+export async function dispatchRides(service: SupabaseClient, eventId: string, options: Options = {}): Promise<void> {
+  await fillCars(service, eventId, options);
+  // However that ended: whoever got a car just now, and whoever still has to hear about theirs.
+  await sendRideTexts(service, eventId);
+}
+
+async function fillCars(service: SupabaseClient, eventId: string, { now = Date.now, durations = loadRideDurations }: Options): Promise<void> {
   try {
     await ensurePlatformSecretsLoaded();
     for (let tries = 0; tries < MOST_TRIES; tries += 1) {
