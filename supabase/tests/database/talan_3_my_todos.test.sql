@@ -18,7 +18,7 @@ INSERT INTO events (id, org_id, title, type, starts_at) SELECT pg_temp.id('0002'
 INSERT INTO event_rsvps (event_id, member_id, status) SELECT pg_temp.id('0002', e), pg_temp.id('0001', m), 'going' FROM generate_series(1, 68) e, generate_series(1, 148) m WHERE NOT (m = 1 AND e > 64);
 INSERT INTO forms (id, org_id, title, event_id) SELECT pg_temp.id('0003', n), 'a338aaaa-0000-0000-0000-000000000000', 'Form ' || n, CASE WHEN n > 38 THEN pg_temp.id('0002', n + 24) END FROM generate_series(1, 40) n;
 INSERT INTO form_responses (form_id, member_id, responses) SELECT pg_temp.id('0003', f), pg_temp.id('0001', m), '{}' FROM generate_series(1, 39) f, generate_series(1, 148) m;
-INSERT INTO tasks (id, org_id, title, status, assigned_to, due_date) SELECT pg_temp.id('0004', n), 'a338aaaa-0000-0000-0000-000000000000', 'Task ' || n, CASE WHEN n % 2 = 0 THEN 'done' ELSE 'todo' END, pg_temp.id('0000', n % 148 + 1), current_date + n % 30 FROM generate_series(1, 1500) n;
+INSERT INTO tasks (id, org_id, title, status, assigned_to, due_date) SELECT pg_temp.id('0004', n), 'a338aaaa-0000-0000-0000-000000000000', 'Task ' || n, (CASE WHEN n % 2 = 0 THEN 'done' ELSE 'todo' END)::task_status, pg_temp.id('0000', n % 148 + 1), current_date + n % 30 FROM generate_series(1, 1500) n;
 INSERT INTO tasks (id, org_id, title, status) VALUES (pg_temp.id('0004', 2000), 'a338aaaa-0000-0000-0000-000000000000', 'Shared', 'todo');
 INSERT INTO task_assignees (task_id, user_id) VALUES (pg_temp.id('0004', 2000), pg_temp.id('0000', 1));
 INSERT INTO nme_modules (id, org_id, title, is_required) SELECT pg_temp.id('0005', n), 'a338aaaa-0000-0000-0000-000000000000', 'Module ' || n, n < 4 FROM generate_series(1, 4) n;
