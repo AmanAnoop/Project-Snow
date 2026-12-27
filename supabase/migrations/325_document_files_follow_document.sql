@@ -24,8 +24,8 @@ BEGIN
       SELECT convert_from(string_agg(CASE WHEN length(m[1]) = 3 THEN decode(substr(m[1], 2), 'hex') ELSE convert_to(m[1], 'UTF8') END, ''::bytea ORDER BY n), 'UTF8')
         INTO v FROM regexp_matches(v, '(%[0-9a-fA-F]{2}|.)', 'g') WITH ORDINALITY AS t(m, n);
     END IF;
-  ELSIF left(v, length(v_reference)) = v_reference THEN
-    v := substr(v, length(v_reference) + 1);
+  ELSIF v LIKE 'storage:%' THEN
+    v := CASE WHEN left(v, length(v_reference)) = v_reference THEN substr(v, length(v_reference) + 1) END;
   END IF;
   RETURN CASE WHEN v = '' OR v ~ '(^|/)\.{0,2}(/|$)' THEN NULL ELSE v END;
 EXCEPTION WHEN OTHERS THEN RETURN NULL;
