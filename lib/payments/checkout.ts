@@ -48,7 +48,9 @@ export async function openDuesCheckout(
   const ready = await loadCardPaymentStatus(charge.org_id, { provider, verify: true });
   if (!provider || !ready.canPay || !ready.accountId) return no("not_ready", ready.reason ?? "Card payments are off.", 403);
 
-  const amountCents = Math.round(computeCheckoutAmount(charge, timeZone) * 100);
+  // One moment for both, so the total and the fee inside it can't fall on two sides of midnight.
+  const now = new Date();
+  const amountCents = Math.round(computeCheckoutAmount(charge, timeZone, now) * 100);
   if (amountCents <= 0 || charge.status === "paid") return no("already_paid", "This charge is already paid.", 400);
   if (!PAYABLE.includes(charge.status)) return no("not_ready", "This charge is closed, so there is nothing to pay.", 400);
 
@@ -58,7 +60,7 @@ export async function openDuesCheckout(
     purpose: "dues",
     accountId: ready.accountId,
     amountCents,
-    lateFeeCents: Math.round(lateFeeDue(charge, timeZone) * 100),
+    lateFeeCents: Math.round(lateFeeDue(charge, timeZone, now) * 100),
     title: paymentItemTitle(charge),
   });
 }
