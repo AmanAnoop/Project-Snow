@@ -1,5 +1,5 @@
--- Deleting a GreekMatch profile (migration 325). 1 has no report; 2 has an
--- open one; 3 is suspended.
+-- Deleting a GreekMatch profile (migration 333). 1 has no report; 2 has an
+-- open one; 3 is suspended; 4 resumes.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
@@ -26,12 +26,15 @@ INSERT INTO audit_logs (org_id, actor_id, action, resource_id, metadata) VALUES
   ('c325aaaa-0000-0000-0000-000000000000', pg_temp.person(4), 'greekmatch_report', pg_temp.person(2)::text, '{"status":"open"}');
 
 SET LOCAL ROLE authenticated;
-DO $$ BEGIN PERFORM pg_temp.sign_in(1); END $$;
-SELECT is(public.greekmatch_leave(), false, 'no open report: nothing to keep');
 DO $$ BEGIN PERFORM pg_temp.sign_in(2); END $$;
-SELECT is(public.greekmatch_leave(), true, 'an open report keeps the evidence');
-DO $$ BEGIN PERFORM pg_temp.sign_in(3); END $$;
-SELECT lives_ok($$SELECT public.greekmatch_leave()$$, 'a suspended person can leave too');
+SELECT throws_ok($$SELECT public.greekmatch_leave(pg_temp.person(2))$$, '42501', NULL, 'members cannot call it, or learn what is kept');
+SELECT throws_ok($$SELECT public.greekmatch_report_open(pg_temp.person(2))$$, '42501', NULL, 'nor ask whether a report is open');
+DO $$ BEGIN PERFORM set_config('request.jwt.claims', '', true); END $$;
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT is(public.greekmatch_leave(pg_temp.person(1)), false, 'no open report: nothing to keep');
+SELECT is(public.greekmatch_leave(pg_temp.person(2)), true, 'an open report keeps the evidence');
+SELECT lives_ok($$SELECT public.greekmatch_leave(pg_temp.person(3))$$, 'a suspended person can leave too');
 
 RESET ROLE;
 SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id IN (pg_temp.person(1), pg_temp.person(2))), 0::bigint, 'profiles are removed');
@@ -42,7 +45,24 @@ SELECT is((SELECT count(*) FROM greekmatch_messages WHERE sender_id = pg_temp.pe
 SELECT is((SELECT count(*) FROM greekmatch_blocks WHERE blocker_id = pg_temp.person(1)), 1::bigint, 'a block stays');
 SELECT is((SELECT suspended_at IS NOT NULL AND bio IS NULL AND display_name = 'Removed' FROM greekmatch_profiles
   WHERE user_id = pg_temp.person(3)), true, 'a suspended profile is emptied and stays suspended');
-SELECT ok(NOT has_function_privilege('anon', 'public.greekmatch_leave()', 'EXECUTE'), 'signed out cannot call it');
+SELECT ok(NOT has_function_privilege('anon', 'public.greekmatch_leave(uuid)', 'EXECUTE'), 'signed out cannot call it');
+
+-- Resume: person 4 is paused and may not take part while the chapter has it off.
+UPDATE greekmatch_profiles SET paused = true WHERE user_id = pg_temp.person(4);
+INSERT INTO greekmatch_birthdates (user_id, birth_date) VALUES (pg_temp.person(4), current_date - interval '20 years');
+UPDATE organizations SET settings = '{"platform_modules":{"greekmatch":false}}' WHERE id = 'c325aaaa-0000-0000-0000-000000000000';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN PERFORM pg_temp.sign_in(4); END $$;
+SELECT throws_ok($$SELECT public.greekmatch_resume()$$, '42501', 'GreekMatch is not open to you right now', 'not eligible: refused');
+SELECT is((SELECT paused FROM greekmatch_profiles WHERE user_id = pg_temp.person(4)), true, 'and still paused');
+RESET ROLE;
+DO $$ BEGIN PERFORM set_config('request.jwt.claims', '', true); END $$;
+UPDATE organizations SET settings = '{"platform_modules":{"greekmatch":true}}' WHERE id = 'c325aaaa-0000-0000-0000-000000000000';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN PERFORM pg_temp.sign_in(4); END $$;
+SELECT lives_ok($$SELECT public.greekmatch_resume()$$, 'eligible: resumed');
+SELECT is((SELECT paused FROM greekmatch_profiles WHERE user_id = pg_temp.person(4)), false, 'and no longer paused');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -116,8 +116,13 @@ export async function DELETE(request: Request) {
   }
   const [removed] = paths.splice(index, 1);
 
+  // While a report about this person is open the file stays for it, unlisted.
+  // The answer is the same either way.
+  const service = await createServiceClient();
+  const { data: held, error: heldError } = await service.rpc("greekmatch_report_open", { p_user: user.id });
+  if (heldError) logError("greekmatch.photos.held", heldError);
   // The file goes first: if it can't be removed, it stays listed and can be tried again.
-  const gone = await discard(await createServiceClient(), removed);
+  const gone = !heldError && (held || (await discard(service, removed)));
   if (!gone) return NextResponse.json({ error: "Couldn't remove that photo. Try again." }, { status: 502 });
 
   const { data, error } = await supabase

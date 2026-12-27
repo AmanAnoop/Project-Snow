@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   processed: [] as string[],
   removed: [] as string[],
   broken: "",
+  held: false,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -21,6 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
   createServiceClient: async () => ({
+    rpc: async () => (state.broken === "report" ? { data: null, error: { message: "no" } } : { data: state.held, error: null }),
     from() {
       const q: Record<string, unknown> = {};
       let asked: string[] = [];
@@ -53,7 +55,7 @@ const remove = (index: string) => DELETE(new Request(`http://t.test/api?index=${
 const jpeg = () => sharp({ create: { width: 8, height: 8, channels: 3, background: "#000" } }).jpeg().toBuffer();
 const A = "greekmatch/u1/a.jpg";
 
-beforeEach(() => { state.profile = { photos: [] }; state.uploads = []; state.processed = []; state.removed = []; state.broken = ""; });
+beforeEach(() => { state.profile = { photos: [] }; state.uploads = []; state.processed = []; state.removed = []; state.broken = ""; state.held = false; });
 
 describe("adding a GreekMatch photo", () => {
   it("stores the redrawn picture under a name the app chose, and records that it was processed", async () => {
@@ -103,6 +105,21 @@ describe("removing a photo", () => {
   it.each(["", "1", "-1", "0abc", "0.5", "1e0"])("refuses the position %j", async (index) => {
     expect((await remove(index)).status).toBe(400);
     expect(state.removed).toEqual([]);
+  });
+
+  it("answers the same while a report is open, and keeps the file", async () => {
+    const ordinary = await (await remove("0")).json();
+    state.profile = { photos: [A] }; state.processed = [A]; state.removed = []; state.held = true;
+    const res = await remove("0");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(ordinary);
+    expect([state.removed, state.profile, state.processed]).toEqual([[], { photos: [] }, [A]]);
+  });
+
+  it("removes nothing when it can't tell whether a report is open", async () => {
+    state.broken = "report";
+    expect((await remove("0")).status).toBe(502);
+    expect([state.removed, state.profile]).toEqual([[], { photos: [A] }]);
   });
 
   it("says so, and keeps the listing, when the file could not be removed", async () => {

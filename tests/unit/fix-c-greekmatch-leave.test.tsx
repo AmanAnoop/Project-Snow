@@ -18,22 +18,18 @@ const show = (paused: boolean) => {
 afterEach(cleanup);
 
 /** A database whose answers are chosen by the test. */
-function database(answers: { update?: object; leave?: object; files?: string[] }) {
-  const removed: string[][] = [];
+function database(answers: { update?: object; resume?: object }) {
   const written: object[] = [];
+  const called: string[] = [];
   const q: Record<string, unknown> = {};
   q.update = (row: object) => { written.push(row); return q; };
   q.eq = q.select = () => q;
   q.maybeSingle = async () => answers.update ?? { data: { user_id: "u1" }, error: null };
   const client = {
     from: () => q,
-    rpc: async () => answers.leave ?? { data: false, error: null },
-    storage: { from: () => ({
-      list: async () => ({ data: (answers.files ?? ["a.jpg"]).map((name) => ({ name })), error: null }),
-      remove: async (paths: string[]) => { removed.push(paths); return { error: null }; },
-    }) },
+    rpc: async (name: string) => { called.push(name); return answers.resume ?? { data: null, error: null }; },
   };
-  return { client: client as never, removed, written };
+  return { client: client as never, written, called };
 }
 
 describe("pause, resume and delete", () => {
@@ -54,26 +50,31 @@ describe("pause, resume and delete", () => {
     expect(calls.remove).not.toHaveBeenCalled();
   });
 
-  it("says so when pausing or resuming did not save", async () => {
+  it("says so when pausing did not save", async () => {
     for (const update of [{ data: null, error: { message: "no" } }, { data: null, error: null }]) {
       expect(await setPaused(database({ update }).client, "u1", true)).toMatch(/couldn't/i);
     }
+  });
+
+  it("resumes only through the database step that checks eligibility", async () => {
     const db = database({});
     expect(await setPaused(db.client, "u1", false)).toBeNull();
-    expect(db.written).toEqual([{ paused: false, is_active: true }]);
+    expect([db.called, db.written]).toEqual([["greekmatch_resume"], []]);
+    const refused = database({ resume: { data: null, error: { code: "42501" } } });
+    expect(await setPaused(refused.client, "u1", false)).toMatch(/can't resume/i);
+    const failed = database({ resume: { data: null, error: { code: "XX000" } } });
+    expect(await setPaused(failed.client, "u1", false)).toMatch(/couldn't resume/i);
   });
 
-  it("removes the photo files on delete", async () => {
-    const db = database({});
-    expect(await deleteProfile(db.client, "u1")).toBeNull();
-    expect(db.removed).toEqual([["greekmatch/u1/a.jpg"]]);
-  });
-
-  it("keeps them while a report is open, and touches nothing when delete fails", async () => {
-    const kept = database({ leave: { data: true, error: null } });
-    expect(await deleteProfile(kept.client, "u1")).toBeNull();
-    const failed = database({ leave: { data: null, error: { message: "no" } } });
-    expect(await deleteProfile(failed.client, "u1")).toMatch(/couldn't/i);
-    expect([...kept.removed, ...failed.removed]).toEqual([]);
+  it("asks the server to delete, and says so when that fails", async () => {
+    const fetch = vi.fn(async () => Response.json({ deleted: true }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await deleteProfile()).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/greekmatch/profiles", { method: "DELETE" });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 502 })));
+    expect(await deleteProfile()).toMatch(/couldn't/i);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    expect(await deleteProfile()).toMatch(/couldn't/i);
+    vi.unstubAllGlobals();
   });
 });
