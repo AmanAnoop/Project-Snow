@@ -10,6 +10,8 @@
 -- not change. Reading: the player, view_reports, edit_roster, and now
 -- manage_waivers, so whoever records waivers can see them. A paper copy opens
 -- for the same people and can't be swapped or removed once it is recorded.
+-- Nobody records a paper copy of their own waiver. Changing anything else on a
+-- waiver, such as when it ends, keeps how it was signed and who recorded it.
 -- Additive, safe to run twice.
 ALTER TABLE public.sports_waivers
   ADD COLUMN IF NOT EXISTS source text,
@@ -37,9 +39,20 @@ BEGIN
   END IF;
 
   IF public.is_own_member_profile(NEW.member_id, NEW.org_id) THEN
-    NEW.source := CASE WHEN NEW.status = 'completed' THEN 'member' END;
-    NEW.recorded_by := NULL;
-    NEW.recorded_by_name := NULL;
+    IF NEW.document_url LIKE '%/waivers/%' AND (TG_OP = 'INSERT' OR NEW.document_url IS DISTINCT FROM OLD.document_url) THEN
+      RAISE EXCEPTION 'You can''t record a paper copy of your own waiver. Sign it yourself, or ask another officer to record it.' USING ERRCODE = '42501';
+    END IF;
+    -- Anything but signing leaves a completed waiver's record as it is.
+    IF TG_OP = 'UPDATE' AND OLD.status = 'completed' AND NEW.status = 'completed' AND NEW.signed_at IS NOT DISTINCT FROM OLD.signed_at THEN
+      NEW.source := OLD.source; NEW.recorded_by := OLD.recorded_by; NEW.recorded_by_name := OLD.recorded_by_name;
+      NEW.document_url := OLD.document_url;
+      RETURN NEW;
+    END IF;
+    NEW.source := NULL; NEW.recorded_by := NULL; NEW.recorded_by_name := NULL;
+    IF NEW.status = 'completed' THEN
+      NEW.source := 'member';
+      NEW.signed_at := now();
+    END IF;
     -- A player's own signature never carries a paper copy's file.
     IF NEW.document_url LIKE '%/waivers/%' THEN NEW.document_url := NULL; END IF;
     RETURN NEW;
@@ -112,7 +125,8 @@ GRANT EXECUTE ON FUNCTION public.is_recorded_waiver_file(text), public.can_open_
 DROP POLICY IF EXISTS waiver_files_select ON storage.objects;
 CREATE POLICY waiver_files_select ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
   USING (bucket_id <> 'documents' OR lower(split_part(name, '/', 2)) <> 'waivers'
-    OR (coalesce(owner::text, owner_id) = (SELECT auth.uid())::text AND NOT public.is_recorded_waiver_file(name))
+    -- Whoever just uploaded it, until it is recorded. After that, only the people who read the waiver.
+    OR (coalesce(owner::text, owner_id) = (SELECT auth.uid())::text AND created_at > now() - interval '1 hour' AND NOT public.is_recorded_waiver_file(name))
     OR public.can_open_waiver_file(name));
 DROP POLICY IF EXISTS waiver_files_update ON storage.objects;
 CREATE POLICY waiver_files_update ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated

@@ -20,13 +20,19 @@ export const POST = orgRoute(
     form: z.object({ org_id: uuid, member_id: uuid, waiver_type: z.enum(TYPES), file: z.instanceof(Blob) }),
     resolveOrgId: async ({ form }) => form.org_id,
   },
-  async ({ supabase, orgId, role, form }) => {
+  async ({ supabase, user, orgId, role, form }) => {
     const denied = await denyWaiverRecording(supabase, orgId, role);
     if (denied) return denied;
     const ext = EXT[form.file.type];
     if (!ext) return jsonError("Use a photo (JPEG, PNG or WebP) or a PDF.", 400);
     if (form.file.size === 0) return jsonError("That file is empty. Pick it again.", 400);
     if (form.file.size > MAX_BYTES) return jsonError("The file must be under 10 MB.", 400);
+
+    // The database refuses this too. Asked here first, so no file is stored.
+    const { data: own, error: ownError } = await supabase.from("member_profiles").select("id")
+      .eq("id", form.member_id).eq("org_id", orgId).eq("user_id", user.id).maybeSingle();
+    if (ownError) return dbError(ownError, { where: "waivers.paper.own", fallback: "The paper copy wasn't recorded. Try again." });
+    if (own) return jsonError("You can't record a paper copy of your own waiver. Sign it yourself, or ask another officer to record it.", 400);
 
     const uploaded = await uploadPrivateFile(supabase, {
       bucket: "documents", path: `${orgId}/waivers/${crypto.randomUUID()}.${ext}`, file: await form.file.arrayBuffer(), owner: { orgId }, contentType: form.file.type,

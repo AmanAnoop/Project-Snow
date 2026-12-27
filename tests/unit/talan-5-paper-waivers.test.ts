@@ -71,6 +71,16 @@ describe(route.name, () => {
   });
 });
 
+it("signing one's own waiver sends no paper copy", async () => {
+  signInAs(db, "captain");
+  db.tables.member_profiles = [{ id: PLAYER, org_id: ORG, user_id: "u1" }];
+  const res = await send();
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toBe("You can't record a paper copy of your own waiver. Sign it yourself, or ask another officer to record it.");
+  expect(files.uploaded).toEqual([]);
+  expect(writesTo(db, "sports_waivers")).toEqual([]);
+});
+
 describe("opening a paper copy", () => {
   const open = (id: string, org = ORG) => openPaper(request("GET", undefined, `?org_id=${org}&id=${id}`));
   it("goes to a short link", async () => {

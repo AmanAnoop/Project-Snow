@@ -82,6 +82,41 @@ SELECT is(pg_temp.save(3, 3, 'medical', 'waivers/one.jpg'), 'saved', 'the player
 SELECT is(pg_temp.mark(3, 'medical'), 'member by nobody else', 'and then it is theirs');
 SELECT is((SELECT document_url FROM sports_waivers WHERE waiver_type = 'medical' AND member_id = 'a3301000-0000-0000-0000-000000000003'), NULL, 'without the paper copy''s file');
 
+-- ── One's own paper copy, and unrelated changes ──────────────
+SELECT pg_temp.upload(1, 'waivers/own.jpg'), pg_temp.upload(1, 'waivers/newer.jpg');
+SELECT is(pg_temp.save(1, 1, 'medical', 'waivers/own.jpg'), '42501', 'the captain can''t record a paper copy of their own waiver');
+SELECT is(pg_temp.mark(1, 'medical'), NULL, 'and nothing is saved');
+SELECT is(pg_temp.save(6, 1, 'medical', 'waivers/seat2.jpg'), '42501', 'nor does a file that isn''t there count');
+SELECT pg_temp.upload(6, 'waivers/seat2.jpg');
+SELECT is(pg_temp.save(6, 1, 'medical', 'waivers/seat2.jpg'), 'saved', 'someone else records the captain''s');
+SELECT is(pg_temp.save(1, 1, 'medical', 'waivers/own.jpg'), '42501', 'which the captain can''t replace with their own copy');
+SELECT pg_temp.act_as(1);
+UPDATE sports_waivers SET expires_at = '2027-08-01', document_url = '/forms/f/fill', source = 'member' WHERE waiver_type = 'medical' AND member_id = 'a3301000-0000-0000-0000-000000000001';
+RESET ROLE;
+SELECT is(pg_temp.mark(1, 'medical'), 'paper by Person 6 6', 'the player''s own unrelated change keeps the mark');
+SELECT is((SELECT document_url FROM sports_waivers WHERE waiver_type = 'medical' AND member_id = 'a3301000-0000-0000-0000-000000000001'), 'a330aaaa-0000-0000-0000-000000000000/waivers/seat2.jpg', 'and the file');
+SELECT pg_temp.act_as(1);
+UPDATE sports_waivers SET expires_at = '2027-07-01' WHERE waiver_type = 'concussion';
+RESET ROLE;
+SELECT is(pg_temp.mark(3, 'concussion') || ' ' || (SELECT expires_at::date FROM sports_waivers WHERE waiver_type = 'concussion'), 'paper by Person 6 6 2027-07-01', 'another officer sets only when it ends: it still says who recorded it');
+SELECT is(pg_temp.save(1, 1, 'liability', '/forms/f/fill'), 'saved', 'the captain signs their own like anyone');
+SELECT is(pg_temp.mark(1, 'liability'), 'member by nobody else', 'and it is theirs');
+SELECT is(pg_temp.save(1, 3, 'driver_form', 'waivers/two.jpg') || ' ' || pg_temp.save(1, 3, 'driver_form', 'waivers/newer.jpg'), 'saved saved', 'an officer replaces a paper copy with a newer one');
+SELECT is((SELECT document_url FROM sports_waivers WHERE waiver_type = 'driver_form') || ' ' || pg_temp.mark(3, 'driver_form'), 'a330aaaa-0000-0000-0000-000000000000/waivers/newer.jpg paper by Person 1 1', 'with the new file');
+UPDATE storage.objects SET created_at = now() - interval '2 hours' WHERE name LIKE '%/waivers/%';
+CREATE FUNCTION pg_temp.opens(n int, f text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v bigint;
+BEGIN
+  PERFORM pg_temp.act_as(n);
+  SELECT count(*) INTO v FROM storage.objects WHERE name LIKE '%/waivers/' || f;
+  RESET ROLE;
+  RETURN v;
+END;
+$$;
+SELECT is(pg_temp.opens(3, 'newer.jpg') || ' ' || pg_temp.opens(1, 'newer.jpg') || ' ' || pg_temp.opens(2, 'newer.jpg'), '1 1 0', 'the player and the captain open the new one, a teammate doesn''t');
+SELECT is(pg_temp.opens(1, 'two.jpg') || ' ' || pg_temp.opens(3, 'two.jpg'), '0 0', 'nobody opens the replaced one, its uploader included');
+DELETE FROM sports_waivers WHERE waiver_type = 'driver_form' OR member_id = 'a3301000-0000-0000-0000-000000000001';
+
 -- ── Who reads the waiver and opens its file ──────────────────
 CREATE FUNCTION pg_temp.sees(n int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v text;
