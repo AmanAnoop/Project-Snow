@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { todayInZone } from "@/lib/datetime";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { z } from "zod";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { requires } from "@/lib/finance-permissions";
@@ -34,7 +36,7 @@ export const POST = orgRoute(
     const schedule = buildInstallmentSchedule(
       remaining,
       clampInstallments(body.installments),
-      payment.due_date ? String(payment.due_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+      payment.due_date ? String(payment.due_date).slice(0, 10) : todayInZone(await loadOrgTimeZone(supabase, orgId)),
     );
     const { data, error } = await supabase.from("payment_plans").insert({
       payment_id: payment.id,

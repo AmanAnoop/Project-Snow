@@ -151,7 +151,7 @@ export default async function DashboardPage() {
   const mine = finance.members.find((m) => m.memberId === myProfile?.id);
   const balance = mine
     ? { owed: mine.outstanding, overdue: mine.overdueAmount > 0, nextDue: mine.nextDueDate }
-    : memberBalance([], myProfile?.id);
+    : memberBalance([], myProfile?.id, activeMembership.orgTimeZone);
   const timeZone = activeMembership.orgTimeZone;
   // One to-do list from every module, for members and officers alike.
   const todos = await getMemberTodos(supabase, { orgId, memberId: myProfile?.id ?? null, userId: user.id, role: myRole, timeZone });
@@ -441,7 +441,7 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader title="Team snapshot" icon={<Trophy size={16} />} action={<Link href="/sports" className="text-xs text-sports-600 hover:underline">Team home</Link>} />
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard title="Injured players" value={members.filter((m) => (m as MemberProfile & { is_injured?: boolean }).is_injured).length} icon={<AlertTriangle size={16} />} />
+            <StatCard title="Unavailable players" value={members.filter((m) => m.is_unavailable).length} icon={<AlertTriangle size={16} />} />
             <StatCard title="Waivers complete" value={waivers.filter((w) => w.status === "completed").length} delta={`${waivers.length} total`} icon={<Shield size={16} />} />
             <StatCard title="Travel trips" value={sportsTrips.length} icon={<Calendar size={16} />} />
             <StatCard title="Tryout candidates" value={sportsTryouts.filter((t) => !["accepted", "cut"].includes(t.status)).length} icon={<Trophy size={16} />} />

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
+import { loadFinanceSnapshot } from "@/lib/metrics/finance";
 import {
   applyProfileVisibility,
   filterPendingInvites,
@@ -88,32 +90,17 @@ export async function GET(request: Request) {
   }
 
   if (includePayments && members.length > 0) {
-    const { data: payments } = await supabase
-      .from("payments")
-      .select("member_id, amount, paid_amount, status, due_date")
-      .eq("org_id", orgId);
-
-    const byMember = new Map<string, {
-      amountDue: number;
-      amountPaid: number;
-      balance: number;
-      overdue: boolean;
-    }>();
-
-    for (const p of payments ?? []) {
-      if (!p.member_id) continue;
-      const mid = String(p.member_id);
-      const prev = byMember.get(mid) ?? { amountDue: 0, amountPaid: 0, balance: 0, overdue: false };
-      const amount = Number(p.amount ?? 0);
-      const paid = Number(p.paid_amount ?? 0);
-      prev.amountDue += amount;
-      prev.amountPaid += paid;
-      prev.balance += Math.max(0, amount - paid);
-      if (p.status === "overdue" || (p.status === "pending" && p.due_date && new Date(String(p.due_date)) < new Date())) {
-        prev.overdue = true;
-      }
-      byMember.set(mid, prev);
+    // The shared balances: credit covers the next charge, and a charge is
+    // overdue from the chapter's own midnight, before the nightly job runs.
+    let balances;
+    try {
+      balances = (await loadFinanceSnapshot(supabase, orgId)).members;
+    } catch (err) {
+      return dbError(err, { where: "members.GET.dues", fallback: "Couldn't load dues. Try again." });
     }
+    const byMember = new Map(balances.map((b) => [b.memberId, {
+      amountDue: b.charged, amountPaid: b.paid, balance: b.outstanding, overdue: b.overdueAmount > 0,
+    }]));
 
     members = members.map((m) => ({
       ...m,
