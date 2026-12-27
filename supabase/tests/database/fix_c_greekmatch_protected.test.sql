@@ -16,6 +16,10 @@ INSERT INTO greekmatch_birthdates (user_id, birth_date)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, current_date - interval '21 years' FROM generate_series(1, 4) g;
 INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'c301aaaa-0000-0000-0000-000000000000', 'P' || g, 21 FROM generate_series(1, 3) g;
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'C301%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 UPDATE greekmatch_profiles SET suspended_at = now() WHERE user_id = 'c3010000-0000-0000-0000-000000000003';
 INSERT INTO greekmatch_matches (user_a_id, user_b_id)
 VALUES ('c3010000-0000-0000-0000-000000000001', 'c3010000-0000-0000-0000-000000000003');

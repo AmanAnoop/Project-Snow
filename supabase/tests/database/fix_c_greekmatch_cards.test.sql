@@ -19,6 +19,10 @@ INSERT INTO greekmatch_profiles (user_id, org_id, display_name, show_org_name, s
 SELECT ('c3110000-0000-0000-0000-00000000000' || g)::uuid, 'c311aaaa-0000-0000-0000-000000000000', 'P' || g, g <> 2, g = 3
 FROM generate_series(1, 3) g;
 
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'C311%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"c3110000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 SELECT is((SELECT count(*) FROM greekmatch_profiles), 1::bigint, 'only your own row can be read');

@@ -46,6 +46,7 @@ export default function GreekMatchPage() {
 
   /** Each round is one page of people not yet answered. */
   const [round, setRound] = useState(0);
+  const [noCampus, setNoCampus] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -71,6 +72,7 @@ export default function GreekMatchPage() {
       }
       setCandidates((data.candidates ?? []) as GmProfile[]);
       setSeenCount(data.seenCount ?? 0);
+      setNoCampus(data.noCampus === true);
       setCurrent(0);
       setLoading(false);
     }
@@ -329,9 +331,9 @@ export default function GreekMatchPage() {
               <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/30 flex items-center justify-center mx-auto mb-4">
                 <Heart size={28} className="text-rose-400" />
               </div>
-              <p className="font-semibold text-foreground">You&apos;ve seen everyone!</p>
+              <p className="font-semibold text-foreground">{noCampus ? "Your chapter has no campus set" : "You've seen everyone!"}</p>
               <p className="text-sm text-muted-foreground mt-1">
-                Check back soon for new profiles.
+                {noCampus ? "GreekMatch shows people on your campus. Ask an officer to add it in chapter settings." : "Check back soon for new profiles."}
               </p>
               <p className="text-xs text-muted-foreground mt-3">{seenCount} profiles seen today</p>
             </div>

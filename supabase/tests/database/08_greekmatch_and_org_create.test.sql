@@ -27,6 +27,10 @@ INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age) VALUES
   ('d0000000-0000-0000-0000-000000000002', 'dddddddd-0000-0000-0000-00000000000a', 'B', 21),
   ('d0000000-0000-0000-0000-000000000003', 'dddddddd-0000-0000-0000-00000000000a', 'C', 21);
 
+-- One campus and open choices, so these checks are about something else.
+UPDATE organizations SET campus = 'Sample U' WHERE invite_code LIKE 'GMO%';
+UPDATE greekmatch_profiles SET same_org_ok = true, interested_in = '{everyone}';
+
 -- Someone whose organization does not have the module.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
