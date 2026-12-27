@@ -102,12 +102,12 @@ SET LOCAL check_function_bodies = on;
 -- ── The real upgrade ─────────────────────────────────────────
 SELECT is(pg_temp.run_migrations(288, 288), 1, 'migration 288 runs on the old bills');
 SELECT is(pg_temp.covers(1), '2026-12', 'it counts December to May as December');
-SELECT is(pg_temp.holds(1), '01=2 12=1', 'and January is held by the other bill');
+SELECT is(pg_temp.holds(1), '12=1 01=2', 'and January is held by the other bill');
 SELECT is(pg_temp.covers(6), '', 'a late move-in is counted for nothing');
 SELECT cmp_ok(pg_temp.run_migrations(289, 296), '>=', 2, 'then every migration up to 296 runs');
 
 SELECT is(pg_temp.covers(n), '2026-12 2027-01 2027-02 2027-03 2027-04 2027-05', format('person %s: December to May is on the bill, January too', n)) FROM generate_series(1, 3) n;
-SELECT is(pg_temp.holds(1), '01=2 02=1 03=1 04=1 05=1 12=1', 'January keeps its one holder');
+SELECT is(pg_temp.holds(1), '12=1 01=2 02=1 03=1 04=1 05=1', 'January keeps its one holder');
 SELECT is((SELECT count(*) FROM payments WHERE member_id = 'a2982000-0000-0000-0000-000000000001' AND '2027-01' = ANY (rent_months)), 2::bigint, 'and is on both bills');
 SELECT is(pg_temp.covers(5), '2026-12 2027-01 2027-02', 'a bill follows its own run, not a longer one with the same first day');
 SELECT is(pg_temp.covers(6), '2027-06 2027-07 2027-08', 'a late move-in covers the months lived in');
@@ -129,7 +129,7 @@ CREATE FUNCTION pg_temp.charge(n int, p_month text) RETURNS text LANGUAGE sql AS
   SELECT format('INSERT INTO payments (org_id, member_id, amount, rent_period) VALUES (%L, %L, 600, %L)', 'a2980000-0000-0000-0000-000000000000', 'a2982000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'), p_month);
 $$;
 DELETE FROM payments WHERE id = 'a2987000-0000-0000-0000-000000000201';
-SELECT is(pg_temp.holds(1), '01=1 02=1 03=1 04=1 05=1 12=1', 'without the January bill, the long bill holds January');
+SELECT is(pg_temp.holds(1), '12=1 01=1 02=1 03=1 04=1 05=1', 'without the January bill, the long bill holds January');
 SELECT throws_ok(pg_temp.charge(1, '2027-01'), '23505', NULL, 'so January can''t be billed again');
 DELETE FROM payments WHERE id = 'a2987000-0000-0000-0000-000000000102';
 SELECT is(pg_temp.holds(2), '01=2', 'without the long bill, January stays with its own');
