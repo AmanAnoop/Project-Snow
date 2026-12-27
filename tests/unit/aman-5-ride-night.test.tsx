@@ -91,7 +91,7 @@ describe("where the car is", () => {
 
 const rider = (id: string, over = {}) => ({ id, name: `Rider ${id}`, group_size: 1, status: "waiting", requested_at: new Date(Date.now() - 5 * 60_000).toISOString(), times_passed: 0, front: false, front_reason: null, driver_id: null, for_someone_else: false, ...over });
 const car = (id: string, over = {}) => ({ id, name: `Driver ${id}`, phone: null, car: "Blue Civic", seats: 4, confirmed: true, approved: true, on_duty: true, ended: false, outside: false, from: null, ...over });
-const night = (over = {}) => ({ rides: { open: true, pickup_address: "1 Row", pickup_lat: 30.6, pickup_lng: -96.3, officer_phone: null, code: "ABC234", last_call_at: null, ends_at: new Date(Date.now() + 3 * 60 * 60_000).toISOString(), home: 3, requests: [], drivers: [], links: [], on_shift: [], problems: [], ...over } });
+const night = (over = {}) => ({ rides: { open: true, pickup_address: "1 Row", pickup_lat: 30.6, pickup_lng: -96.3, officer_phone: null, code: "ABC234", last_call_at: null, ends_at: new Date(Date.now() + 3 * 60 * 60_000).toISOString(), home: 3, requests: [], drivers: [], links: [], on_shift: [], problems: [], places: [], ...over } });
 const openBoard = async (over = {}) => { answer = night(over); render(<RideBoard eventId="e1" />); await screen.findByText("In line"); };
 
 describe("the officer's board", () => {
@@ -110,6 +110,10 @@ describe("the officer's board", () => {
     expect(screen.getByText(/can't keep driving/)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Rider b got home" })); });
     expect(sent.find((s) => s.url.endsWith("/requests"))!.body).toEqual({ requestId: "b", action: "home" });
+  });
+  it("says when each car was last seen", async () => {
+    await openBoard({ drivers: [car("a"), car("b")], places: [{ id: "b", seen_at: new Date().toISOString() }] });
+    expect(screen.getByText(/On the map: A, last seen just now/).closest("li")!.textContent).toContain("Driver b");
   });
   it("makes the last call, and takes it back", async () => {
     await openBoard();

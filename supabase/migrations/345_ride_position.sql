@@ -28,15 +28,24 @@ BEGIN
 END;
 $$;
 
--- A rider's own car. While others are dropped off first it isn't shown, because that would show where they live.
+-- A rider's own car, until they are in it. After that it would show where the others live.
 CREATE OR REPLACE FUNCTION public.ride_car_place(p_ride_hash text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object('lat', d.lat, 'lng', d.lng, 'seen_at', d.seen_at, 'pickup_lat', v.pickup_lat, 'pickup_lng', v.pickup_lng, 'coming', r.status = 'assigned')
   FROM public.ride_requests r JOIN public.ride_events v ON v.event_id = r.event_id
   JOIN public.ride_runs n ON n.id = r.run_id AND n.finished_at IS NULL JOIN public.ride_drivers d ON d.id = n.driver_id
   WHERE r.token_hash = p_ride_hash AND d.seen_at IS NOT NULL AND public.ride_switch_on(v.org_id)
-    AND (r.status IN ('assigned', 'arrived') OR (r.status = 'picked_up' AND NOT EXISTS (
-      SELECT 1 FROM public.ride_requests o WHERE o.run_id = r.run_id AND o.status = 'picked_up' AND o.drop_order < r.drop_order)));
+    AND r.status IN ('assigned', 'arrived');
+$$;
+
+-- Officers see every car.
+CREATE OR REPLACE FUNCTION public.ride_car_places(p_event_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM public.ride_check_officer(p_event_id);
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'lat', d.lat, 'lng', d.lng, 'seen_at', d.seen_at) ORDER BY d.created_at, d.id), '[]')
+    FROM public.ride_drivers d WHERE d.event_id = p_event_id AND d.seen_at IS NOT NULL);
+END;
 $$;
 
 -- An officer calls it early, or takes it back. Without this it starts by itself 30 minutes before the event ends.
@@ -51,10 +60,10 @@ $$;
 DO $$
 DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['ride_forget_place()', 'ride_driver_place(uuid,text,double precision,double precision)', 'ride_car_place(text)', 'ride_last_call(uuid,boolean)'] LOOP
+  FOREACH f IN ARRAY ARRAY['ride_forget_place()', 'ride_driver_place(uuid,text,double precision,double precision)', 'ride_car_place(text)', 'ride_last_call(uuid,boolean)', 'ride_car_places(uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated, service_role', f);
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION public.ride_driver_place(uuid, text, double precision, double precision) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.ride_car_place(text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.ride_last_call(uuid, boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ride_last_call(uuid, boolean), public.ride_car_places(uuid) TO authenticated;

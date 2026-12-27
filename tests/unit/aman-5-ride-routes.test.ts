@@ -31,6 +31,7 @@ import { POST as rideStatus } from "@/app/api/rides/public/status/route";
 import { POST as actRide } from "@/app/api/rides/public/act/route";
 import { GET as board, PATCH as lastCall, PUT as openNight } from "@/app/api/rides/events/[eventId]/route";
 import { DELETE as linkOff, POST as makeLink } from "@/app/api/rides/events/[eventId]/links/route";
+import { POST as carMap } from "@/app/api/rides/events/[eventId]/cars/route";
 import { POST as setDriver } from "@/app/api/rides/events/[eventId]/drivers/route";
 import { POST as setRequest } from "@/app/api/rides/events/[eventId]/requests/route";
 import { POST as officerPlaces } from "@/app/api/rides/events/[eventId]/places/route";
@@ -141,6 +142,7 @@ const routes: RouteAccess[] = [
   { name: "turn rides on", roles: officers, seats: ["manage_rides"], call: () => openNight(send(night, "PUT"), ctx) },
   { name: "make a link", roles: officers, seats: ["manage_rides"], call: () => makeLink(send({ id: LINK, label: "Theta" }), ctx) },
   { name: "turn a link off", roles: officers, seats: ["manage_rides"], call: () => linkOff(send({ id: LINK }, "DELETE"), ctx) },
+  { name: "see every car", roles: officers, seats: ["manage_rides"], call: () => carMap(send({}), ctx) },
   { name: "make the last call", roles: officers, seats: ["manage_rides"], call: () => lastCall(send({ lastCall: true }, "PATCH"), ctx) },
   { name: "approve a driver", roles: officers, seats: ["manage_rides"], call: () => setDriver(send({ driverId: LINK, action: "approve" }), ctx) },
   { name: "move someone to the front", roles: officers, seats: ["manage_rides"], call: () => setRequest(send({ requestId: LINK, action: "front", reason: "Feels unsafe" }), ctx) },

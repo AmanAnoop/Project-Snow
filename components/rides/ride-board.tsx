@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ActionMenu, Button, Input, LoadView, Modal, PageHeader, Section } from "@/components/ui";
+import { CarPicture, lastSeen } from "@/components/rides/car-map";
 import { PickupForm } from "@/components/rides/pickup-form";
 import { RideLinks, type RideLink } from "@/components/rides/ride-links";
 import { mutate } from "@/lib/client/mutate";
@@ -11,7 +12,7 @@ interface BoardRequest { id: string; name: string | null; group_size: number; st
 interface BoardDriver { id: string; name: string; phone: string | null; car: string; seats: number; confirmed: boolean; approved: boolean; on_duty: boolean; ended: boolean; outside: boolean; from: string | null }
 export interface Board {
   open: boolean; last_call_at: string | null; ends_at: string; pickup_address: string; pickup_lat: number; pickup_lng: number; officer_phone: string | null; code: string | null; home: number;
-  requests: BoardRequest[]; drivers: BoardDriver[]; links: RideLink[]; on_shift: string[]; problems: string[];
+  places: Array<{ id: string; seen_at: string }>; requests: BoardRequest[]; drivers: BoardDriver[]; links: RideLink[]; on_shift: string[]; problems: string[];
 }
 
 const minutes = (since: string) => Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60_000));
@@ -109,16 +110,18 @@ export function RideBoard({ eventId }: { eventId: string }) {
       </Section>
 
       <Section title="Cars">
-        {cars.length === 0 && <p className="text-sm text-muted">No drivers yet. Ask members to open Safe rides and tap Drive tonight.</p>}
+        {cars.length === 0 && <p className="text-sm text-muted">No drivers yet. Plan one car for every 8 people who will want a ride. Members open Safe rides and tap Drive.</p>}
+        {board.places.length > 0 && <CarPicture path={`events/${eventId}/cars`} body={{}} changed={board.places.map((p) => p.seen_at).join()} alt="Map with every car, by letter" />}
         {board.on_shift.length > 0 && <p className="text-sm">Signed up to drive, no car yet: {board.on_shift.join(", ")}</p>}
         <ul className="m-0 list-none divide-y divide-border p-0">
           {cars.map((d) => {
             const riders = board.requests.filter((r) => r.driver_id === d.id && r.status in IN_CAR);
+            const spot = board.places.findIndex((p) => p.id === d.id);
             const stuck = board.problems.includes(d.id);
             return (
               <li key={d.id} className="space-y-1 py-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span><span className="font-medium">{d.name}</span> <span className="text-muted">{d.car}, {d.seats} seats, {stuck ? "has a problem" : riders.length ? IN_CAR[riders[0].status].toLowerCase() : d.on_duty ? "free" : "on a break"}</span></span>
+                  <span><span className="font-medium">{d.name}</span> <span className="text-muted">{d.car}, {d.seats} seats, {stuck ? "has a problem" : riders.length ? IN_CAR[riders[0].status].toLowerCase() : d.on_duty ? "free" : "on a break"}{spot >= 0 && `. On the map: ${String.fromCharCode(65 + spot)}, last seen ${lastSeen(board.places[spot].seen_at)}`}</span></span>
                   <span className="flex items-center gap-1">
                     {d.phone && <a className="inline-flex min-h-11 items-center px-2 font-medium underline underline-offset-4" href={`tel:${d.phone}`}>Call</a>}
                     <ActionMenu label="More" variant="secondary" items={[{ label: "Stop this driver", onClick: () => { void act("drivers", d.id, "end"); } }]} />

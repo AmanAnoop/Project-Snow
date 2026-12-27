@@ -13,10 +13,10 @@ export const GET = orgRoute(eventRoute, async ({ supabase, params }) => {
   if (first.error) throw first.error;
   if (!first.data) return NextResponse.json({ rides: null }, { headers: { "Cache-Control": "no-store" } });
   await matchIfDue(await createServiceClient(), params.eventId);
-  const [board, crew] = await Promise.all([supabase.rpc("ride_board", { p_event_id: params.eventId }), supabase.rpc("ride_crew", { p_event_id: params.eventId })]);
+  const [board, crew, places] = await Promise.all([supabase.rpc("ride_board", { p_event_id: params.eventId }), supabase.rpc("ride_crew", { p_event_id: params.eventId }), supabase.rpc("ride_car_places", { p_event_id: params.eventId })]);
   if (board.error) throw board.error;
   if (crew.error) throw crew.error;
-  return NextResponse.json({ rides: { ...withLinks(params.eventId, board.data), ...crew.data } }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ rides: { ...withLinks(params.eventId, board.data), ...crew.data, places: places.data ?? [] } }, { headers: { "Cache-Control": "no-store" } });
 });
 
 /** Last call: on, or taken back. Nobody gets a message about it who didn't ask for a ride. */

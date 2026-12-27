@@ -46,12 +46,11 @@ SELECT is(pg_temp.place(0), '42501', 'least of all someone signed out');
 SELECT is(pg_temp.sees(n), '30.55', 'rider ' || n || ' sees the car that comes for them') FROM unnest(ARRAY[1, 2]) AS n;
 SELECT is(pg_temp.sees(3), 'nothing', 'someone still in line sees no car');
 SELECT is(pg_temp.ask(n, 'ride_car_place(''x'')'), '42501', 'person ' || n || ' can''t ask the database for a car') FROM unnest(ARRAY[0, 1, 2]) AS n;
+SELECT is(jsonb_array_length(pg_temp.ask(1, 'ride_car_places(''a3450000-0000-0000-0000-000000000001'')')::jsonb), 1, 'an officer sees every car');
+SELECT is(pg_temp.ask(n, 'ride_car_places(''a3450000-0000-0000-0000-000000000001'')'), '42501', 'person ' || n || ' doesn''t') FROM unnest(ARRAY[0, 2, 3, 4, 5]) AS n;
 UPDATE ride_requests SET status = 'picked_up' WHERE run_id IS NOT NULL;
-SELECT is(pg_temp.sees(1), '30.55', 'the first to be dropped off still sees it');
-SELECT is(pg_temp.sees(2), 'nothing', 'the second doesn''t, or they would see where the first one lives');
-UPDATE ride_requests SET status = 'dropped_off' WHERE rider_name = 'Rider 1';
-SELECT is(pg_temp.sees(1), 'nothing', 'someone who is home sees nothing');
-SELECT is(pg_temp.sees(2), '30.55', 'and now it is the second one''s turn');
+SELECT is(pg_temp.sees(n), 'nothing', 'once in the car, rider ' || n || ' doesn''t, or they would see where the others live') FROM unnest(ARRAY[1, 2]) AS n;
+SELECT pg_temp.ask(1, 'ride_mark_home(''a3452000-0000-0000-0000-000000000001'')');
 SELECT pg_temp.ask(1, 'ride_mark_home(''a3452000-0000-0000-0000-000000000002'')');
 SELECT is(pg_temp.kept(), 'nothing', 'after the drive the place is gone');
 

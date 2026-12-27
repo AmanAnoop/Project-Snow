@@ -24,8 +24,8 @@ export const POST = publicRoute(
     }
     if (!data) return jsonError("We couldn't find that ride.", 404);
     // Without the car's place the rest still answers.
-    const inCar = ["assigned", "arrived", "picked_up"].includes(data.status);
-    const place = inCar ? (await service.rpc("ride_car_place", { p_ride_hash: hashRideSecret(body.ride) })).data as CarPlace | null : null;
+    const coming = ["assigned", "arrived"].includes(data.status);
+    const place = coming ? (await service.rpc("ride_car_place", { p_ride_hash: hashRideSecret(body.ride) })).data as CarPlace | null : null;
     return NextResponse.json(riderView(data, undefined, undefined, place), { headers: { "Cache-Control": "no-store" } });
   },
 );
