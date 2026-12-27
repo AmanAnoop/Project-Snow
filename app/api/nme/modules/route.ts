@@ -82,7 +82,14 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { id, orgId, title, description, content, isRequired, orderIndex, quizQuestions } = await request.json();
+  const { id, orgId, title, description, content, isRequired, orderIndex, quizQuestions, isHidden, order } = await request.json();
+  if (Array.isArray(order) && orgId) {
+    const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
+    if (denied) return denied;
+    const { error } = await supabase.rpc("nme_reorder", { p_org_id: orgId, p_ids: order });
+    if (error) return dbError(error, { where: "nme.modules.reorder" });
+    return NextResponse.json({ success: true });
+  }
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
 
   const denied = await requireAnyPermission(supabase, orgId, ["manage_nme", "edit_roster"]);
@@ -95,6 +102,7 @@ export async function PATCH(request: Request) {
   if (isRequired !== undefined) updates.is_required = Boolean(isRequired);
   if (orderIndex !== undefined) updates.order_index = Number(orderIndex);
   if (quizQuestions !== undefined) updates.quiz_questions = quizQuestions;
+  if (isHidden !== undefined) updates.is_hidden = Boolean(isHidden);
 
   const { data, error } = await supabase
     .from("nme_modules")
