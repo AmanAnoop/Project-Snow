@@ -83,7 +83,10 @@ export default function GreekMatchPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ targetUserId: target.user_id, action, reportReason: reason }),
     }).catch(() => null);
-    if (!res?.ok) return "That didn't go through. Please try again.";
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      return (data?.error as string | undefined) ?? "That didn't go through. Please try again.";
+    }
     toast.success(action === "block" ? "Profile blocked" : "Report submitted. Thank you.");
     setCurrent((c) => c + 1);
     setSeenCount((s) => s + 1);
