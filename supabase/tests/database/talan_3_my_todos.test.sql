@@ -22,7 +22,7 @@ INSERT INTO tasks (id, org_id, title, status, assigned_to, due_date) SELECT pg_t
 INSERT INTO tasks (id, org_id, title, status) VALUES (pg_temp.id('0004', 2000), 'a338aaaa-0000-0000-0000-000000000000', 'Shared', 'todo');
 INSERT INTO task_assignees (task_id, user_id) VALUES (pg_temp.id('0004', 2000), pg_temp.id('0000', 1));
 INSERT INTO nme_modules (id, org_id, title, is_required) SELECT pg_temp.id('0005', n), 'a338aaaa-0000-0000-0000-000000000000', 'Module ' || n, n < 4 FROM generate_series(1, 4) n;
-INSERT INTO nme_progress (member_id, module_id, completed) VALUES (pg_temp.id('0001', 1), pg_temp.id('0005', 1), true), (pg_temp.id('0001', 1), pg_temp.id('0005', 4), true);
+INSERT INTO nme_progress (org_id, member_id, module_id, completed) SELECT 'a338aaaa-0000-0000-0000-000000000000', pg_temp.id('0001', 1), pg_temp.id('0005', n), true FROM unnest(ARRAY[1, 4]) n;
 INSERT INTO study_hours (org_id, member_id, hours, session_date) SELECT 'a338aaaa-0000-0000-0000-000000000000', pg_temp.id('0001', m), 1.5, current_date - d FROM generate_series(1, 148) m, unnest(ARRAY[0, 30, 60]) d;
 ANALYZE;
 
