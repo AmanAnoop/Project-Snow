@@ -39,7 +39,8 @@ export async function POST(request: Request) {
     fetchAllRows<{ id: string; form_id: string; member_id: string | null }>(() => service
       .from("form_responses")
       .select("id, form_id, member_id")
-      .in("form_id", formIds)),
+      .in("form_id", formIds)
+      .is("superseded_at", null)),
   ]);
   if (members.error || responses.error) return dbError(members.error ?? responses.error, { where: "forms.remind.answers", fallback: "Couldn't check who has answered. Nobody was reminded. Try again." });
 
