@@ -14,6 +14,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import type { PhilanthropyCampaign } from "@/types";
 import { useOrg } from "@/hooks/use-org";
 import { campaignStatus } from "@/lib/status";
+import { GiftReceipts } from "./receipts/gift-receipts";
 
 const TOOLKIT = [
   {
@@ -197,6 +198,8 @@ export default function PhilanthropyPage() {
           })}
         </div>
       )}
+
+      {orgId && <GiftReceipts orgId={orgId} />}
 
       {/* Fundraising toolkit */}
       <Card>
