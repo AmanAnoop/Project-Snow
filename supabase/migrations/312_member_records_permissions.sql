@@ -7,8 +7,7 @@
 --                          and the audit log
 -- It writes down what officer roles can already do, and comes from a role only.
 -- A seat uses the permission named for each table below.
--- Roster entries and the audit log have none: they stay with the roles, because
--- a roster entry can carry the role someone gets when they join.
+-- Roster entries and the audit log have none: they stay with the roles.
 --
 -- Each rule stays as it is, word for word, except that is_org_officer(chapter)
 -- becomes these permissions, as in 307. Members keep what they can do.
