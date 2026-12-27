@@ -73,7 +73,8 @@ SELECT is(pg_temp.move(2, 'closed') || ' ' || pg_temp.status(), '1 closed by 2',
 
 -- ── An officer files one for a member who asked in person ────
 DELETE FROM standards_appeals;
-SELECT is(pg_temp.files(2) || ' ' || (SELECT right(filed_by::text, 1) || right(member_id::text, 1) FROM standards_appeals), '1 21', 'filed by the chair, for the member');
+SELECT is(pg_temp.files(2), '1', 'the chair files one');
+SELECT is((SELECT right(filed_by::text, 1) || right(member_id::text, 1) FROM standards_appeals), '21', 'for the member');
 SELECT is(pg_temp.answers(3, 'overturned') || ' ' || pg_temp.status(), '1 closed by 2', 'overturning closes the case');
 
 SELECT * FROM finish();
