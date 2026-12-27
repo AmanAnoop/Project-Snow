@@ -66,6 +66,24 @@ describe("charging dues", () => {
     expect(rows(db, "payments")).toHaveLength(3);
   });
 
+  it("the same charge from another form or phone a moment later charges nobody until the person says so", async () => {
+    await ask(charge, { ...dues, requestKey: newId() });
+    for (const i of rows(db, "payment_items")) i.created_at = new Date().toISOString();
+    const second = { ...dues, requestKey: newId() };
+    expect(await ask(charge, second)).toMatchObject({ status: 409, json: { justCharged: true } });
+    expect(rows(db, "payments")).toHaveLength(3);
+    // Another amount, name or day is another charge.
+    expect((await ask(charge, { ...second, amount: 40 })).status).toBe(201);
+    expect((await ask(charge, { ...dues, requestKey: newId(), again: true })).status).toBe(201);
+    expect(rows(db, "payments")).toHaveLength(9);
+  });
+
+  it("next month's charge with the same name is not held up", async () => {
+    await ask(charge, { ...dues, requestKey: newId() });
+    for (const i of rows(db, "payment_items")) i.created_at = "2020-01-01T00:00:00Z";
+    expect((await ask(charge, { ...dues, requestKey: newId() })).status).toBe(201);
+  });
+
   it("a plain member can't count or charge", async () => {
     db.userId = "u1";
     expect((await ask(charge, { ...dues, preview: true })).status).toBe(403);

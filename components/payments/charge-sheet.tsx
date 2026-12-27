@@ -36,8 +36,13 @@ const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "U
 export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore }: ChargeSheetProps) {
   const [count, setCount] = useState<number | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
-  // Once a charge was sent, the full form could make a second one.
-  const [tried, setTried] = useState(false);
+  // From the moment a charge is sent until it is certain that nobody was charged,
+  // the full form could make a second one. The ref is for a tap in the same instant.
+  const [locked, setLocked] = useState(false);
+  const lock = useRef(false);
+  const setLock = (on: boolean) => { lock.current = on; setLocked(on); };
+  /** The server's words when the same charge was just made, here or on another phone. */
+  const [justCharged, setJustCharged] = useState<string | null>(null);
   const request = useRef(0);
 
   const post = useCallback((body: object) => fetch("/api/payments", {
@@ -66,6 +71,7 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
   }, [post]);
 
   useEffect(() => {
+    setJustCharged(null);
     if (open) void check();
     else request.current += 1;
   }, [open, check]);
@@ -104,8 +110,8 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
     },
     {
       id: "review",
-      question: count === null ? (countError ? "Couldn't count your members" : "Counting your members…") : `Charge ${members(count)}?`,
-      help: countError ?? "It shows on each member's Dues page right away. No card is charged.",
+      question: count === null ? (countError ? "Couldn't count your members" : "Counting your members…") : justCharged ? `Charge ${members(count)} again?` : `Charge ${members(count)}?`,
+      help: countError ?? justCharged ?? "It shows on each member's Dues page right away. No card is charged.",
       content: ({ values }) => {
         const amount = Number(parseAmount(values.amount) ?? 0);
         const rows: Array<[string, string]> = [
@@ -124,7 +130,7 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
                 </div>
               ))}
             </dl>
-            {!tried && <Button type="button" variant="ghost" className="min-h-11 px-0" onClick={() => onMore(values)}>Add a late fee or repeat it</Button>}
+            {!locked && <Button type="button" variant="ghost" className="min-h-11 px-0" onClick={() => { if (!lock.current) onMore(values); }}>Add a late fee or repeat it</Button>}
           </div>
         );
       },
@@ -147,28 +153,28 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
       title="New charge"
       initial={EMPTY}
       steps={steps}
-      submitLabel={count === null ? (countError ? "Count again" : "Charge members") : `Charge ${members(count)}`}
+      submitLabel={count === null ? (countError ? "Count again" : "Charge members") : `Charge ${members(count)}${justCharged ? " again" : ""}`}
       onSubmit={async (values, { clientKey }) => {
         const unsure = "We couldn't confirm it saved. Try again: nobody is charged twice.";
+        const wasLocked = lock.current;
+        setLock(true);
         let res: Response;
         try {
-          res = await post({ title: values.title.trim(), amount: Number(parseAmount(values.amount)), dueDate: values.dueDate || undefined, requestKey: clientKey, expectedCount: count });
+          res = await post({ title: values.title.trim(), amount: Number(parseAmount(values.amount)), dueDate: values.dueDate || undefined, requestKey: clientKey, expectedCount: count, ...(justCharged ? { again: true } : {}) });
         } catch {
-          setTried(true);
           return unsure;
         }
-        const data = (await res.json().catch(() => null)) as { members?: number; membersCharged?: number; error?: string } | null;
+        const data = (await res.json().catch(() => null)) as { members?: number; membersCharged?: number; justCharged?: boolean; error?: string } | null;
         if (res.status === 409 && typeof data?.members === "number") setCount(data.members);
-        if (res.status >= 500) {
-          setTried(true);
-          return unsure;
+        if (res.status >= 500) return unsure;
+        if (!res.ok) {
+          // The server refused, so this try charged nobody. An earlier one that went unanswered may have.
+          if (!wasLocked) setLock(false);
+          if (data?.justCharged) setJustCharged(data.error ?? "The same charge was made a few minutes ago.");
+          return data?.error || "Nobody was charged. Try again.";
         }
-        if (!res.ok) return data?.error || "Nobody was charged. Try again.";
-        if (typeof data?.membersCharged !== "number") {
-          setTried(true);
-          return unsure;
-        }
-        setTried(false);
+        if (typeof data?.membersCharged !== "number") return unsure;
+        setLock(false);
         onCharged(`Charged ${members(data.membersCharged)} ${dollars.format(Number(parseAmount(values.amount)))} each.`);
         return undefined;
       }}

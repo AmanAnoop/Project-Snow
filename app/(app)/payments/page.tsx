@@ -59,6 +59,10 @@ export default function PaymentsPage() {
   const stripeCheckoutEnabled = Boolean(cards?.canPay);
   // One per open form, so sending it twice saves it once.
   const chargeKey = useRef(crypto.randomUUID());
+  // The last try got no clear answer: keep its key, so sending it again can't charge twice.
+  const chargeUnsure = useRef(false);
+  // Told that the same charge was just made. The next tap is a yes.
+  const [chargeAgain, setChargeAgain] = useState(false);
   // Behind short_menu: charge in three answers, remind in two taps (#293).
   const { access: quickSheets } = useQuickSheets(orgId);
   const quick = quickSheets !== null;
@@ -131,7 +135,8 @@ export default function PaymentsPage() {
   const canViewAll = finance ? finance.scope === "chapter" : can("manage_payments");
   const canManage = can("manage_payments");
   function openFullCharge() {
-    chargeKey.current = crypto.randomUUID();
+    if (!chargeUnsure.current) chargeKey.current = crypto.randomUUID();
+    setChargeAgain(false);
     setCreateOpen(true);
   }
   // The Create button links here with ?new=1 to start a charge. That button is
@@ -163,9 +168,14 @@ export default function PaymentsPage() {
   async function createCharge() {
     if (!orgId || !charge.title || !charge.amount) return;
     setSaving(true);
-    const r = await mutate<{ membersCharged: number }>("/api/payments", { body: { orgId, ...charge, requestKey: chargeKey.current } }, { failure: "The charge wasn't created. Try again." });
+    const r = await mutate<{ membersCharged: number }>("/api/payments", { body: { orgId, ...charge, requestKey: chargeKey.current, ...(chargeAgain ? { again: true } : {}) } }, { failure: "The charge wasn't created. Try again." });
     setSaving(false);
-    if (!r.ok) return;
+    if (!r.ok) {
+      if (r.status === 0 || r.status >= 500) chargeUnsure.current = true;
+      if (r.status === 409) setChargeAgain(true);
+      return;
+    }
+    chargeUnsure.current = false;
     toast.success(`Charged ${r.data.membersCharged} ${r.data.membersCharged === 1 ? "member" : "members"}`);
     setCreateOpen(false);
     setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
@@ -362,7 +372,7 @@ export default function PaymentsPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createCharge} loading={saving} disabled={!charge.title || !charge.amount}>Create</Button>
+            <Button onClick={createCharge} loading={saving} disabled={!charge.title || !charge.amount}>{chargeAgain ? "Charge again" : "Create"}</Button>
           </>
         }
       >
@@ -371,7 +381,7 @@ export default function PaymentsPage() {
             label="Title"
             placeholder="e.g. Spring semester dues"
             value={charge.title}
-            onChange={(e) => setCharge({ ...charge, title: e.target.value })}
+            onChange={(e) => { setChargeAgain(false); setCharge({ ...charge, title: e.target.value }); }}
           />
           <div className="grid grid-cols-2 gap-3">
             <Input
@@ -382,13 +392,13 @@ export default function PaymentsPage() {
               step="0.01"
               placeholder="150.00"
               value={charge.amount}
-              onChange={(e) => setCharge({ ...charge, amount: e.target.value })}
+              onChange={(e) => { setChargeAgain(false); setCharge({ ...charge, amount: e.target.value }); }}
             />
             <Input
               label="Due date"
               type="date"
               value={charge.dueDate}
-              onChange={(e) => setCharge({ ...charge, dueDate: e.target.value })}
+              onChange={(e) => { setChargeAgain(false); setCharge({ ...charge, dueDate: e.target.value }); }}
             />
           </div>
           <label className="flex min-h-[40px] items-center gap-2 text-sm">

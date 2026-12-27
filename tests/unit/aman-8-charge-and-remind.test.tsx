@@ -95,6 +95,52 @@ describe("charge dues in three answers", () => {
     expect(sent()).toHaveLength(0);
   });
 
+  it("the full form can't be opened while the charge is on its way", async () => {
+    const on = show();
+    await answer();
+    let finish = (_: Response) => {};
+    reply = () => new Promise<Response>((done) => { finish = done; });
+    const link = screen.getByRole("button", { name: "Add a late fee or repeat it" });
+    fireEvent.click(screen.getByRole("button", { name: "Charge 148 members" }));
+    // The very next tap, before anything is drawn again, and after.
+    fireEvent.click(link);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    fireEvent.click(link);
+    expect(screen.queryByRole("button", { name: "Add a late fee or repeat it" })).toBeNull();
+    finish(json({ membersCharged: 148 }, 201));
+    await waitFor(() => expect(on.onCharged).toHaveBeenCalled());
+    expect(on.onMore).not.toHaveBeenCalled();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("the full form stays closed when a retry is refused after a lost answer, and comes back after a plain refusal", async () => {
+    show();
+    await answer();
+    reply = () => json({ error: "Not now." }, 400);
+    tap("Charge 148 members");
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Add a late fee or repeat it" })).toBeTruthy();
+    reply = () => json({}, 500);
+    tap("Charge 148 members");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/nobody is charged twice/));
+    reply = () => json({ error: "Not now." }, 400);
+    tap("Charge 148 members");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Not now."));
+    expect(screen.queryByRole("button", { name: "Add a late fee or repeat it" })).toBeNull();
+  });
+
+  it("asks before charging the same thing again", async () => {
+    const on = show();
+    await answer();
+    reply = (b) => (b.again ? json({ membersCharged: 148 }, 201) : json({ error: "Members were charged a few minutes ago.", justCharged: true }, 409));
+    tap("Charge 148 members");
+    await screen.findByText("Charge 148 members again?");
+    expect(on.onCharged).not.toHaveBeenCalled();
+    tap("Charge 148 members again");
+    await waitFor(() => expect(on.onCharged).toHaveBeenCalled());
+    expect(sent().map((p) => p.again)).toEqual([undefined, true]);
+  });
+
   it("carries the answers to the full form", async () => {
     const on = show();
     await answer();
@@ -105,7 +151,7 @@ describe("charge dues in three answers", () => {
 
 describe("remind everyone who owes", () => {
   const show = () => {
-    const on = { onClose: vi.fn(), onSent: vi.fn(), onPartlySent: vi.fn(), onUnsure: vi.fn() };
+    const on = { onClose: vi.fn(), onSent: vi.fn(), onPartlySent: vi.fn(), onUnsure: vi.fn(), onMore: vi.fn() };
     render(<RemindSheet open orgId="o1" {...on} />);
     return on;
   };
@@ -118,6 +164,23 @@ describe("remind everyone who owes", () => {
     tap("Send to 42 members");
     await waitFor(() => expect(on.onSent).toHaveBeenCalledWith("Reminded 42 people."));
     expect(sent()).toEqual([{ orgId: "o1", sendVia: "both", includePaymentPlans: false, audience: "all_unpaid", expectedCount: 42 }]);
+  });
+
+  it("the full form can't be opened while the reminder is on its way", async () => {
+    const on = show();
+    await screen.findByRole("heading", { name: "Remind 42 members who owe?" });
+    let finish = (_: Response) => {};
+    reply = () => new Promise<Response>((done) => { finish = done; });
+    const link = screen.getByRole("button", { name: "Pick people or change the message" });
+    fireEvent.click(screen.getByRole("button", { name: "Send to 42 members" }));
+    fireEvent.click(link);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    fireEvent.click(link);
+    expect((link as HTMLButtonElement).disabled).toBe(true);
+    finish(json({ reminded: 42, notReached: 0, message: "Reminded 42 people." }));
+    await waitFor(() => expect(on.onSent).toHaveBeenCalled());
+    expect(on.onMore).not.toHaveBeenCalled();
+    expect(sent()).toHaveLength(1);
   });
 
   it("can go only to people who are late", async () => {

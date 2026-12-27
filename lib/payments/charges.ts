@@ -52,6 +52,25 @@ export async function alreadyCharged(service: SupabaseClient, orgId: string, req
   return data !== null;
 }
 
+const REPEAT_MINUTES = 10;
+
+/**
+ * The same charge (name, amount and due date) made a moment ago from another
+ * form or phone, if there is one. Lost answers and two officers at once look
+ * like this, so the person is asked before members are charged again.
+ */
+export async function sameChargeJustMade(
+  service: SupabaseClient,
+  charge: Pick<NewCharge, "orgId" | "title" | "amount" | "dueDate" | "requestKey">,
+): Promise<boolean> {
+  const { data, error } = await service.from("payment_items").select("id, amount, due_date")
+    .eq("org_id", charge.orgId).eq("title", charge.title)
+    .gte("created_at", new Date(Date.now() - REPEAT_MINUTES * 60_000).toISOString());
+  if (error) throw error;
+  return (data ?? []).some((i) => i.id !== charge.requestKey && Number(i.amount) === charge.amount
+    && (i.due_date ? String(i.due_date).slice(0, 10) : null) === (charge.dueDate || null));
+}
+
 /**
  * Adds one charge for every active member, all of them or none. The caller has
  * already checked that this person may charge members.

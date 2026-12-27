@@ -33,6 +33,10 @@ export function RemindSheet({ open, onClose, orgId, onSent, onPartlySent, onUnsu
   const [checkError, setCheckError] = useState<string | null>(null);
   const [audience, setAudience] = useState<Audience>("all_unpaid");
   const request = useRef(0);
+  // While a reminder is on its way, the full form could send a second one. The ref is for a tap in the same instant.
+  const [sending, setSending] = useState(false);
+  const lock = useRef(false);
+  const setLock = (on: boolean) => { lock.current = on; setSending(on); };
 
   const post = useCallback((body: object) => fetch("/api/payments/remind", {
     method: "POST",
@@ -97,7 +101,7 @@ export function RemindSheet({ open, onClose, orgId, onSent, onPartlySent, onUnsu
               {counts !== null && counts.people > 0 && counts.onPlan > 0 && (
                 <p className="text-[13px] text-muted">{members(counts.onPlan)} on a payment plan {counts.onPlan === 1 ? "is" : "are"} left out.</p>
               )}
-              {onMore && <Button type="button" variant="ghost" className="min-h-11 px-0" onClick={onMore}>Pick people or change the message</Button>}
+              {onMore && <Button type="button" variant="ghost" className="min-h-11 px-0" disabled={sending} onClick={() => { if (!lock.current) onMore(); }}>Pick people or change the message</Button>}
             </div>
           ),
           check: () => {
@@ -112,40 +116,49 @@ export function RemindSheet({ open, onClose, orgId, onSent, onPartlySent, onUnsu
         },
       ]}
       onSubmit={async () => {
-        let res: Response;
+        setLock(true);
         try {
-          res = await post({ audience, expectedCount: count });
-        } catch {
-          // It may have gone out. Don't offer the same send again from here.
-          onUnsure();
-          return undefined;
+          return await send();
+        } finally {
+          setLock(false);
         }
-        if (res.status >= 500) {
-          onUnsure();
-          return undefined;
-        }
-        const data = (await res.json().catch(() => null)) as { people?: number; late?: number; onPlan?: number; error?: string; reminded?: number; notReached?: number; message?: string } | null;
-        if (res.status === 409) {
-          const people = data?.people;
-          if (typeof people === "number") {
-            setCounts((c) => (audience === "overdue_only"
-              ? { people: Math.max(c?.people ?? 0, people), late: people, onPlan: c?.onPlan ?? 0 }
-              : { people, late: data?.late ?? 0, onPlan: data?.onPlan ?? 0 }));
-          }
-          return data?.error || "The number of people changed. Check and send again.";
-        }
-        if (!res.ok) return data?.error || "The reminder wasn't sent. Try again.";
-        // A 200 only means the server tried. What it says decides.
-        if (typeof data?.reminded !== "number" || typeof data.notReached !== "number") {
-          onUnsure();
-          return undefined;
-        }
-        const message = data.message || `Reminded ${members(data.reminded)}.`;
-        if (data.reminded === 0) return message;
-        if (data.notReached > 0) onPartlySent(message);
-        else onSent(message);
-        return undefined;
       }}
     />
   );
+
+  async function send(): Promise<string | undefined> {
+    let res: Response;
+    try {
+      res = await post({ audience, expectedCount: count });
+    } catch {
+      // It may have gone out. Don't offer the same send again from here.
+      onUnsure();
+      return undefined;
+    }
+    if (res.status >= 500) {
+      onUnsure();
+      return undefined;
+    }
+    const data = (await res.json().catch(() => null)) as { people?: number; late?: number; onPlan?: number; error?: string; reminded?: number; notReached?: number; message?: string } | null;
+    if (res.status === 409) {
+      const people = data?.people;
+      if (typeof people === "number") {
+        setCounts((c) => (audience === "overdue_only"
+          ? { people: Math.max(c?.people ?? 0, people), late: people, onPlan: c?.onPlan ?? 0 }
+          : { people, late: data?.late ?? 0, onPlan: data?.onPlan ?? 0 }));
+      }
+      return data?.error || "The number of people changed. Check and send again.";
+    }
+    if (!res.ok) return data?.error || "The reminder wasn't sent. Try again.";
+    // A 200 only means the server tried. What it says decides.
+    if (typeof data?.reminded !== "number" || typeof data.notReached !== "number") {
+      onUnsure();
+      return undefined;
+    }
+    const message = data.message || `Reminded ${members(data.reminded)}.`;
+    if (data.reminded === 0) return message;
+    if (data.notReached > 0) onPartlySent(message);
+    else onSent(message);
+    return undefined;
+  }
 }
