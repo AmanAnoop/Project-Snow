@@ -51,7 +51,9 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { eventId, orgId, question, options } = await request.json();
+  const { eventId, orgId, question, options, clientKey: sentKey } = await request.json();
+  // The same for every try from one form. It becomes the poll's id, so a try sent again never makes a second poll.
+  const clientKey = z.string().uuid().safeParse(sentKey).data;
   if (!eventId || !orgId || !question?.trim()) {
     return NextResponse.json({ error: "eventId, orgId, and question required" }, { status: 400 });
   }
@@ -76,6 +78,7 @@ export async function POST(request: Request) {
   }
 
   const payload = {
+    ...(clientKey ? { id: clientKey } : {}),
     event_id: eventId,
     question: question.trim(),
     options: opts,
@@ -89,7 +92,20 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error && clientKey && error.code === "23505") {
+    // Read as this person, so a poll they can't see is never shown.
+    const { data: made } = await supabase.from("event_polls").select("*").eq("id", clientKey).maybeSingle();
+    if (made) {
+      const same = made.event_id === eventId && made.question === payload.question && JSON.stringify(made.options) === JSON.stringify(opts);
+      if (same) return NextResponse.json(made);
+      // An earlier try was saved with other choices. Never call that a success: say what is there.
+      return NextResponse.json({
+        error: "This poll was already started, with other details.", already: true,
+        saved: { id: made.id, eventId: made.event_id, question: made.question, options: Array.isArray(made.options) ? made.options : [] },
+      }, { status: 409 });
+    }
+  }
+  if (error) return dbError(error, { where: "events.polls.create", fallback: "The poll wasn't started. Try again." });
   return NextResponse.json(data, { status: 201 });
 }
 
