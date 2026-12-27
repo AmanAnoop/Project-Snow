@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Two chapters for one person: "on" keeps the modules, "off" has them switched off.
-const state = vi.hoisted(() => ({ writes: [] as string[], platform: {} as Record<string, boolean> }));
+const state = vi.hoisted(() => ({ writes: [] as string[], platform: {} as Record<string, boolean>, broken: "", mine: ["on", "off"] }));
 
 vi.mock("@/lib/supabase/server", () => {
   const settings: Record<string, unknown> = { on: { platform_modules: { vendors: true, interchapter: true } }, off: {} };
@@ -14,19 +14,24 @@ vi.mock("@/lib/supabase/server", () => {
     let id = "";
     let data: unknown = rows[table] ?? null;
     const q: Record<string, unknown> = {};
-    q.select = q.order = q.or = q.not = q.neq = () => q;
+    q.select = q.order = q.or = q.not = q.neq = q.limit = () => q;
     q.eq = (col: string, value: string) => { if (col === "id") id = value; return q; };
     q.in = (col: string, values: string[]) => {
       if (table === "organizations") data = values.filter((v) => v in settings).map((v) => ({ settings: settings[v] }));
-      if (table === "org_members") data = values.filter((v) => v in settings).map((v) => ({ org_id: v }));
+      if (table === "org_members" && col === "org_id") data = values.filter((v) => state.mine.includes(v)).map((v) => ({ org_id: v }));
       return q;
     };
     for (const write of ["insert", "update", "delete", "upsert"]) q[write] = () => { state.writes.push(`${write} ${table}`); return q; };
-    q.single = q.maybeSingle = async () => ({
+    const failed = () => (state.broken === table ? { data: null, error: { message: "read failed" } } : null);
+    q.single = q.maybeSingle = async () => failed() ?? {
       data: table === "platform_settings" ? { value: state.platform } : table === "organizations" ? { settings: settings[id] } : data,
       error: null,
+    };
+    // A person's own chapters, unless the query narrowed them.
+    q.then = (done: (v: unknown) => void) => done(failed() ?? {
+      data: table === "org_members" && !Array.isArray(data) ? state.mine.map((org_id) => ({ org_id })) : data ?? [],
+      error: null,
     });
-    q.then = (done: (v: unknown) => void) => done({ data: data ?? [], error: null });
     return q;
   }
   const client = { from, auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } };
@@ -69,7 +74,7 @@ const CALLS: Array<[string, () => Promise<Response>]> = [
   ["write in a workspace", () => workspaces.PATCH(send({ id: "w1", chatMessage: "hi" }, "PATCH"))],
 ];
 
-beforeEach(() => { state.writes = []; state.platform = {}; });
+beforeEach(() => { state.writes = []; state.platform = {}; state.broken = ""; state.mine = ["on", "off"]; });
 
 describe("a chapter with the module switched off", () => {
   it.each(CALLS)("cannot %s, even when the person's other chapter has it", async (_name, call) => {
@@ -88,5 +93,52 @@ describe("a chapter with the module on", () => {
   it("stops when the platform switches the module off for everyone", async () => {
     state.platform = { vendors: false };
     expect((await vendors.GET(get("org_id=on"))).status).toBe(403);
+  });
+});
+
+const LISTINGS: Array<[string, (query: string) => Promise<Response>]> = [
+  ["directory", (query) => directory.GET(get(query))],
+  ["chapter search", (query) => orgs.GET(get(query))],
+];
+
+describe.each(LISTINGS)("the %s without a chapter in the request", (_name, list) => {
+  it("is refused when none of the caller's chapters has the module", async () => {
+    state.mine = ["off"];
+    expect((await list("")).status).toBe(403);
+    state.mine = [];
+    expect((await list("")).status).toBe(403);
+  });
+
+  it("opens when one of them does", async () => {
+    expect((await list("")).status).toBe(200);
+  });
+
+  it("is refused for a chapter that isn't the caller's", async () => {
+    state.mine = ["off"];
+    expect((await list("exclude_org_id=on")).status).toBe(403);
+  });
+});
+
+describe("when a check can't be read", () => {
+  it.each(["platform_settings", "organizations"])("refuses rather than guess (%s)", async (table) => {
+    state.broken = table;
+    expect((await vendors.GET(get("org_id=on"))).status).toBe(503);
+    expect(state.writes).toEqual([]);
+  });
+
+  it.each([
+    ["directory", () => directory.GET(get(""))],
+    ["chapter search", () => orgs.GET(get("exclude_org_id=on"))],
+    ["workspace", () => workspaces.PATCH(send({ id: "w1", chatMessage: "hi" }, "PATCH"))],
+  ])("refuses the %s when the caller's chapters can't be read", async (_name, call) => {
+    state.broken = "org_members";
+    expect((await call()).status).toBe(503);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("refuses a vendor change when the vendor can't be read", async () => {
+    state.broken = "vendors";
+    expect((await vendors.DELETE(get("id=v1"))).status).toBe(503);
+    expect(state.writes).toEqual([]);
   });
 });

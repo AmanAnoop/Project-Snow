@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { moduleOff } from "@/app/api/interchapter/module-off";
+import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 
 /** The chapter is the one that owns the vendor, as far as this person can see it. */
 async function vendorModuleOff(supabase: Awaited<ReturnType<typeof createClient>>, id: string) {
-  const { data } = await supabase.from("vendors").select("org_id").eq("id", id).maybeSingle();
+  const { data, error } = await supabase.from("vendors").select("org_id").eq("id", id).maybeSingle();
+  if (error) return cantCheck(error);
   return data ? moduleOff([data.org_id], "vendors") : NextResponse.json({ error: "Vendor not found" }, { status: 404 });
 }
 

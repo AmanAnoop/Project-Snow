@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { moduleOff } from "@/app/api/interchapter/module-off";
+import { listingOff } from "@/app/api/interchapter/module-off";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 /** Greek orgs on platform for proposal target picker */
@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const q = params.get("q")?.trim().toLowerCase() ?? "";
   const excludeOrgId = params.get("exclude_org_id");
-  const off = excludeOrgId ? await moduleOff([excludeOrgId], "interchapter") : null;
+  const off = await listingOff(auth, user.id, excludeOrgId);
   if (off) return off;
   const kind = params.get("kind");
 

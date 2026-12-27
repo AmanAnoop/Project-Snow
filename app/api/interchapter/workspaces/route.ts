@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { moduleOff } from "@/app/api/interchapter/module-off";
+import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
 /** A workspace belongs to several chapters: one of the person's must still have the module. */
 async function workspaceOff(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgIds: string[]) {
-  const { data } = await supabase.from("org_members").select("org_id")
+  const { data, error } = await supabase.from("org_members").select("org_id")
     .eq("user_id", userId).in("org_id", orgIds).not("status", "in", "(removed,pending_invite,suspended)");
+  if (error) return cantCheck(error);
   const mine = (data ?? []).map((m) => m.org_id as string);
   return mine.length ? moduleOff(mine, "interchapter") : null;
 }
