@@ -14,6 +14,7 @@ vi.mock("@supabase/supabase-js", () => ({
         eq: (column: string, value: unknown) => column.includes(".") ? query : add((row) => row[column] === value),
         in: (column: string, values: unknown[]) => add((row) => values.includes(row[column])),
         not: (column: string) => add((row) => row[column] != null),
+        is: (column: string) => add((row) => row[column] == null),
         range: async () => ({ data: (mock.tables[table] ?? []).filter((row) => tests.every((test) => test(row))), error: null }),
         single: async () => ({ data: { id: "run" }, error: null }),
         then: (done: (value: { data: null; error: null }) => unknown) => Promise.resolve({ data: null, error: null }).then(done),

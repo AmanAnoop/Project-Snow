@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cantCheck, moduleOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
 /**
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
 
   if (id) {
     const { data, error } = await supabase.from("interchapter_workspaces").select("*").eq("id", id).single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 404 });
+    if (error) return NextResponse.json({ error: "We couldn't find that workspace." }, { status: 404 });
     const off = await workspaceOff(supabase, (data.org_ids as string[]) ?? []);
     if (off) return off;
     return NextResponse.json({ workspace: data });
@@ -52,30 +53,42 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { proposalId, title, orgIds } = await request.json();
-  if (!proposalId || !orgIds?.length) {
-    return NextResponse.json({ error: "proposalId and orgIds required" }, { status: 400 });
-  }
+  const { proposalId, title } = await request.json();
+  if (!proposalId) return NextResponse.json({ error: "proposalId required" }, { status: 400 });
+
+  // The two chapters come from the proposal, never from the browser.
+  const { data: proposal, error: proposalError } = await supabase
+    .from("interchapter_proposals")
+    .select("proposing_org_id, target_org_id, status, event_name")
+    .eq("id", proposalId)
+    .maybeSingle();
+  if (proposalError) return cantCheck(proposalError);
+  if (!proposal) return NextResponse.json({ error: "We couldn't find that proposal." }, { status: 404 });
+  const orgIds = [proposal.proposing_org_id as string, proposal.target_org_id as string];
+
+  const off = await workspaceOff(supabase, orgIds);
+  if (off) return off;
+
   const { data: existing, error: existingError } = await supabase
     .from("interchapter_workspaces")
-    .select("id, org_ids")
+    .select("id")
     .eq("proposal_id", proposalId)
     .maybeSingle();
   if (existingError) return cantCheck(existingError);
-
-  // A workspace that exists is judged by its own chapters, not the ones sent.
-  const off = await workspaceOff(supabase, (existing?.org_ids as string[] | undefined) ?? orgIds);
-  if (off) return off;
   if (existing) return NextResponse.json({ workspace: { id: existing.id } });
+
+  if (proposal.status !== "accepted") {
+    return NextResponse.json({ error: "A workspace opens once the proposal is accepted." }, { status: 409 });
+  }
 
   const { data, error } = await supabase.from("interchapter_workspaces").insert({
     proposal_id: proposalId,
     org_ids: orgIds,
-    title: title ?? "Joint event workspace",
+    title: title || proposal.event_name || "Joint event workspace",
     status: "active",
   }).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.workspaces.POST", fallback: "Couldn't open the workspace. Try again." });
   return NextResponse.json({ workspace: data });
 }
 
@@ -104,24 +117,23 @@ export async function PATCH(request: Request) {
     };
     updates.chat_messages = [...messages, entry];
 
+    // One message, from the writer's own chapter; both chapters' officers read it (migration 339).
     const orgIds = (ws.org_ids as string[]) ?? [];
     if (orgIds.length >= 2) {
       const [orgA, orgB] = orgIds;
-      const tid = interchapterThreadId(orgA, orgB);
-      const bodyText = `[Workspace: ${ws.title}] ${chatMessage}`;
-      await Promise.all(
-        orgIds.map((oid) =>
-          supabase.from("messages").insert({
-            org_id: oid,
-            sender_id: user.id,
-            sender_name: senderName ?? "Officer",
-            thread_id: tid,
-            body: bodyText,
-            recipient_org_id: orgIds.find((id) => id !== oid) ?? null,
-            audience: "interchapter",
-          }),
-        ),
-      );
+      const { data: first, error: permissionError } = await supabase.rpc("has_permission", { p_org_id: orgA, p_permission: "manage_events" });
+      if (permissionError) return cantCheck(permissionError);
+      const [from, to] = first === true ? [orgA, orgB] : [orgB, orgA];
+      const { error: sendError } = await supabase.from("messages").insert({
+        org_id: from,
+        sender_id: user.id,
+        sender_name: senderName ?? "Officer",
+        thread_id: interchapterThreadId(orgA, orgB),
+        body: `[Workspace: ${ws.title}] ${chatMessage}`,
+        recipient_org_id: to,
+        audience: "interchapter",
+      });
+      if (sendError) return dbError(sendError, { where: "interchapter.workspaces.chat", fallback: "Your message wasn't sent. Try again." });
     }
   }
   if (task) {
@@ -163,6 +175,6 @@ export async function PATCH(request: Request) {
   }
 
   const { data, error } = await supabase.from("interchapter_workspaces").update(updates).eq("id", id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.workspaces.PATCH", fallback: "That wasn't saved. Try again." });
   return NextResponse.json({ workspace: data });
 }
