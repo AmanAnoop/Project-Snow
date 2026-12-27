@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getMemberRole } from "@/lib/api-org-role";
+import { requirePermission } from "@/lib/api-org-role";
 
-/** Roles that may record an offline (cash / check) donation. Card donations go through /api/philanthropy/checkout. */
-const DONATION_RECORDER_ROLES = ["owner", "president", "vice_president", "treasurer", "philanthropy_chair"];
 const MAX_MANUAL_DONATION = 100_000;
 const NOT_OPEN = {
   ended: "This campaign has ended, so it can't take new gifts.",
@@ -35,10 +33,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Campaign not found or inactive" }, { status: 404 });
   }
 
-  const role = await getMemberRole(auth, user.id, campaign.org_id);
-  if (!role || !DONATION_RECORDER_ROLES.includes(role)) {
-    return NextResponse.json({ error: "Only chapter officers can record offline donations" }, { status: 403 });
-  }
+  // Cash and checks. Card gifts go through /api/philanthropy/checkout.
+  const denied = await requirePermission(auth, String(campaign.org_id), "record_gifts");
+  if (denied?.status === 403) return NextResponse.json({ error: "Only chapter officers can record offline donations" }, { status: 403 });
+  if (denied) return denied;
 
   // The database saves the gift and the new total together, and checks the campaign's dates.
   const { data, error } = await supabase.rpc("record_offline_donation", {
