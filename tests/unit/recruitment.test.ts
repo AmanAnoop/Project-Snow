@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recruitmentNumbers, stageOf, stageRank, isRecruitmentLead, PNM_STAGES } from "@/lib/recruitment";
+import { recruitmentNumbers, stageOf, stageRank, PNM_STAGES } from "@/lib/recruitment";
 import {
   countBallots,
   parseThreshold,
@@ -58,17 +58,6 @@ describe("recruitmentNumbers", () => {
   it("rounds the acceptance rate", () => {
     const n = recruitmentNumbers([{ stage: "accepted" }, { stage: "accepted" }, { stage: "declined" }]);
     expect(n.acceptanceRate).toBe(67);
-  });
-});
-
-describe("isRecruitmentLead", () => {
-  it("is the owner, president and recruitment chair only", () => {
-    expect(isRecruitmentLead("owner")).toBe(true);
-    expect(isRecruitmentLead("president")).toBe(true);
-    expect(isRecruitmentLead("recruitment_chair")).toBe(true);
-    expect(isRecruitmentLead("social_chair")).toBe(false);
-    expect(isRecruitmentLead("general_member")).toBe(false);
-    expect(isRecruitmentLead(null)).toBe(false);
   });
 });
 

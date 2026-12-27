@@ -51,7 +51,7 @@ export const MEMBER_PUBLIC_COLUMNS = [
   "id", "org_id", "user_id", "full_name", "preferred_name", "email", "class_year",
   "graduation_year", "major", "hometown", "profile_photo_url", "membership_status",
   "role", "committees", "social_links", "jersey_number", "position", "uniform_size",
-  "is_injured", "payment_status", "attendance_rate", "forms_completed", "forms_required",
+  "is_unavailable", "payment_status", "attendance_rate", "forms_completed", "forms_required",
   "created_at", "updated_at", "bio", "pronouns", "interests", "avatar_url",
   "cover_photo_url", "linkedin_url", "instagram_url", "twitter_url",
   "profile_visibility", "sports_status",

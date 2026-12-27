@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { getMemberRole, requireAnyPermission } from "@/lib/api-org-role";
+import { denyWaiverRecording } from "@/lib/waiver-access";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -10,25 +12,15 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!can(role, "view_reports") && !can(role, "edit_roster")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, ["view_reports", "edit_roster", "manage_waivers"]);
+  if (denied) return denied;
 
   const { data, error } = await supabase
     .from("sports_waivers")
     .select("*, member_profiles(full_name)")
     .eq("org_id", orgId);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "waivers.GET" });
   return NextResponse.json(data ?? []);
 }
 
@@ -42,6 +34,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId and waiverType required" }, { status: 400 });
   }
 
+  const role = await getMemberRole(supabase, user.id, orgId);
+  if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
   let targetMemberId = memberId;
   if (!targetMemberId) {
     const { data: mp } = await supabase
@@ -53,21 +48,18 @@ export async function POST(request: Request) {
     if (!mp) return NextResponse.json({ error: "Member profile not found" }, { status: 404 });
     targetMemberId = mp.id;
   } else {
-    const { data: caller } = await supabase
-      .from("org_members")
-      .select("role")
-      .eq("org_id", orgId)
-      .eq("user_id", user.id)
-      .single();
-    const officerRoles = ["owner", "president", "vice_president", "treasurer", "secretary", "risk_manager", "captain", "coach"];
     const isSelf = await supabase
       .from("member_profiles")
       .select("id")
       .eq("id", targetMemberId)
+      .eq("org_id", orgId)
       .eq("user_id", user.id)
       .maybeSingle();
-    if (!caller || (!officerRoles.includes(caller.role) && !isSelf.data)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!isSelf.data) {
+      const denied = await denyWaiverRecording(supabase, orgId, role);
+      if (denied) return denied;
+      // Only the player signs. An officer records a paper copy, with its file, through /api/waivers/paper.
+      return NextResponse.json({ error: "Only the player can sign this waiver. To record a paper copy, add a photo or scan of it." }, { status: 400 });
     }
   }
 
@@ -86,6 +78,6 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "waivers.POST" });
   return NextResponse.json(data);
 }

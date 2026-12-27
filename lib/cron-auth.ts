@@ -2,7 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { dispatchPushForNotification } from "@/lib/push-notifications";
+import { logError } from "@/lib/api/errors";
 import { scheduledJobs } from "@/lib/launch-env";
+import { getPlatformAdminEmails } from "@/lib/platform-admin";
 
 export function isAuthorizedCronRequest(request: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -45,6 +47,31 @@ export async function refreshJobAlerts(service: SupabaseClient, now = new Date()
   }));
 }
 
+/** Tells the platform's staff about new alerts, once each: in the app, and by push where they have it on. */
+async function announceJobAlerts(service: SupabaseClient) {
+  const emails = getPlatformAdminEmails();
+  if (!emails.length) throw new Error("No platform staff are set, so nobody can be told about job alerts");
+  const { data, error } = await service.rpc("announce_scheduled_job_alerts", { p_staff_emails: emails });
+  if (error) throw error;
+  for (const alert of (data ?? []) as Array<{ title: string; user_ids: string[] }>) {
+    for (const userId of alert.user_ids) {
+      await dispatchPushForNotification(service, { userId, title: alert.title, link: "/platform-admin", type: "scheduled_job" });
+    }
+  }
+}
+
+/** The numbers in a job's answer, such as how many people it reminded. */
+function countsIn(result: object): Record<string, number> {
+  return Object.fromEntries(Object.entries(result).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
+}
+
+/** Why a run failed, in a line for the staff page. Emails and long numbers are left out, since they can be a person's. */
+export function failureText(err: unknown): string {
+  const { code, message } = (err && typeof err === "object" ? err : { message: String(err) }) as { code?: unknown; message?: unknown };
+  return [code, message || "No reason given"].filter(Boolean).join(": ")
+    .replace(/\S+@\S+/g, "[email]").replace(/\+?\d[\d ().-]{7,}\d/g, "[number]").slice(0, 300);
+}
+
 export function cronJob(
   job: string,
   run: (service: SupabaseClient) => Promise<object>,
@@ -68,21 +95,22 @@ export function cronJob(
       id = started.data.id;
       const result = await run(service);
       const { error } = await service.from("scheduled_job_runs")
-        .update({ outcome: "completed", finished_at: new Date().toISOString() }).eq("id", id);
+        .update({ outcome: "completed", finished_at: new Date().toISOString(), counts: countsIn(result) }).eq("id", id);
       if (error) throw error;
       return NextResponse.json(result);
-    } catch {
+    } catch (err) {
+      logError(`scheduled-job ${job}`, err);
       if (id) {
         await service.from("scheduled_job_runs")
-          .update({ outcome: "failed", finished_at: new Date().toISOString() }).eq("id", id);
+          .update({ outcome: "failed", finished_at: new Date().toISOString(), error: failureText(err) }).eq("id", id);
       }
-      console.error("[scheduled-job]", job, "run failed");
       return NextResponse.json({ error: "This job could not finish." }, { status: 500 });
     } finally {
       try {
         await refreshJobAlerts(service);
-      } catch {
-        console.error("[scheduled-job]", job, "status unavailable");
+        await announceJobAlerts(service);
+      } catch (err) {
+        logError(`scheduled-job ${job} alerts`, err);
       }
     }
   };
