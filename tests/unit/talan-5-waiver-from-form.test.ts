@@ -7,13 +7,13 @@ let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient(db, "user"), createServiceClient: async () => fakeClient(db, "service") }));
 const { POST } = await import("@/app/api/forms/responses/route");
 
-const send = () => POST(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ formId: "f1", responses: { a: "x" }, signature: "data:image/png;base64,x" }) }));
+const send = () => POST(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ formId: "f1", formRevision: "r1", responses: { a: "x" }, signature: "data:image/png;base64,x" }) }));
 const rows = (table: string) => db.tables[table] ?? [];
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   db = createFakeDb();
   signInAs(db, "player");
-  db.tables.forms = [{ id: "f1", org_id: ORG, type: "travel_authorization", title: "Travel" }];
+  db.tables.forms = [{ id: "f1", org_id: ORG, type: "travel_authorization", title: "Travel", revision: "r1" }];
   db.tables.member_profiles = [{ id: "p1", org_id: ORG, user_id: "u1", forms_completed: 0 }];
 });
 
