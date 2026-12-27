@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
@@ -12,6 +13,8 @@ export async function GET(request: Request) {
 
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const { data, error } = await supabase
     .from("interchapter_proposals")
@@ -36,6 +39,8 @@ export async function POST(request: Request) {
   if (!orgId || !targetOrgId || !eventName) {
     return NextResponse.json({ error: "orgId, targetOrgId, and eventName required" }, { status: 400 });
   }
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const denied = await requirePermission(supabase, orgId, "manage_events");
   if (denied) return denied;
@@ -76,6 +81,8 @@ export async function PATCH(request: Request) {
   if (!id || !orgId || !status) {
     return NextResponse.json({ error: "id, orgId, and status required" }, { status: 400 });
   }
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const denied = await requirePermission(supabase, orgId, "manage_events");
   if (denied) return denied;

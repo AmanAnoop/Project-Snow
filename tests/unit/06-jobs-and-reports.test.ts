@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => {
   const signedInClient = vi.fn();
   const inserted: Array<Record<string, unknown>> = [];
   const mockRpc = vi.fn(async (name: string) => ({
-    data: name === "mark_overdue_dues_batch" ? { marked: 0, recipients: [] } : 0,
+    data: name === "mark_overdue_charges" ? { marked: 0, recipients: [] } : 0,
     error: null,
   }));
   const from = vi.fn(() => {

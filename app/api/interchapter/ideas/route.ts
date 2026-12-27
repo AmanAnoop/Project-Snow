@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { moduleOff } from "@/app/api/interchapter/module-off";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
   if (!orgId || !title) {
     return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
   }
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const denied = await requirePermission(supabase, orgId, "manage_events");
   if (denied) return denied;
@@ -66,6 +69,8 @@ export async function PATCH(request: Request) {
 
   const { id, orgId } = await request.json();
   if (!id || !orgId) return NextResponse.json({ error: "id and orgId required" }, { status: 400 });
+  const off = await moduleOff([orgId], "interchapter");
+  if (off) return off;
 
   const { data: idea } = await supabase.from("interchapter_ideas").select("upvotes").eq("id", id).single();
   if (!idea) return NextResponse.json({ error: "Not found" }, { status: 404 });
