@@ -10,7 +10,7 @@ import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
 import {
-  Badge, Button, Card, EmptyState, ErrorState, Input,
+  Badge, Button, Card, EmptyState, ErrorState, OutOfDate, Input,
   Modal, PageHeader, PeoplePicker, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
@@ -378,6 +378,7 @@ export default function StandardsPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && cases.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       <p className="text-sm text-muted-foreground">
         Cases that name you go to another officer and aren&apos;t listed here.{" "}

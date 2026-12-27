@@ -9,7 +9,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Badge, Button, Card, EmptyState, ErrorState,
+  Badge, Button, Card, EmptyState, ErrorState, OutOfDate,
   Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
@@ -381,6 +381,7 @@ export default function ReimbursementsPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && reimbs.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <StatCard title="Pending" value={pendingCount} deltaType={pendingCount > 0 ? "down" : "neutral"} icon={<Clock size={18} />} />

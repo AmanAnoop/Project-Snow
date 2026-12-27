@@ -6,7 +6,7 @@ import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Clock, Plus, Target,
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Badge, Button, Card, CardHeader, EmptyState, ErrorState, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
+  Badge, Button, Card, CardHeader, EmptyState, ErrorState, OutOfDate, Input, Modal, PageHeader, ProgressBar, Select, StatCard,
 } from "@/components/ui";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { addDaysToKey, formatInZone } from "@/lib/datetime";
@@ -50,6 +50,7 @@ export default function StudyHoursPage() {
   const [week, setWeek] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
   const [goalInput, setGoalInput] = useState("");
   const [savingGoal, setSavingGoal] = useState(false);
   const [override, setOverride] = useState<{ memberId: string; name: string; goal: string; reason: string } | null>(null);
@@ -59,9 +60,10 @@ export default function StudyHoursPage() {
   const loadSessions = useCallback(async (oid: string) => {
     const shown: StudyHourRow[] = [];
     for (let page = 1; page <= pages.current; page++) {
-      const res = await fetch(`/api/study-hours?org_id=${encodeURIComponent(oid)}&page=${page}`);
-      if (!res.ok) {
-        void toastResponseError(res, "Couldn't load study hours");
+      const res = await fetch(`/api/study-hours?org_id=${encodeURIComponent(oid)}&page=${page}`).catch(() => null);
+      if (!res?.ok) {
+        setSessionsFailed(true);
+        if (res) void toastResponseError(res, "Couldn't load study hours");
         return false;
       }
       const data = (await res.json()) as { rows: StudyHourRow[]; hasMore: boolean; totals: SessionTotals };
@@ -71,6 +73,7 @@ export default function StudyHoursPage() {
       if (!data.hasMore) break;
     }
     setRows(shown);
+    setSessionsFailed(false);
     return true;
   }, []);
 
@@ -219,6 +222,7 @@ export default function StudyHoursPage() {
           <Button size="sm" icon={<Plus size={14} />} onClick={openLog} disabled={!isOfficer && !myMemberId}>Log hours</Button>
         }
       />
+      <OutOfDate what="This page" show={sessionsFailed || (progressFailed && progress !== null)} onRetry={refresh} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Total logged" value={totals.hours.toFixed(1)} icon={<BookOpen size={16} />} />

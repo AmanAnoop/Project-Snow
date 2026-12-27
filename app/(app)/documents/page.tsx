@@ -7,7 +7,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Button, Card, EmptyState, ErrorState, Modal,
+  Button, Card, EmptyState, ErrorState, OutOfDate, Modal,
   Input, PageHeader, SearchInput, Select, Tabs,
 } from "@/components/ui";
 import { formatDate, downloadCsv } from "@/lib/utils";
@@ -219,6 +219,7 @@ export default function DocumentsPage() {
           </div>
         }
       />
+      <OutOfDate show={failed && docs.length > 0} onRetry={() => { void (orgId && load(orgId)); }} />
 
       <div className="flex gap-2 flex-wrap items-center">
         <button
