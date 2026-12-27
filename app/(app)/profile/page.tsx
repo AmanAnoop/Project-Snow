@@ -66,6 +66,8 @@ export default function ProfilePage() {
     maxAge: "30",
   });
   const [gmPhotos, setGmPhotos] = useState<string[]>([]);
+  /** The chapter a saved GreekMatch profile belongs to; only a real move changes it. */
+  const [gmOrgId, setGmOrgId] = useState<string | null>(null);
   const [universityId, setUniversityId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -137,6 +139,7 @@ export default function ProfilePage() {
       }
 
       if (gmRes.data) {
+        setGmOrgId(String(gmRes.data.org_id ?? "") || null);
         setGmSection({
           optedIn: true,
           displayName: String(gmRes.data.display_name ?? ""),
@@ -255,7 +258,7 @@ export default function ProfilePage() {
 
     const payload = {
       user_id: userId,
-      org_id: currentOrg.org_id,
+      org_id: gmOrgId && orgRoles.some((r) => r.org_id === gmOrgId) ? gmOrgId : currentOrg.org_id,
       display_name: gmSection.displayName,
       age: gmSection.age ? parseInt(gmSection.age) : null,
       gender: gmSection.gender || null,

@@ -1,0 +1,92 @@
+-- GreekMatch: who a profile belongs to, whether it is verified and whether it
+-- is suspended are not the person's to change. A suspended profile is not
+-- shown, and cannot like or send messages. The platform team sets the
+-- suspension with the server key. Safe to run again.
+
+ALTER TABLE public.greekmatch_profiles ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+
+CREATE OR REPLACE FUNCTION public.greekmatch_protect_profile()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF NOT public.is_end_user_session() THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    -- Deleting and starting again would lift the suspension.
+    IF OLD.suspended_at IS NOT NULL THEN
+      RAISE EXCEPTION 'This profile is suspended' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.verified OR NEW.suspended_at IS NOT NULL THEN
+      RAISE EXCEPTION 'That is set by TouseOS' USING ERRCODE = '42501';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.org_members m
+      WHERE m.org_id = NEW.org_id AND m.user_id = NEW.user_id AND m.status::text = 'active') THEN
+      RAISE EXCEPTION 'Choose a chapter you belong to' USING ERRCODE = '42501';
+    END IF;
+  ELSIF NEW.verified IS DISTINCT FROM OLD.verified
+     OR NEW.suspended_at IS DISTINCT FROM OLD.suspended_at
+     OR NEW.user_id IS DISTINCT FROM OLD.user_id
+     -- The chapter changes only when the person has really moved: out of the
+     -- old one and into the new one.
+     OR (NEW.org_id IS DISTINCT FROM OLD.org_id AND NOT (
+       EXISTS (SELECT 1 FROM public.org_members m
+         WHERE m.org_id = NEW.org_id AND m.user_id = OLD.user_id AND m.status::text = 'active')
+       AND NOT EXISTS (SELECT 1 FROM public.org_members m
+         WHERE m.org_id = OLD.org_id AND m.user_id = OLD.user_id AND m.status::text NOT IN ('removed', 'pending_invite')))) THEN
+    RAISE EXCEPTION 'That is set by TouseOS' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.greekmatch_protect_profile() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_greekmatch_protect_profile ON public.greekmatch_profiles;
+CREATE TRIGGER trg_greekmatch_protect_profile BEFORE INSERT OR UPDATE OR DELETE ON public.greekmatch_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.greekmatch_protect_profile();
+
+-- A suspended profile is not an active one, which stops browsing.
+CREATE OR REPLACE FUNCTION public.greekmatch_has_active_profile(p_user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT (p_user_id = (SELECT auth.uid()) OR NOT public.is_end_user_session()) AND EXISTS (
+    SELECT 1 FROM public.greekmatch_profiles p
+    WHERE p.user_id = p_user_id AND p.is_active AND NOT p.paused AND p.suspended_at IS NULL
+  );
+$$;
+
+DROP POLICY IF EXISTS "gm_profiles_discover" ON public.greekmatch_profiles;
+CREATE POLICY "gm_profiles_discover" ON public.greekmatch_profiles FOR SELECT
+  USING (
+    is_active AND NOT paused AND suspended_at IS NULL
+    AND user_id <> auth.uid()
+    AND public.greekmatch_enabled_for(auth.uid())
+    AND public.greekmatch_has_active_profile(auth.uid())
+    AND NOT EXISTS (
+      SELECT 1 FROM public.greekmatch_blocks b
+      WHERE (b.blocker_id = auth.uid() AND b.blocked_id = greekmatch_profiles.user_id)
+         OR (b.blocker_id = greekmatch_profiles.user_id AND b.blocked_id = auth.uid())
+    )
+  );
+
+-- Blocking, reporting and passing stay open to everyone; liking does not.
+DROP POLICY IF EXISTS "gm_interactions_own" ON public.greekmatch_interactions;
+CREATE POLICY "gm_interactions_own" ON public.greekmatch_interactions FOR ALL
+  USING (actor_id = auth.uid())
+  WITH CHECK (
+    actor_id = auth.uid() AND target_id <> auth.uid() AND public.greekmatch_enabled_for(auth.uid())
+    AND (action NOT IN ('like', 'super_like') OR public.greekmatch_has_active_profile(auth.uid()))
+  );
+
+DROP POLICY IF EXISTS "gm_messages_insert" ON public.greekmatch_messages;
+CREATE POLICY "gm_messages_insert" ON public.greekmatch_messages FOR INSERT
+  WITH CHECK (
+    sender_id = auth.uid()
+    AND public.greekmatch_has_active_profile(auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM public.greekmatch_matches m
+      WHERE m.id = greekmatch_messages.match_id
+        AND (m.user_a_id = auth.uid() OR m.user_b_id = auth.uid())
+        AND NOT m.user_a_unmatched AND NOT m.user_b_unmatched
+    )
+  );
