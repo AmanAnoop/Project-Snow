@@ -88,6 +88,19 @@ describe("a photo marked do not post", () => {
     expect((await get(0)).status).toBe(404);
     expect(signed).toEqual([]);
   });
+  it.each(STATUSES)("%s: once a person in it has asked, it can't be downloaded, packed or opened by a member", async (status) => {
+    const n = STATUSES.indexOf(status);
+    const get = () => download(send("GET"), { params: Promise.resolve({ id: id(n) }) });
+    const before = (await get()).status;
+    expect(before).toBe(["do_not_post", "removed"].includes(status) ? 404 : 200);
+    db.tables.photos[n].held_for_person = true;
+    signed = [];
+    expect((await get()).status).toBe(404);
+    expect((await contentPack(send("POST", { orgId: ORG, photoIds: [id(n)] }))).status).toBe(409);
+    signInAs(db, "general_member");
+    expect((await signedUrl(send("GET", undefined, `?org_id=${ORG}&photo_id=${id(n)}`))).status).toBe(404);
+    expect(signed).toEqual([]);
+  });
   it("opens only for the people who review photos", async () => {
     const get = () => signedUrl(send("GET", undefined, `?org_id=${ORG}&photo_id=${id(1)}`));
     expect((await get()).status).toBe(200);

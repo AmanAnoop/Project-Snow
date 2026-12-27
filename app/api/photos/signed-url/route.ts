@@ -29,7 +29,7 @@ export async function GET(request: Request) {
 
   const { data: photo, error } = await supabase
     .from("photos")
-    .select("id, url, storage_path, org_id, status, is_officer_only, do_not_post")
+    .select("id, url, storage_path, org_id, status, is_officer_only, do_not_post, held_for_person")
     .eq("id", photoId)
     .eq("org_id", orgId)
     .maybeSingle();
