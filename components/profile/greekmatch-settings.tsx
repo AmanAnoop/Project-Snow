@@ -9,6 +9,8 @@ import {
 
 export interface GreekMatchFormData {
   optedIn: boolean;
+  /** Not shown to anyone until resumed. */
+  paused: boolean;
   displayName: string;
   /** yyyy-mm-dd. Saved once; `birthDateSaved` says whether it has been. */
   birthDate: string;
@@ -29,7 +31,8 @@ interface GreekMatchSettingsProps {
   onToggleInterest: (value: string) => void;
   onSave: () => void;
   onPause: () => void;
-  onOptOut: () => void;
+  onResume: () => void;
+  onDelete: () => void;
 }
 
 const GENDER_OPTIONS = ["man", "woman", "nonbinary", "prefer not to say"];
@@ -48,9 +51,10 @@ export function GreekMatchSettings({
   onToggleInterest,
   onSave,
   onPause,
-  onOptOut,
+  onResume,
+  onDelete,
 }: GreekMatchSettingsProps) {
-  const [confirmOptOut, setConfirmOptOut] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   return (
     <div className="space-y-4">
@@ -66,7 +70,7 @@ export function GreekMatchSettings({
             Meet verified Greek students across campus. 100% opt-in, privacy-first, and exclusive to your university&apos;s Greek community.
           </p>
           {form.optedIn && (
-            <Badge label="Active" color="green" className="mt-3 bg-white/20 text-white border-transparent" />
+            <Badge label={form.paused ? "Paused" : "Active"} color="green" className="mt-3 bg-white/20 text-white border-transparent" />
           )}
         </div>
       </div>
@@ -76,7 +80,7 @@ export function GreekMatchSettings({
           <Alert
             type="info"
             title="How GreekMatch works"
-            description="You'll only be shown to other opted-in Greek students. Your org chapter info is not shared beyond your org name (optional). You can pause or opt out at any time."
+            description="You'll only be shown to other opted-in Greek students. Your org chapter info is not shared beyond your org name (optional). You can pause or delete your profile at any time."
           />
           <Card>
             <CardHeader title="Set up your GreekMatch profile" description="Only visible to other opted-in Greek members" />
@@ -164,7 +168,7 @@ export function GreekMatchSettings({
             <ul className="space-y-1 text-xs">
               <li>✓ You are 18+ years old</li>
               <li>✓ Your profile will be visible to other opted-in Greek members on your campus</li>
-              <li>✓ You can pause or remove your profile at any time</li>
+              <li>✓ You can pause or delete your profile at any time</li>
               <li>✓ You will use GreekMatch respectfully and not harass other users</li>
             </ul>
           </div>
@@ -182,7 +186,7 @@ export function GreekMatchSettings({
       ) : (
         <>
           <Card>
-            <CardHeader title="Your GreekMatch profile" action={<Badge label="Active" color="green" dot />} />
+            <CardHeader title="Your GreekMatch profile" action={<Badge label={form.paused ? "Paused" : "Active"} color={form.paused ? "gray" : "green"} dot />} />
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium">Display name</label>
@@ -215,12 +219,12 @@ export function GreekMatchSettings({
               ))}
             </div>
 
-            <div className="flex gap-2 mt-5">
+            <div className="flex flex-wrap gap-2 mt-5">
               <Button onClick={onSave} loading={saving} icon={<Save size={14} />} className="flex-1 bg-rose-500 hover:bg-rose-600">
                 Save changes
               </Button>
-              <Button variant="secondary" onClick={onPause}>Pause</Button>
-              <Button variant="danger" onClick={() => setConfirmOptOut(true)}>Opt out</Button>
+              <Button variant="secondary" onClick={form.paused ? onResume : onPause}>{form.paused ? "Resume" : "Pause"}</Button>
+              <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete profile</Button>
             </div>
           </Card>
 
@@ -251,18 +255,18 @@ export function GreekMatchSettings({
       )}
 
       <Modal
-        open={confirmOptOut}
-        onClose={() => setConfirmOptOut(false)}
-        title="Opt out of GreekMatch?"
-        description="Your profile will be hidden and your matches will be archived. You can re-join anytime."
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Delete your GreekMatch profile?"
+        description="This cannot be undone. To stop being shown for a while, use Pause instead."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmOptOut(false)}>Keep my profile</Button>
-            <Button variant="danger" onClick={() => { onOptOut(); setConfirmOptOut(false); }}>Opt out</Button>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Keep my profile</Button>
+            <Button variant="danger" onClick={() => { onDelete(); setConfirmDelete(false); }}>Delete</Button>
           </>
         }
       >
-        <Alert type="warning" title="This will remove your profile from discovery and archive your current matches." />
+        <Alert type="warning" title="Your photos, profile and messages are removed and your matches end. Anything an open report needs is kept until it is closed." />
       </Modal>
     </div>
   );

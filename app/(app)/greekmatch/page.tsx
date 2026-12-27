@@ -47,6 +47,7 @@ export default function GreekMatchPage() {
   /** Each round is one page of people not yet answered. */
   const [round, setRound] = useState(0);
   const [noCampus, setNoCampus] = useState(false);
+  const [paused, setPausedState] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -67,6 +68,11 @@ export default function GreekMatchPage() {
       setMyProfile(data.myProfile as GmProfile);
       if (data.profileSuspended) {
         setProfileSuspended(true);
+        setLoading(false);
+        return;
+      }
+      if (data.paused) {
+        setPausedState(true);
         setLoading(false);
         return;
       }
@@ -182,6 +188,19 @@ export default function GreekMatchPage() {
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
           <Skeleton style={{ height: 56, width: 56, borderRadius: "50%" }} />
         </div>
+      </div>
+    );
+  }
+
+  if (paused) {
+    return (
+      <div className="max-w-sm mx-auto pt-16 px-4">
+        <EmptyState
+          icon={<Heart size={28} className="text-rose-400" />}
+          title="GreekMatch is paused"
+          description="Nobody sees your profile until you resume."
+          action={<Link href="/profile?tab=greekmatch"><Button>Resume in your profile</Button></Link>}
+        />
       </div>
     );
   }

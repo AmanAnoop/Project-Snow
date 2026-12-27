@@ -29,14 +29,17 @@ export async function GET() {
     return NextResponse.json({ myProfile: null, candidates: [], seenCount: 0, profileSuspended: false });
   }
 
-  const profileSuspended = Boolean(mine.paused || !mine.is_active || mine.suspended_at);
+  const profileSuspended = Boolean(mine.suspended_at);
+  // A person's own pause is not a suspension, and is said so.
+  const paused = Boolean(mine.paused || !mine.is_active);
 
-  if (profileSuspended) {
+  if (profileSuspended || paused) {
     return NextResponse.json({
       myProfile: mine,
       candidates: [],
       seenCount: 0,
-      profileSuspended: true,
+      profileSuspended,
+      paused,
     });
   }
 
