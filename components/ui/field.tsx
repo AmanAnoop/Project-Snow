@@ -65,7 +65,7 @@ Textarea.displayName = "Textarea";
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
-  options: Array<{ value: string; label: string }>;
+  options: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
   placeholder?: string;
 }
 
@@ -77,7 +77,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({ label,
       <select ref={ref} id={fieldId} aria-invalid={error ? true : undefined} className={cn(control, "ds-select h-11 pr-9", className)} {...props}>
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option key={opt.value} value={opt.value} disabled={opt.disabled}>
             {opt.label}
           </option>
         ))}

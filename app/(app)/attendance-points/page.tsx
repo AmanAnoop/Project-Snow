@@ -12,13 +12,15 @@ import {
   Zap,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import {
+import { Select,
   Badge,
   Button,
   Card,
   CardHeader,
   EmptyState,
   Input,
+  PeoplePicker,
+  SearchInput,
   Modal,
   PageHeader,
   ProgressBar,
@@ -70,6 +72,7 @@ export default function AttendancePointsPage() {
   const [thresholdDraft, setThresholdDraft] = useState(String(DEFAULT_ELIGIBILITY_MIN));
   const [savingThreshold, setSavingThreshold] = useState(false);
   const [leaderboardSearch, setLeaderboardSearch] = useState("");
+  const pickable = useMemo(() => members.map((m) => ({ id: m.id, name: m.full_name, src: m.profile_photo_url, detail: m.class_year ?? undefined })), [members]);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [breakdownMember, setBreakdownMember] = useState<(MemberProfile & { pts: number }) | null>(null);
 
@@ -360,22 +363,8 @@ export default function AttendancePointsPage() {
             }
           />
           <div className="flex flex-wrap gap-3 mb-4">
-            <Input
-              placeholder="Search members..."
-              value={leaderboardSearch}
-              onChange={(e) => setLeaderboardSearch(e.target.value)}
-              className="max-w-sm flex-1"
-            />
-            <select
-              className="h-9 rounded-lg border border-border bg-background px-3 text-sm"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-            >
-              <option value="">All categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+            <SearchInput placeholder="Search members" value={leaderboardSearch} onChange={setLeaderboardSearch} className="max-w-sm flex-1" />
+            <Select aria-label="Filter by category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
           </div>
           {leaderboard.length === 0 ? (
             <EmptyState icon={<Trophy size={20} />} title="No members" description="Add members to your roster first." />
@@ -461,16 +450,7 @@ export default function AttendancePointsPage() {
         }
       >
         <div className="space-y-3">
-          <select
-            className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-            value={awardForm.memberId}
-            onChange={(e) => setAwardForm({ ...awardForm, memberId: e.target.value })}
-          >
-            <option value="">Select member</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>{m.full_name}</option>
-            ))}
-          </select>
+          <PeoplePicker single label="Who earns them?" people={pickable} value={awardForm.memberId ? [awardForm.memberId] : []} onChange={(who) => setAwardForm({ ...awardForm, memberId: who[0] ?? "" })} />
           <Input
             label="Points"
             type="number"
@@ -499,16 +479,7 @@ export default function AttendancePointsPage() {
         }
       >
         <div className="space-y-3">
-          <select
-            className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-            value={deductForm.memberId}
-            onChange={(e) => setDeductForm({ ...deductForm, memberId: e.target.value })}
-          >
-            <option value="">Select member</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>{m.full_name}</option>
-            ))}
-          </select>
+          <PeoplePicker single label="Who loses them?" people={pickable} value={deductForm.memberId ? [deductForm.memberId] : []} onChange={(who) => setDeductForm({ ...deductForm, memberId: who[0] ?? "" })} />
           <Input label="Points to deduct" type="number" min={1} value={deductForm.points} onChange={(e) => setDeductForm({ ...deductForm, points: e.target.value })} />
           <Input label="Reason" value={deductForm.reason} onChange={(e) => setDeductForm({ ...deductForm, reason: e.target.value })} placeholder="Missed required event" />
         </div>

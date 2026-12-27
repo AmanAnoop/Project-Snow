@@ -8,7 +8,7 @@ import {
 import toast from "react-hot-toast";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import {
-  Alert, Badge, Button, Card, ConfirmDialog, ErrorState, Input, ProgressBar, Select, StatCard,
+  Alert, Badge, Button, Card, ConfirmDialog, ErrorState, ProgressBar, SearchInput, Select, StatCard,
 } from "@/components/ui";
 import { DEFAULT_BUDGET_CATEGORIES } from "@/lib/finance-categories";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -317,12 +317,7 @@ export function FinanceDashboard({
               ...DEFAULT_BUDGET_CATEGORIES.map((c) => ({ value: c.key, label: c.label })),
             ]}
           />
-          <Input
-            placeholder="Search merchant or amount"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="max-w-xs"
-          />
+          <SearchInput placeholder="Search merchant or amount" value={search} onChange={setSearch} className="max-w-xs" />
         </div>
         {transactions.length === 0 ? (
           <p className="text-sm text-muted-foreground">No transactions yet. Card payments show here once they are on.</p>
@@ -353,15 +348,7 @@ export function FinanceDashboard({
                       {formatCurrency(Number(t.amount))}
                     </td>
                     <td>
-                      <select
-                        className="ds-input text-xs py-1"
-                        value={t.category_key ?? "misc"}
-                        onChange={(e) => recategorize(t.id, e.target.value)}
-                      >
-                        {DEFAULT_BUDGET_CATEGORIES.map((c) => (
-                          <option key={c.key} value={c.key}>{c.label}</option>
-                        ))}
-                      </select>
+                      <Select aria-label="Category" value={t.category_key ?? "misc"} onChange={(e) => recategorize(t.id, e.target.value)} options={DEFAULT_BUDGET_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
                     </td>
                     <td><Badge label={t.source} color="gray" /></td>
                     <td>{t.status === "failed" && <Badge label="Failed" color="red" />}</td>

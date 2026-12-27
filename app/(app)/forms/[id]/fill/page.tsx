@@ -7,7 +7,7 @@ import { ArrowLeft, ClipboardList } from "lucide-react";
 import toast from "react-hot-toast";
 import { SignedFormView, type SignedForm } from "@/components/forms/signed-form-view";
 import { SignaturePad } from "@/components/forms/signature-pad";
-import { Button, Card, PageHeader } from "@/components/ui";
+import { Select, Button, Card, PageHeader } from "@/components/ui";
 import { groupFieldsByPage, isFieldVisible } from "@/lib/form-conditions";
 import { formatInZone, isPastDateKey } from "@/lib/datetime";
 import { useOrg } from "@/hooks/use-org";
@@ -249,16 +249,7 @@ export default function FillFormPage() {
                 onChange={(dataUrl) => setAnswer(field.id, dataUrl)}
               />
             ) : field.type === "select" ? (
-              <select
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                value={String(answers[field.id] ?? "")}
-                onChange={(e) => setAnswer(field.id, e.target.value)}
-              >
-                <option value="">Select...</option>
-                {field.options?.map((o) => (
-                  <option key={o} value={o}>{o}</option>
-                ))}
-              </select>
+              <Select aria-label={field.label} value={String(answers[field.id] ?? "")} onChange={(e) => setAnswer(field.id, e.target.value)} options={[{ value: "", label: "Select..." }, ...(field.options?.map((o) => ({ value: o, label: o })) ?? [])]} />
             ) : (
               <input
                 type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}

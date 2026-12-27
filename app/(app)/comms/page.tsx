@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
-import {
+import { Input, Select,
   Alert, Button, Card,
   Modal, PageHeader, SearchInput, Tabs, Textarea, useConfirm
 } from "@/components/ui";
@@ -373,15 +373,7 @@ export default function CommsPage() {
         <div className="space-y-3">
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium" htmlFor="sms-audience">Who gets it</label>
-            <select
-              id="sms-audience"
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              value={smsDraft.audience}
-              onChange={(e) => setSmsDraft({ ...smsDraft, audience: e.target.value })}
-            >
-              <option value="active">Everyone in the chapter</option>
-              {COMMS_AUDIENCES.filter((a) => a.value !== "all").map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-            </select>
+            <Select id="sms-audience" value={smsDraft.audience} onChange={(e) => setSmsDraft({ ...smsDraft, audience: e.target.value })} options={[{ value: "active", label: "Everyone in the chapter" }, ...COMMS_AUDIENCES.filter((a) => a.value !== "all").map((a) => ({ value: a.value, label: a.label }))]} />
           </div>
           <Textarea label="Message" value={smsDraft.body} onChange={(e) => setSmsDraft({ ...smsDraft, body: e.target.value })} placeholder="Chapter meeting tomorrow at 7 PM..." />
           {orgName && smsDraft.body.trim() && (
@@ -454,10 +446,7 @@ export default function CommsPage() {
           </div>
           <Textarea label="Message" placeholder="Write your announcement..." value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} className="min-h-[120px]" />
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Audience</label>
-            <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={draft.audience} onChange={(e) => setDraft({ ...draft, audience: e.target.value })}>
-              {COMMS_AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-            </select>
+            <Select label="Audience" value={draft.audience} onChange={(e) => setDraft({ ...draft, audience: e.target.value })} options={COMMS_AUDIENCES} />
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" className="rounded" checked={draft.pinned} onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })} />
@@ -476,20 +465,14 @@ export default function CommsPage() {
 
       <Modal open={scheduleOpen} onClose={() => setScheduleOpen(false)} title="Schedule message" footer={<><Button variant="secondary" onClick={() => setScheduleOpen(false)}>Cancel</Button><Button onClick={scheduleMessage} disabled={!scheduleDraft.body || !scheduleDraft.scheduledFor}>Schedule</Button></>}>
         <div className="space-y-3">
-          <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" value={scheduleDraft.channel} onChange={(e) => setScheduleDraft({ ...scheduleDraft, channel: e.target.value })}>
-            <option value="announcement">In-app announcement</option>
-            <option value="email">Email blast</option>
-            <option value="sms" disabled={twilioLive === false}>Text message</option>
-          </select>
+          <Select label="Send as" value={scheduleDraft.channel} onChange={(e) => setScheduleDraft({ ...scheduleDraft, channel: e.target.value })} options={[{ value: "announcement", label: "In-app announcement" }, { value: "email", label: "Email blast" }, { value: "sms", label: "Text message", disabled: twilioLive === false }]} />
           {scheduleDraft.channel === "sms" && twilioLive === false && (
             <Alert type="warning" title="Texting is not set up yet" description={TEXTING_OFF} />
           )}
-          <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" placeholder="Title / subject" value={scheduleDraft.title} onChange={(e) => setScheduleDraft({ ...scheduleDraft, title: e.target.value })} />
+          <Input label="Title or subject" value={scheduleDraft.title} onChange={(e) => setScheduleDraft({ ...scheduleDraft, title: e.target.value })} />
           <Textarea placeholder="Message body..." value={scheduleDraft.body} onChange={(e) => setScheduleDraft({ ...scheduleDraft, body: e.target.value })} />
-          <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" value={scheduleDraft.audience} onChange={(e) => setScheduleDraft({ ...scheduleDraft, audience: e.target.value })}>
-            {COMMS_AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-          </select>
-          <input type="datetime-local" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm" value={scheduleDraft.scheduledFor} onChange={(e) => setScheduleDraft({ ...scheduleDraft, scheduledFor: e.target.value })} />
+          <Select label="Audience" value={scheduleDraft.audience} onChange={(e) => setScheduleDraft({ ...scheduleDraft, audience: e.target.value })} options={COMMS_AUDIENCES} />
+          <Input label="Send on" type="datetime-local" value={scheduleDraft.scheduledFor} onChange={(e) => setScheduleDraft({ ...scheduleDraft, scheduledFor: e.target.value })} />
         </div>
       </Modal>
 
@@ -521,10 +504,7 @@ export default function CommsPage() {
             <input className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Chapter update - Spring Formal" value={emailDraft.subject} onChange={(e) => setEmailDraft({ ...emailDraft, subject: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Audience</label>
-            <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={emailDraft.audience} onChange={(e) => setEmailDraft({ ...emailDraft, audience: e.target.value })}>
-              {COMMS_AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-            </select>
+            <Select label="Audience" value={emailDraft.audience} onChange={(e) => setEmailDraft({ ...emailDraft, audience: e.target.value })} options={COMMS_AUDIENCES} />
           </div>
           <Textarea label="Email body" placeholder="Write your email..." value={emailDraft.body} onChange={(e) => setEmailDraft({ ...emailDraft, body: e.target.value })} className="min-h-[180px]" />
           <Alert

@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, History, Image, Download, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui";
+import { Select, Button } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { formatBytes } from "@/components/documents/document-card";
 import type { Document } from "@/types";
@@ -59,16 +59,7 @@ function DocumentRow({
       </td>
       {onMoveFolder && folders && folders.length > 0 && (
         <td>
-          <select
-            className="text-xs border border-border rounded px-2 py-1 bg-background"
-            value={doc.folder_id ?? ""}
-            onChange={(e) => onMoveFolder(doc.id, e.target.value || null)}
-          >
-            <option value="">No folder</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>{f.name}</option>
-            ))}
-          </select>
+          <Select aria-label="Folder" value={doc.folder_id ?? ""} onChange={(e) => onMoveFolder(doc.id, e.target.value || null)} options={[{ value: "", label: "No folder" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />
         </td>
       )}
       <td>
@@ -149,16 +140,7 @@ export function DocumentTable({ docs, folders, onMoveFolder, onDownload, onVersi
               </div>
             </div>
             {onMoveFolder && folders && folders.length > 0 && (
-              <select
-                className="w-full text-xs border border-border rounded px-2 py-1.5 bg-background"
-                value={doc.folder_id ?? ""}
-                onChange={(e) => onMoveFolder(doc.id, e.target.value || null)}
-              >
-                <option value="">No folder</option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>{f.name}</option>
-                ))}
-              </select>
+              <Select aria-label="Folder" value={doc.folder_id ?? ""} onChange={(e) => onMoveFolder(doc.id, e.target.value || null)} options={[{ value: "", label: "No folder" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />
             )}
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" onClick={() => onDownload(doc)}>Download</Button>

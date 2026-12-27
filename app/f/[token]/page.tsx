@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import toast from "react-hot-toast";
-import { Button, Card, Input, PageHeader } from "@/components/ui";
+import { Select, Button, Card, Input, PageHeader } from "@/components/ui";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import { formatInZone } from "@/lib/datetime";
 import { MAX_EMAIL, MAX_NAME, missingRequired, visibleFields, type PublicFormField } from "@/lib/form-public";
@@ -172,14 +172,7 @@ export default function PublicFormPage() {
                 onChange={(v) => setAnswers({ ...answers, [field.id]: v })}
               />
             ) : field.type === "select" ? (
-              <select
-                className="h-9 w-full rounded-lg border border-border px-3 text-sm"
-                value={String(answers[field.id] ?? "")}
-                onChange={(e) => setAnswers({ ...answers, [field.id]: e.target.value })}
-              >
-                <option value="">Select…</option>
-                {field.options?.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
+              <Select aria-label={field.label} value={String(answers[field.id] ?? "")} onChange={(e) => setAnswers({ ...answers, [field.id]: e.target.value })} options={[{ value: "", label: "Select…" }, ...(field.options?.map((o) => ({ value: o, label: o })) ?? [])]} />
             ) : (
               <input
                 type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
