@@ -145,7 +145,7 @@ function DoorCheckIn({ eventId }: { eventId: string }) {
             .in("membership_status", ["active", "new_member"])
             .order("full_name")
         : Promise.resolve({ data: [] }),
-      supabase.from("event_rsvps").select("*, member_profiles(full_name, profile_photo_url)").eq("event_id", eventId).order("checked_in", { ascending: true }),
+      supabase.from("event_rsvps").select("id, member_id, guest_name, status, checked_in, checked_in_at, member_profiles(full_name, profile_photo_url)").eq("event_id", eventId).order("checked_in", { ascending: true }),
       org
         ? supabase
             .from("event_pnm_invites")
@@ -166,7 +166,7 @@ function DoorCheckIn({ eventId }: { eventId: string }) {
       setEvent(ev);
       setOrgId(String(ev.org_id ?? ""));
     }
-    setAttendees((rsvpRes.data ?? []) as Attendee[]);
+    setAttendees((rsvpRes.data ?? []) as unknown as Attendee[]);
     setRoster((rosterRes.data ?? []) as RosterMember[]);
     setPnmInvites((pnmRes.data ?? []) as unknown as PnmInviteAttendee[]);
     setLoading(false);

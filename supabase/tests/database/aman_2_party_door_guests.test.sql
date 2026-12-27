@@ -80,7 +80,9 @@ SELECT lives_ok($$INSERT INTO event_guests (id, event_id, guest_name, status, pa
   'a member adds a guest');
 SELECT is((SELECT status FROM event_guests WHERE id = 'a2824000-0000-0000-0000-000000000001'), 'invited', 'a member''s guest starts invited, whatever was sent');
 SELECT is((SELECT host_user_id FROM event_guests WHERE id = 'a2824000-0000-0000-0000-000000000001'), 'a2820000-0000-0000-0000-000000000003'::uuid, 'and is the member''s own guest');
+RESET ROLE;
 SELECT ok((SELECT pass_token_hash IS NULL AND arrived_at IS NULL FROM event_guests WHERE id = 'a2824000-0000-0000-0000-000000000001'), 'a member cannot set a pass or door times');
+SET LOCAL ROLE authenticated;
 SELECT throws_ok($$INSERT INTO event_guests (event_id, guest_name) VALUES ('a2823000-0000-0000-0000-000000000001', 'Second Guest')$$,
   '42501', 'You can bring 1 guest(s) to this event.', 'a member cannot pass the guest limit');
 UPDATE event_guests SET status = 'inside' WHERE id = 'a2824000-0000-0000-0000-000000000001';
