@@ -1,11 +1,11 @@
 -- 300: recruit evaluations follow the same rule as the other recruitment
 -- tables (228): only an active member of the chapter can use them.
--- The rule is restrictive, so it holds next to whichever rule lets the person
--- in, and it works before or after 299. Safe to run twice.
+-- 299 already asks this through the permissions. This rule is restrictive, so it
+-- also holds next to any rule added later. It goes after 299. Safe to run twice.
 
 -- Whether the signed-in person is an active member of the recruit's chapter.
--- It looks the recruit up itself, because a member who is no longer an officer
--- can still see an evaluation they wrote, but not the recruit's record.
+-- It looks the recruit up itself, so the answer does not depend on who may read
+-- the recruit's record.
 CREATE OR REPLACE FUNCTION public.is_active_in_recruit_chapter(p_pnm_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.pnm_leads p
