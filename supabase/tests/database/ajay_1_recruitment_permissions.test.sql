@@ -84,6 +84,57 @@ SET LOCAL ROLE anon;
 SELECT is(pg_temp.can(NULL, ins), 'no', tbl || ': a signed-out person cannot add') FROM rules;
 SELECT is(pg_temp.can(NULL, format('SELECT 1 FROM %I', tbl)), 'no', tbl || ': or read') FROM rules;
 
+-- ── The author of an evaluation ──────────────────────────────
+-- Evaluations by 5 (social chair), 10 (now a general member) and 14 (a seat that views recruitment).
+-- 5 is also a member of the other chapter, which has a recruit of its own.
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{}', true);
+INSERT INTO org_members (org_id, user_id, role, status) VALUES ('a299bbbb-0000-0000-0000-000000000000', 'a2990000-0000-0000-0000-000000000005', 'general_member', 'active');
+INSERT INTO pnm_leads (id, org_id, full_name) VALUES ('a2994000-0000-0000-0000-000000000009', 'a299bbbb-0000-0000-0000-000000000000', 'Elsewhere');
+INSERT INTO pnm_evaluations (pnm_id, evaluator_id, comments) VALUES
+  ('a2994000-0000-0000-0000-000000000001', 'a2990000-0000-0000-0000-000000000010', 'Mine'), ('a2994000-0000-0000-0000-000000000001', 'a2990000-0000-0000-0000-000000000014', 'Mine');
+-- What person n can do with the evaluation they wrote: read, change, move to another recruit here, move to the other chapter.
+CREATE FUNCTION pg_temp.own(n int) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' ',
+    pg_temp.can(n, format('SELECT 1 FROM pnm_evaluations WHERE evaluator_id = %L', me)),
+    pg_temp.can(n, format('UPDATE pnm_evaluations SET comments = %L WHERE evaluator_id = %L', 'Changed', me)),
+    pg_temp.can(n, format('UPDATE pnm_evaluations SET pnm_id = %L WHERE evaluator_id = %L', 'a2994000-0000-0000-0000-000000000002', me)),
+    pg_temp.can(n, format('UPDATE pnm_evaluations SET pnm_id = %L WHERE evaluator_id = %L', 'a2994000-0000-0000-0000-000000000009', me)))
+  FROM (SELECT 'a2990000-0000-0000-0000-' || lpad(n::text, 12, '0') AS me) x;
+$$;
+-- Gives person n a status in the first chapter.
+CREATE FUNCTION pg_temp.set_status(n int, p_status text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{}', true);
+  UPDATE org_members SET status = p_status::member_status
+  WHERE org_id = 'a299aaaa-0000-0000-0000-000000000000' AND user_id = ('a2990000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid;
+END;
+$$;
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.own(5), 'yes yes yes no', 'an officer keeps their evaluation, within the chapter');
+SELECT is(pg_temp.own(10), 'no no no no', 'someone who can no longer open recruit records can''t open one they wrote');
+SELECT is(pg_temp.own(14), 'yes no no no', 'a seat that views recruitment reads its own');
+RESET ROLE;
+SELECT pg_temp.set_status(5, 'suspended');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.own(5), 'no no no no', 'suspended: not their own either');
+SELECT is(pg_temp.can(5, $$INSERT INTO pnm_evaluations (pnm_id, evaluator_id) VALUES ('a2994000-0000-0000-0000-000000000001', 'a2990000-0000-0000-0000-000000000005')$$), 'no', 'nor a new one');
+RESET ROLE;
+SELECT pg_temp.set_status(5, 'removed');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.own(5), 'no no no no', 'removed: the same');
+RESET ROLE;
+SELECT pg_temp.set_status(5, 'active');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.own(5), 'yes yes yes no', 'active again: it is back');
+-- The view seat ends.
+RESET ROLE;
+SELECT set_config('request.jwt.claims', '{}', true);
+UPDATE org_position_holders SET starts_on = org_today(org_id) - 30, ends_on = org_today(org_id) WHERE user_id IN ('a2990000-0000-0000-0000-000000000013', 'a2990000-0000-0000-0000-000000000014');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.own(14), 'no no no no', 'an ended seat no longer opens the evaluation its holder wrote');
+SELECT is(pg_temp.can(13, 'SELECT 1 FROM pnm_evaluations'), 'no', 'or anyone else''s');
+
 -- ── Every role, so none is missed ────────────────────────────
 -- Person 10 takes each role in turn.
 RESET ROLE;

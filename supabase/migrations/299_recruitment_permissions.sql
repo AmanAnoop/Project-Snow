@@ -4,10 +4,13 @@
 -- Three permissions write down what officer roles can already do. They come from
 -- a role only. A seat uses "View recruitment records" or "Manage recruitment".
 --   edit_recruits             recruit records, texts and event invites; reading
---                             connections and matches; your own evaluations
+--                             connections and matches; the evaluations you wrote
 --   edit_recruit_connections  who knows which recruit
 --   edit_recruit_matches      suggested matches and their log
--- Everyone's evaluations stay with manage_recruitment. Bid votes are unchanged.
+-- Everyone's evaluations stay with manage_recruitment. The author of one needs
+-- to be able to open recruit records in that recruit's chapter now, like anyone
+-- else: to read it, to change it, and for the recruit it is moved to.
+-- Bid votes are unchanged.
 -- Safe to run twice.
 INSERT INTO public.permissions (key, label, sensitive, delegable) VALUES
   ('edit_recruits', 'Open and update recruit records', true, false),
@@ -76,9 +79,9 @@ BEGIN
       format(v_recruit, 'pnm_relationships', $p$public.has_permission(p.org_id, 'edit_recruit_connections') OR public.has_permission(p.org_id, 'manage_recruitment')$p$),
       format(v_recruit, 'pnm_relationships', $p$public.has_permission(p.org_id, 'edit_recruit_connections') OR public.has_permission(p.org_id, 'manage_recruitment')$p$)),
     ('pnm_evaluations',
-      'evaluator_id = (SELECT auth.uid()) OR ' || format(v_recruit, 'pnm_evaluations', replace(v_manage, 'org_id', 'p.org_id')),
+      format(v_recruit, 'pnm_evaluations', replace(v_manage || ' OR (pnm_evaluations.evaluator_id = (SELECT auth.uid()) AND (' || v_read || '))', '(org_id', '(p.org_id')),
       '(evaluator_id IS NULL OR evaluator_id = (SELECT auth.uid())) AND ' || format(v_recruit, 'pnm_evaluations', replace(v_edit, 'org_id', 'p.org_id')),
-      'evaluator_id = (SELECT auth.uid()) OR ' || format(v_recruit, 'pnm_evaluations', replace(v_manage, 'org_id', 'p.org_id')),
+      format(v_recruit, 'pnm_evaluations', replace(v_manage || ' OR (pnm_evaluations.evaluator_id = (SELECT auth.uid()) AND (' || v_edit || '))', '(org_id', '(p.org_id')),
       NULL)
   ) AS v(tbl, reads, adds, changes, removes) LOOP
     EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (%s)', t.tbl || '_select', t.tbl, t.reads);
