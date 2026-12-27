@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { hasAnyPermission } from "@/lib/api-org-role";
+import { hasAnyPermission } from "@/app/api/events/permission-check";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 import type { SupabaseClient } from "@supabase/supabase-js";
 

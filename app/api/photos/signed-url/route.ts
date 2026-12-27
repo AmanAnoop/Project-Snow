@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasAnyPermission } from "@/lib/api-org-role";
+import { hasAnyPermission } from "@/app/api/events/permission-check";
 import { isHeldBack, photoDisplayUrl } from "@/lib/photo-access";
 import { createClient } from "@/lib/supabase/server";
 

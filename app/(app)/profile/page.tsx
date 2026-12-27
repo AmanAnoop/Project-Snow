@@ -381,6 +381,7 @@ export default function ProfilePage() {
 
       {tab === "privacy" && (
         <PrivacySettings
+            orgId={orgId}
           profileVisibility={form.profileVisibility}
           onChange={(visibility) => setForm({ ...form, profileVisibility: visibility })}
           onSave={saveProfile}

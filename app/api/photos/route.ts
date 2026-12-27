@@ -47,7 +47,6 @@ export async function GET(request: Request) {
       .select("id, url, storage_path, caption, uploader_name, created_at, status, album_id")
       .eq("org_id", orgId)
       .in("status", OFFERED_FOR_POSTS)
-      .not("do_not_post", "is", true)
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
