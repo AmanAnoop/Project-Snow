@@ -38,5 +38,27 @@ DO $$ BEGIN PERFORM pg_temp.sign_in(1); END $$;
 UPDATE nme_modules SET is_hidden = false WHERE id = 'a3501000-0000-0000-0000-000000000002';
 SELECT is((SELECT is_required FROM nme_modules WHERE id = 'a3501000-0000-0000-0000-000000000002'), true, 'shown again, it is required as before');
 
+-- A required lesson, made optional while hidden, then shown: optional. And back again.
+RESET ROLE;
+INSERT INTO member_profiles (id, org_id, user_id, full_name, email) VALUES
+  ('a3502000-0000-0000-0000-000000000002', 'a350aaaa-0000-0000-0000-000000000000', 'a3500000-0000-0000-0000-000000000002', 'M', 'p350-2@test.local') ON CONFLICT DO NOTHING;
+INSERT INTO nme_progress (org_id, member_id, module_id, completed)
+SELECT 'a350aaaa-0000-0000-0000-000000000000', id, 'a3501000-0000-0000-0000-000000000002', true FROM member_profiles
+WHERE org_id = 'a350aaaa-0000-0000-0000-000000000000' AND user_id = 'a3500000-0000-0000-0000-000000000002';
+SET LOCAL ROLE authenticated;
+UPDATE nme_modules SET is_hidden = true WHERE id = 'a3501000-0000-0000-0000-000000000002';
+UPDATE nme_modules SET title = 'Two, edited' WHERE id = 'a3501000-0000-0000-0000-000000000002';
+SELECT is((SELECT required_when_shown FROM nme_modules WHERE id = 'a3501000-0000-0000-0000-000000000002'), true, 'editing something else keeps the saved requirement');
+UPDATE nme_modules SET is_required = false WHERE id = 'a3501000-0000-0000-0000-000000000002';
+UPDATE nme_modules SET is_hidden = false WHERE id = 'a3501000-0000-0000-0000-000000000002';
+SELECT is((SELECT is_required FROM nme_modules WHERE id = 'a3501000-0000-0000-0000-000000000002'), false, 'made optional while hidden, it is shown as optional');
+UPDATE nme_modules SET is_hidden = true WHERE id = 'a3501000-0000-0000-0000-000000000002';
+UPDATE nme_modules SET is_required = true WHERE id = 'a3501000-0000-0000-0000-000000000002';
+SELECT is((SELECT is_required FROM nme_modules WHERE id = 'a3501000-0000-0000-0000-000000000002'), false, 'still not required while hidden');
+UPDATE nme_modules SET is_hidden = false WHERE id = 'a3501000-0000-0000-0000-000000000002';
+SELECT is((SELECT is_required FROM nme_modules WHERE id = 'a3501000-0000-0000-0000-000000000002'), true, 'and required once shown');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM nme_progress WHERE module_id = 'a3501000-0000-0000-0000-000000000002' AND completed), 1::bigint, 'progress is kept throughout');
+
 SELECT * FROM finish();
 ROLLBACK;

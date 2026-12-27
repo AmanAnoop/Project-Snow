@@ -14,6 +14,7 @@ interface ModuleRow {
   is_required: boolean;
   order_index: number;
   is_hidden?: boolean;
+  required_when_shown?: boolean | null;
   quiz_questions?: QuizQuestion[];
 }
 
@@ -62,7 +63,8 @@ export function NmeModuleEditor({
       title: mod.title,
       description: mod.description ?? "",
       content: mod.content ?? "",
-      isRequired: mod.is_required,
+      // A hidden lesson counts as optional; show the choice that applies when it is shown.
+      isRequired: mod.is_hidden ? (mod.required_when_shown ?? mod.is_required) : mod.is_required,
       orderIndex: mod.order_index,
       quizQuestions: (mod.quiz_questions ?? []).map((q) => ({
         question: q.question,
@@ -171,7 +173,7 @@ export function NmeModuleEditor({
               <div className="flex-1 min-w-[11rem]">
                 <p className="font-medium text-sm">{mod.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  {mod.is_hidden ? "Hidden from members" : mod.is_required ? "Required" : "Optional"}
+                  {mod.is_hidden ? `Hidden from members · ${mod.required_when_shown ? "required" : "optional"} when shown` : mod.is_required ? "Required" : "Optional"}
                   {(mod.quiz_questions?.length ?? 0) > 0 ? ` · ${mod.quiz_questions!.length} quiz Q` : ""}
                 </p>
               </div>

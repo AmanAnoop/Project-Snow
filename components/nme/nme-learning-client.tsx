@@ -19,6 +19,7 @@ interface Module {
   is_required: boolean;
   order_index: number;
   is_hidden: boolean;
+  required_when_shown?: boolean | null;
   quiz_questions: QuizQuestion[];
 }
 
@@ -50,6 +51,7 @@ export function NmeLearningClient({ orgId }: { orgId: string }) {
         is_required: Boolean(m.is_required),
         order_index: Number(m.order_index ?? 0),
         is_hidden: Boolean(m.is_hidden),
+        required_when_shown: (m.required_when_shown ?? null) as boolean | null,
         quiz_questions: (m.quiz_questions ?? []) as QuizQuestion[],
       })));
       setCompletedIds(new Set((data.completedModuleIds ?? []) as string[]));
