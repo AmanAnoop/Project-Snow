@@ -77,8 +77,55 @@ SELECT is(pg_temp.totals(), '88850.00 40250.00 48600.00 18300.00 318 123 98 125.
 RESET ROLE;
 GRANT SELECT ON before TO service_role;
 SET LOCAL ROLE service_role;
-SELECT is((SELECT concat_ws(' ', (n.payments_received - b.payments_received)::numeric(12,2), (n.donations_received - b.donations_received)::numeric(12,2)) FROM platform_money_totals() n, before b),
-  '40420.00 12.50', 'the platform''s totals cover both chapters, part payments included');
+SELECT is((SELECT concat_ws(' ', (n.applied_to_charges - b.applied_to_charges)::numeric(12,2), (n.late_fees_received - b.late_fees_received)::numeric(12,2), (n.donations_received - b.donations_received)::numeric(12,2)) FROM platform_money_totals() n, before b),
+  '40420.00 0.00 12.50', 'the platform''s totals cover both chapters, part payments included');
+RESET ROLE;
+
+-- ── Late fees: money received, but not part of the charge ────
+-- One charge in this chapter, $100 with a $25 late fee, paid and refunded through the real steps.
+INSERT INTO payments (id, org_id, member_id, amount, late_fee, status, due_date) VALUES ('a3204000-0000-0000-0000-000000000001', 'a320aaaa-0000-0000-0000-000000000000', 'a3201000-0000-0000-0000-000000000000', 100, 25, 'overdue', '2020-09-15');
+INSERT INTO payment_checkouts (id, org_id, payment_id, purpose, provider, mode, account_id, amount_cents, late_fee_cents, status, checkout_id)
+VALUES ('a3205000-0000-0000-0000-000000000001', 'a320aaaa-0000-0000-0000-000000000000', 'a3204000-0000-0000-0000-000000000001', 'dues', 'stripe', 'test', 'acct_p320', 12500, 2500, 'open', 'cs_p320');
+-- What was applied to the charge, the chapter's late fees, and how far the platform's two numbers moved.
+CREATE FUNCTION pg_temp.fees() RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' ', (SELECT paid_amount FROM payments WHERE id = 'a3204000-0000-0000-0000-000000000001')::numeric(12,2),
+    org_late_fees_received('a320aaaa-0000-0000-0000-000000000000')::numeric(12,2),
+    (n.applied_to_charges - b.applied_to_charges - 40420)::numeric(12,2), (n.late_fees_received - b.late_fees_received)::numeric(12,2))
+  FROM platform_money_totals() n, before b;
+$$;
+CREATE TEMP TABLE refund (id uuid);
+GRANT ALL ON refund TO service_role;
+SET LOCAL ROLE service_role;
+SELECT is(pg_temp.fees(), '0.00 0.00 0.00 0.00', 'nothing is received before it is paid');
+SELECT record_checkout_payment('a3205000-0000-0000-0000-000000000001', 'cs_p320', 'pi_p320', 12500);
+SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'paying $125 puts $100 on the charge and $25 in late fees');
+INSERT INTO refund SELECT (start_payment_refund('a320aaaa-0000-0000-0000-000000000000', 'a3204000-0000-0000-0000-000000000001', NULL, true, NULL, NULL) ->> 'refund_id')::uuid;
+SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'a refund on its way changes nothing');
+SELECT finish_payment_refund(id, false) FROM refund;
+SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'nor does one that failed');
+UPDATE payment_receipts SET status = 'disputed' WHERE payment_id = 'a3204000-0000-0000-0000-000000000001' AND kind = 'payment';
+SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'or a dispute, until it is refunded');
+UPDATE payment_receipts SET status = 'cleared' WHERE payment_id = 'a3204000-0000-0000-0000-000000000001' AND kind = 'payment';
+SELECT finish_payment_refund(id, true, 're_p320') FROM refund;
+SELECT is(pg_temp.fees(), '0.00 0.00 0.00 0.00', 'a finished refund takes back both');
+RESET ROLE;
+
+CREATE FUNCTION pg_temp.reads(n integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.act_as(n);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    v := public.org_late_fees_received('a320aaaa-0000-0000-0000-000000000000')::integer::text;
+  EXCEPTION WHEN OTHERS THEN v := SQLSTATE; END;
+  RESET ROLE;
+  RETURN v;
+END;
+$$;
+SELECT is(pg_temp.reads(1), '0', 'the treasurer reads the late fees');
+SELECT is(pg_temp.reads(n), '42501', who || ' can''t') FROM (VALUES (2, 'a member'), (3, 'a suspended treasurer'), (4, 'another chapter''s owner')) AS p(n, who);
+SET LOCAL ROLE anon;
+SELECT throws_ok($$SELECT org_late_fees_received('a320aaaa-0000-0000-0000-000000000000')$$, '42501', NULL, 'nor can someone signed out');
 RESET ROLE;
 
 SELECT * FROM finish();

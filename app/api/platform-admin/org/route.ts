@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { dbError } from "@/lib/api/errors";
-import { loadDuesTotals } from "@/lib/finance-totals";
+import { loadCampaignGiving, loadDuesTotals } from "@/lib/finance-totals";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import { isPlatformAdminUser } from "@/lib/platform-admin";
 import {
   isMissingPlatformPlanColumn,
@@ -20,20 +21,24 @@ export async function GET(request: Request) {
 
   const service = await createServiceClient();
 
-  const [orgRes, membersRes, eventsRes, incidentsRes, dues, campaignsRes] = await Promise.all([
-    service.from("organizations").select("*").eq("id", orgId).single(),
-    service.from("member_profiles").select("id, membership_status").eq("org_id", orgId),
+  const reads = Promise.all([
+    service.from("organizations").select("*").eq("id", orgId).maybeSingle(),
+    fetchAllRows<{ id: string; membership_status: string }>(() => service.from("member_profiles").select("id, membership_status").eq("org_id", orgId)),
     service.from("events").select("id, title, starts_at, status").eq("org_id", orgId).order("starts_at", { ascending: false }).limit(5),
     service.from("incident_reports").select("id, severity, status, created_at").eq("org_id", orgId).order("created_at", { ascending: false }).limit(5),
-    loadDuesTotals(service, orgId).catch((error: unknown) => ({ error })),
-    service.from("philanthropy_campaigns").select("title, raised_amount, goal_amount, is_active").eq("org_id", orgId),
+    loadDuesTotals(service, orgId),
+    loadCampaignGiving(service, orgId),
   ]);
-
-  if (orgRes.error || !orgRes.data) {
-    return NextResponse.json({ error: "Organization not found" }, { status: 404 });
+  let loaded;
+  try {
+    loaded = await reads;
+  } catch (err) {
+    return dbError(err, { where: "platform-admin.org.GET", fallback: "Couldn't load this chapter. Try again." });
   }
-
-  if ("error" in dues) return dbError(dues.error, { where: "platform-admin.org.dues" });
+  const [orgRes, membersRes, eventsRes, incidentsRes, dues, { raised, campaigns }] = loaded;
+  const failed = orgRes.error ?? membersRes.error ?? eventsRes.error ?? incidentsRes.error;
+  if (failed) return dbError(failed, { where: "platform-admin.org.GET", fallback: "Couldn't load this chapter. Try again." });
+  if (!orgRes.data) return NextResponse.json({ error: "Organization not found" }, { status: 404 });
 
   const members = membersRes.data ?? [];
 
@@ -48,11 +53,11 @@ export async function GET(request: Request) {
       events: eventsRes.data?.length ?? 0,
       openIncidents: (incidentsRes.data ?? []).filter((i) => i.status === "open").length,
       duesCollected: dues.collected,
-      philanthropyRaised: (campaignsRes.data ?? []).reduce((s, c) => s + Number(c.raised_amount ?? 0), 0),
+      philanthropyRaised: raised,
     },
     recentEvents: eventsRes.data ?? [],
     recentIncidents: incidentsRes.data ?? [],
-    campaigns: campaignsRes.data ?? [],
+    campaigns,
   });
 }
 
@@ -89,7 +94,7 @@ export async function PATCH(request: Request) {
   if (isMissingPlatformPlanColumn(error) && (platformPlan !== undefined || platformPlanStatus !== undefined)) {
     return NextResponse.json({ error: PLATFORM_PLAN_MIGRATION_HINT }, { status: 503 });
   }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "platform-admin.org.PATCH" });
 
   await service.from("audit_logs").insert({
     org_id: orgId,

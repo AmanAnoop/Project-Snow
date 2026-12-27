@@ -1,14 +1,42 @@
--- 320: money totals across every chapter, for the platform's own pages.
+-- 320: money received, for a chapter's budget and for the platform's own pages.
 --
--- Added up in the database, so no row is left out however many there are.
--- Money received is what was really paid, part payments included and refunds
--- taken off. Server only: the admin routes check who is asking first.
--- Additive, safe to run twice.
+-- A charge's paid_amount is what was applied to it: refunds are taken off, and
+-- a late fee is not in it. The late fee is on the receipt. So:
+--
+--   money received = applied to charges + late fees paid - late fees refunded
+--
+-- Both are added up in the database, so no row is left out however many there
+-- are. Additive, safe to run twice.
+
+-- Late fees a chapter has kept. For the people who see its budget or payments, and the server.
+CREATE OR REPLACE FUNCTION public.org_late_fees_received(p_org_id uuid)
+RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF (SELECT auth.uid()) IS NOT NULL
+     AND NOT (public.has_permission(p_org_id, 'view_payments') OR public.has_permission(p_org_id, 'manage_payments') OR public.has_permission(p_org_id, 'manage_budget')) THEN
+    RAISE EXCEPTION 'You don''t have permission to see this chapter''s money.' USING ERRCODE = '42501';
+  END IF;
+  RETURN (
+    SELECT COALESCE(sum(CASE r.kind WHEN 'refund' THEN -r.late_fee_cents ELSE r.late_fee_cents END), 0) / 100.0
+    FROM public.payment_receipts r
+    -- A disputed payment still counts until it is refunded, like the charge it paid.
+    WHERE r.org_id = p_org_id AND r.payment_id IS NOT NULL AND r.late_fee_cents > 0
+      AND (r.status = 'cleared' OR (r.kind = 'payment' AND r.status = 'disputed')));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.org_late_fees_received(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.org_late_fees_received(uuid) TO authenticated, service_role;
+
+-- Every chapter together. Server only: the admin routes check who is asking first.
 CREATE OR REPLACE FUNCTION public.platform_money_totals()
-RETURNS TABLE (payments_received numeric, donations_received numeric)
+RETURNS TABLE (applied_to_charges numeric, late_fees_received numeric, donations_received numeric)
 LANGUAGE sql STABLE SET search_path = '' AS $$
   SELECT
     (SELECT COALESCE(sum(p.paid_amount), 0) FROM public.payments p),
+    (SELECT COALESCE(sum(CASE r.kind WHEN 'refund' THEN -r.late_fee_cents ELSE r.late_fee_cents END), 0) / 100.0
+     FROM public.payment_receipts r
+     WHERE r.payment_id IS NOT NULL AND r.late_fee_cents > 0
+       AND (r.status = 'cleared' OR (r.kind = 'payment' AND r.status = 'disputed'))),
     (SELECT COALESCE(sum(d.amount), 0) FROM public.donations d);
 $$;
 REVOKE ALL ON FUNCTION public.platform_money_totals() FROM PUBLIC, anon, authenticated;

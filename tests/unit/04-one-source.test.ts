@@ -3,9 +3,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMoneyDb, moneyClient, ORG, ORG2, rows, seedReadyChapter, type MoneyDb } from "./04-fake-db";
 
 let db: MoneyDb;
+const state = vi.hoisted(() => ({ provider: null as unknown }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => moneyClient(db), createServiceClient: async () => moneyClient(db) }));
+vi.mock("@/lib/notifications", () => ({ createNotification: async () => ({ error: null }) }));
+vi.mock("@/lib/budget-auto-sync", () => ({ triggerBudgetSyncForOrg: async () => {} }));
+vi.mock("@/lib/payments/provider", () => ({ getPaymentProvider: () => state.provider, loadPaymentProvider: async () => state.provider }));
 
-import { loadBankSpending, loadDuesTotals, loadMemberDues, loadMoneyLedger, loadPlatformMoney } from "@/lib/finance-totals";
+import { applyBudgetSync } from "@/lib/budget-sync";
+import { loadBankSpending, loadCampaignGiving, loadDuesTotals, loadMemberDues, loadMoneyLedger, loadPlatformMoney } from "@/lib/finance-totals";
+import { openDuesCheckout } from "@/lib/payments/checkout";
+import { PretendProvider } from "@/lib/payments/pretend";
+import { settleCheckout } from "@/lib/payments/settle";
+import { POST as refundRoute } from "@/app/api/payments/refund/route";
 import { GET as budgetLedger } from "@/app/api/budget/ledger/route";
 import { GET as dashboard } from "@/app/api/finance/dashboard/route";
 import { GET as summary } from "@/app/api/finance/summary/route";
@@ -26,6 +35,7 @@ const EXPECTED = {
   charged: 88_850, collected: 40_250, outstanding: 48_600, overdueAmount: 18_300, overdueCharges: 318,
   membersOwing: 123, membersOverdue: 98, unappliedCredit: 125, collectionRate: 45,
 };
+/** Applied to charges. No late fee has been paid yet. */
 const RECEIVED = 40_375;
 const AMOUNTS = [250, 50, 30, 20];
 const TITLES = ["dues", "social_fees", "housing", "merchandise"];
@@ -102,9 +112,79 @@ describe("148 members, two semesters and more than 1,000 charges", () => {
 
   it("the platform's two pages count the same money, over every chapter", async () => {
     rows(db, "payments").push({ id: "other", org_id: ORG2, member_id: null, amount: 80, paid_amount: 45, status: "partial" });
-    expect(await loadPlatformMoney(client())).toEqual({ paymentsReceived: RECEIVED + 45, donationsReceived: 1310 });
+    expect(await loadPlatformMoney(client())).toEqual({ appliedToCharges: RECEIVED + 45, lateFees: 0, paymentsReceived: RECEIVED + 45, donationsReceived: 1310 });
     expect(await body(await adminStats())).toMatchObject({ paymentsVolume: RECEIVED + 45, donationsRaised: 1310 });
     expect((await body(await adminUsage())).paymentsVolumeAllTime).toBe(RECEIVED + 45);
+  });
+});
+
+describe("a late fee", () => {
+  const LATE = "44444444-4444-4444-8444-444444444499";
+  let provider: PretendProvider;
+  const totals = async () => {
+    const [dues, ledger, platform] = [await loadDuesTotals(client(), ORG), await loadMoneyLedger(client(), ORG), await loadPlatformMoney(client())];
+    return {
+      collected: dues.collected - EXPECTED.collected,
+      applied: ledger.appliedToCharges - RECEIVED, lateFees: ledger.lateFees, received: ledger.totalCollected - RECEIVED - 1300,
+      platform: platform.paymentsReceived - RECEIVED, platformFees: platform.lateFees,
+    };
+  };
+  const refund = (extra: object = {}) => refundRoute(new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ orgId: ORG, paymentId: LATE, stripeRefund: true, ...extra }) }));
+  const budgetLine = async () => {
+    await applyBudgetSync(client(), ORG, "b1");
+    return rows(db, "budget_lines").find((l) => l.category === "Late fees")?.actual ?? null;
+  };
+  beforeEach(async () => {
+    provider = new PretendProvider({ acct_alpha: { chargesEnabled: true, detailsSubmitted: true } });
+    state.provider = provider;
+    // $100 due long ago, with a $25 late fee, paid by card: $125 comes in and $100 goes to the charge.
+    rows(db, "payments").push({ id: LATE, org_id: ORG, member_id: id("m", 0), amount: 100, paid_amount: 0, late_fee: 25, status: "pending", due_date: "2020-09-15", created_at: "2020-08-20T00:00:00Z" });
+    db.tables.budgets = [{ id: "b1", org_id: ORG, event_id: null, budget_lines: rows(db, "budget_lines") }];
+    const opened = await openDuesCheckout(client(), provider, { paymentId: LATE, returnPath: "/payments" });
+    if (!opened.ok) throw new Error(opened.error);
+    provider.pay(opened.checkoutId);
+    await settleCheckout(client(), provider, opened.checkoutId);
+  });
+
+  it("is money received, but not dues collected", async () => {
+    expect(await totals()).toEqual({ collected: 100, applied: 100, lateFees: 25, received: 125, platform: 125, platformFees: 25 });
+    expect((await body(await budgetLedger(get()))).ledger.incomeByLine).toContainEqual({ line: "Late fees", amount: 25 });
+    expect((await body(await adminStats())).paymentsVolume).toBe(RECEIVED + 125);
+    expect((await body(await adminUsage())).paymentsVolumeAllTime).toBe(RECEIVED + 125);
+    expect(await budgetLine()).toBe(25);
+  });
+
+  it("goes back with a full refund, in every total", async () => {
+    expect(await budgetLine()).toBe(25);
+    expect((await refund()).status).toBe(200);
+    expect(provider.refunds[0].amountCents).toBe(12500);
+    expect(await totals()).toEqual({ collected: 0, applied: 0, lateFees: 0, received: 0, platform: 0, platformFees: 0 });
+    expect(await budgetLine()).toBe(0);
+  });
+
+  it("stays when only part of the charge is refunded", async () => {
+    expect((await refund({ amount: 40 })).status).toBe(200);
+    expect(await totals()).toMatchObject({ applied: 60, lateFees: 25, received: 85, platform: 85 });
+  });
+
+  it("still counts while its refund is pending", async () => {
+    provider.holdRefunds = true;
+    expect((await refund()).status).toBe(202);
+    expect(await totals()).toMatchObject({ applied: 100, lateFees: 25, received: 125, platform: 125 });
+  });
+});
+
+describe("campaign totals", () => {
+  beforeEach(() => {
+    db.tables.philanthropy_campaigns = Array.from({ length: 1100 }, (_, n) => ({ id: id("c", n), org_id: ORG, title: `Drive ${n}`, raised_amount: 0.1, goal_amount: 5, is_active: true }));
+  });
+
+  it("count every campaign, the same on the budget and on the platform page", async () => {
+    expect(await loadCampaignGiving(client(), ORG)).toMatchObject({ raised: 110 });
+    expect((await loadMoneyLedger(client(), ORG)).philanthropyCampaigns).toBe(110);
+    const chapter = await body(await adminOrg(get()));
+    expect(chapter.stats.philanthropyRaised).toBe(110);
+    expect(chapter.campaigns).toHaveLength(1100);
   });
 });
 
@@ -126,7 +206,12 @@ describe("money spent from the bank account", () => {
 describe("a read that fails is an error, never a smaller total", () => {
   it.each([
     ["payments.select", [() => dashboard(get()), () => budgetLedger(get()), () => adminOrg(get())]],
-    ["philanthropy_campaigns.select", [() => budgetLedger(get())]],
+    ["philanthropy_campaigns.select", [() => budgetLedger(get()), () => adminOrg(get())]],
+    ["member_profiles.select", [() => adminOrg(get())]],
+    ["events.select", [() => adminOrg(get())]],
+    ["incident_reports.select", [() => adminOrg(get())]],
+    ["organizations.select", [() => adminOrg(get())]],
+    ["rpc.org_late_fees_received", [() => budgetLedger(get())]],
     ["reimbursements.select", [() => budgetLedger(get())]],
     ["finance_transactions.select", [() => dashboard(get())]],
     ["rpc.platform_money_totals", [() => adminStats(), () => adminUsage()]],

@@ -13,13 +13,19 @@ import { fetchAllRows } from "@/lib/supabase/paging";
  * | ----------------------------------- | ---------------- |
  * | Charged, collected, owed, overdue   | loadDuesTotals   |
  * | The same for each member            | loadMemberDues   |
- * | Received, reimbursed, donated       | loadMoneyLedger  |
+ * | Received, reimbursed                | loadMoneyLedger  |
+ * | Donated                             | loadCampaignGiving |
  * | Spent from the bank account         | loadBankSpending |
  * | All chapters together               | loadPlatformMoney |
  *
- * "Collected" and "received" differ by the credit nobody owes against yet:
- * received = collected + unappliedCredit. A payment plan changes when a charge
- * is paid, never how much, so plans are in none of these.
+ * "Collected" is how much of what was charged is covered. "Received" is how
+ * much money came in. A late fee is not part of the charge, so:
+ *
+ *   applied to charges = collected + unappliedCredit
+ *   received           = applied to charges + late fees - late fees refunded
+ *
+ * A payment plan changes when a charge is paid, never how much, so plans are
+ * in none of these.
  */
 
 /**
@@ -36,12 +42,15 @@ export async function loadMemberDues(supabase: SupabaseClient, orgId: string): P
 }
 
 /**
- * Money in and out as the budget shows it: payments received by category,
+ * Money in and out as the budget shows it: payments by category, late fees,
  * donations, and reimbursements that are paid or approved and waiting.
+ * `totalCollected` is everything received.
  */
 export async function loadMoneyLedger(supabase: SupabaseClient, orgId: string): Promise<FinanceLedger> {
   return (await loadFinanceLedger(supabase, orgId)).ledger;
 }
+
+export { loadCampaignGiving } from "@/lib/finance-campaigns";
 
 export interface BankSpending {
   total: number;
@@ -67,7 +76,11 @@ export async function loadBankSpending(supabase: SupabaseClient, orgId: string, 
 }
 
 export interface PlatformMoney {
-  /** Everything paid on charges, part payments included, refunds taken off. */
+  /** Paid on charges, part payments included, refunds taken off. */
+  appliedToCharges: number;
+  /** Late fees paid, less any refunded. */
+  lateFees: number;
+  /** Both together: the money that came in from payments. */
   paymentsReceived: number;
   donationsReceived: number;
 }
@@ -76,6 +89,7 @@ export interface PlatformMoney {
 export async function loadPlatformMoney(service: SupabaseClient): Promise<PlatformMoney> {
   const { data, error } = await service.rpc("platform_money_totals").single();
   if (error) throw error;
-  const row = data as { payments_received: number | string; donations_received: number | string };
-  return { paymentsReceived: Number(row.payments_received), donationsReceived: Number(row.donations_received) };
+  const row = data as Record<"applied_to_charges" | "late_fees_received" | "donations_received", number | string>;
+  const [appliedToCharges, lateFees] = [Number(row.applied_to_charges), Number(row.late_fees_received)];
+  return { appliedToCharges, lateFees, paymentsReceived: cents(appliedToCharges + lateFees), donationsReceived: Number(row.donations_received) };
 }

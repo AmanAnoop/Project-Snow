@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadCampaignGiving } from "@/lib/finance-campaigns";
 import { fetchAllRows } from "@/lib/supabase/paging";
 
 export interface PaymentRow {
@@ -87,6 +88,9 @@ export const PAYMENT_INCOME_LINE: Record<string, string> = {
   other: "Other income",
 };
 
+/** Late fees are on the receipt, not in a charge's paid amount, so they have their own line. */
+export const LATE_FEE_LINE = "Late fees";
+
 export const DEFAULT_INCOME_LINES = [
   "Chapter dues",
   "National dues",
@@ -149,7 +153,12 @@ export function aggregateReimbursementExpenses(reimbs: ReimbursementRow[]): {
 export interface FinanceLedger {
   incomeByLine: Array<{ line: string; amount: number }>;
   expenseByLine: Array<{ line: string; amount: number }>;
+  /** Everything received: applied to charges, late fees and donations. */
   totalCollected: number;
+  /** The part applied to charges, after refunds. */
+  appliedToCharges: number;
+  /** Late fees paid, less any refunded. */
+  lateFees: number;
   totalPaidReimbursements: number;
   approvedReimbursementsUnpaid: number;
   philanthropyCampaigns: number;
@@ -161,8 +170,11 @@ export function buildFinanceLedger(
   payments: PaymentRow[],
   reimbs: ReimbursementRow[],
   philanthropyRaised = 0,
+  lateFees = 0,
 ): FinanceLedger {
   const incomeMap = aggregatePaymentIncome(payments);
+  const appliedToCharges = [...incomeMap.values()].reduce((sum, amount) => sum + amount, 0);
+  if (lateFees > 0) incomeMap.set(LATE_FEE_LINE, lateFees);
   if (philanthropyRaised > 0) {
     incomeMap.set(
       "Philanthropy & donations",
@@ -193,6 +205,8 @@ export function buildFinanceLedger(
     incomeByLine,
     expenseByLine,
     totalCollected: Math.round(totalCollected * 100) / 100,
+    appliedToCharges: Math.round(appliedToCharges * 100) / 100,
+    lateFees,
     totalPaidReimbursements: Math.round(paidTotal * 100) / 100,
     approvedReimbursementsUnpaid: Math.round(approvedUnpaid * 100) / 100,
     philanthropyCampaigns: philanthropyRaised,
@@ -203,18 +217,19 @@ export function buildFinanceLedger(
 
 /** The chapter's money in and out, with the rows it was made from. Reads every row, or throws. */
 export async function loadFinanceLedger(supabase: SupabaseClient, orgId: string) {
-  const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
+  const [paymentsRes, { raised: philanthropyRaised }, reimbsRes, lateFeesRes] = await Promise.all([
     fetchAllRows<PaymentWithItem>(() => supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId)),
-    fetchAllRows<{ id: string; raised_amount: number | string | null }>(() => supabase.from("philanthropy_campaigns").select("id, raised_amount").eq("org_id", orgId)),
+    loadCampaignGiving(supabase, orgId),
     fetchAllRows<ReimbursementRow & { id: string }>(() => supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId)),
+    supabase.rpc("org_late_fees_received", { p_org_id: orgId }),
   ]);
   if (paymentsRes.error) throw paymentsRes.error;
-  if (campaignsRes.error) throw campaignsRes.error;
+  if (lateFeesRes.error) throw lateFeesRes.error;
   if (reimbsRes.error) throw reimbsRes.error;
   const payments = normalizePaymentsForLedger(paymentsRes.data);
   const reimbursements: ReimbursementRow[] = reimbsRes.data;
-  const philanthropyRaised = campaignsRes.data.reduce((sum, c) => sum + Number(c.raised_amount ?? 0), 0);
-  return { ledger: buildFinanceLedger(payments, reimbursements, philanthropyRaised), payments, reimbursements, philanthropyRaised };
+  const lateFees = Number(lateFeesRes.data ?? 0);
+  return { ledger: buildFinanceLedger(payments, reimbursements, philanthropyRaised, lateFees), payments, reimbursements, philanthropyRaised, lateFees };
 }
 
 type BudgetLineRow = {
@@ -244,7 +259,7 @@ export async function applyBudgetSync(
   if (!budget) throw new Error("Budget not found");
 
   // Throws when a read fails: saving totals made from part of the rows would be worse than not syncing.
-  const { ledger, payments, reimbursements: allReimbs, philanthropyRaised } = await loadFinanceLedger(supabase, orgId);
+  const { ledger, payments, reimbursements: allReimbs, philanthropyRaised, lateFees } = await loadFinanceLedger(supabase, orgId);
   const eventId = (budget as { event_id?: string | null }).event_id ?? null;
 
   const budgetLineIds = new Set(((budget.budget_lines ?? []) as Array<{ id: string }>).map((l) => l.id));
@@ -269,7 +284,8 @@ export async function applyBudgetSync(
     actual: number,
     description: string,
   ) {
-    if (actual <= 0 && type === "expense" && !category.includes("approved")) {
+    // A refunded late fee takes its line back to zero too.
+    if (actual <= 0 && (category === LATE_FEE_LINE || (type === "expense" && !category.includes("approved")))) {
       const existing = lines.find((l) => l.category === category && l.type === type);
       if (existing && Number(existing.actual) > 0) {
         await supabase.from("budget_lines").update({ actual: 0 }).eq("id", existing.id);
@@ -312,6 +328,7 @@ export async function applyBudgetSync(
   for (const [lineName, amount] of incomeMap.entries()) {
     await upsertLine(lineName, "income", amount, "Synced from Payments module");
   }
+  if (!eventId) await upsertLine(LATE_FEE_LINE, "income", lateFees, "Late fees paid with card payments");
 
   await upsertLine("Reimbursements (paid)", "expense", paidTotal, "Synced from paid reimbursements");
   // Lines that reimbursements were filed against carry their own spend.
