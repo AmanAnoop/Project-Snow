@@ -108,7 +108,7 @@ export function RecruitmentLinksPanel({ orgName, joinSlug }: RecruitmentLinksPan
             <QrCode size={16} /> QR for tabling
           </p>
           <p className="text-xs text-muted-foreground mt-1">
-            Print for {orgName} events. Leads flow into PNM CRM with campaign tracking.
+            Print for {orgName} events. Everyone who signs up shows up in Recruitment, with the link they used.
           </p>
         </div>
       </div>
