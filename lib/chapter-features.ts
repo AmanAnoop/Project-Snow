@@ -50,7 +50,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     building("meals", "Meals", "Say who is eating, and see the menu."),
   ] },
   { name: "Safe Rides", features: [
-    building("safe_rides", "Safe Rides", "Anyone at an event gets a sober ride home, without an account."),
+    ready("safe_rides", "Safe Rides", "Anyone at an event gets a sober ride home by scanning a code, without an account.",
+      "Open rides for an event, approve drivers, and watch every car and who is waiting.", "At least one approved driver for the night, and a pickup address."),
   ] },
   { name: "Parties, shifts and safety", features: [
     building("party_door", "Guest list and door", "Bring guests with a pass."),

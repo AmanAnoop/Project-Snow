@@ -117,6 +117,7 @@ describe("the list", () => {
     expect(refusesChange("greekmatch", true)).toMatch(/safety review/);
     expect(refusesChange("meals", true)).toMatch(/isn't built yet/);
     expect(refusesChange("short_menu", true)).toBeNull();
+    expect(refusesChange("safe_rides", true)).toBeNull();
   });
 });
 
