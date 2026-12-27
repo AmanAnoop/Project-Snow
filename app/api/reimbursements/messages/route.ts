@@ -5,7 +5,7 @@ import { dbError } from "@/lib/api/errors";
 import { orgRoute, uuid } from "@/lib/api/org-route";
 
 /**
- * The short thread on a reimbursement that needs info (#294, migration 302).
+ * The short thread on a reimbursement that needs info (#294, migration 304).
  * The database decides who reads it: the requester, and people who can see
  * chapter payments. Only the requester answers; an officer's question is
  * saved when they send the request back.

@@ -1,4 +1,4 @@
--- "Needs info" is a short thread (migration 302). Run with: supabase test db
+-- "Needs info" is a short thread (migration 304). Run with: supabase test db
 -- People: 1 treasurer, 2 Sam (asks for money back), 3 general member, 4 social chair, 5 suspended treasurer, 6 another chapter's owner, 7 president.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;

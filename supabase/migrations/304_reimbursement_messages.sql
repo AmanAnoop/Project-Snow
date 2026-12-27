@@ -1,4 +1,4 @@
--- 302: "Needs info" on a reimbursement is a short thread (#294).
+-- 304: "Needs info" on a reimbursement is a short thread (#294).
 --   * reimbursement_messages: what officers asked and what the requester
 --     answered. Read by the requester and by people who can see chapter
 --     payments. Nobody writes to it directly.
