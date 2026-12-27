@@ -8,7 +8,7 @@ import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
   Button, Card, EmptyState, ErrorState, Modal,
-  Input, PageHeader, SearchInput, Select, Tabs, useConfirm, OutOfDate,
+  Input, PageHeader, SearchInput, Select, Tabs, useConfirm, ProgressBar, OutOfDate,
 } from "@/components/ui";
 import { formatDate, downloadCsv } from "@/lib/utils";
 import type { Document } from "@/types";
@@ -17,6 +17,8 @@ import { DocumentTable } from "@/components/documents/document-table";
 import { DocumentVersionHistory } from "@/components/documents/document-version-history";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useOrg } from "@/hooks/use-org";
+import { uploadToStorage } from "@/lib/client/upload";
+import { refusalFor } from "@/lib/upload-rules";
 
 const CATEGORIES = [
   "General", "Bylaws & governance", "Risk & compliance",
@@ -40,6 +42,7 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -125,23 +128,15 @@ export default function DocumentsPage() {
     setUploading(true);
     setUploadError(null);
 
-    const path = `${orgId}/${Date.now()}-${selectedFile.name}`;
-    let stored: { path: string } | null = null;
-    try {
-      const { data, error: storageErr } = await supabase.storage
-        .from("documents")
-        .upload(path, selectedFile, { upsert: false });
-      if (storageErr) {
-        setUploadError(storageErr.message);
-        setUploading(false);
-        return;
-      }
-      stored = data;
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+    setUploadPercent(0);
+    const path = `${orgId}/${Date.now()}-${selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const sent = await uploadToStorage(supabase, "documents", path, selectedFile, setUploadPercent).catch(() => null);
+    if (!sent?.ok) {
+      setUploadError(sent?.error ?? "The upload didn't finish. Try again.");
       setUploading(false);
       return;
     }
+    const stored = sent.data;
 
     const res = await fetch("/api/documents", {
       method: "POST",
@@ -150,7 +145,7 @@ export default function DocumentsPage() {
         orgId,
         title: uploadForm.title,
         category: uploadForm.category,
-        storagePath: stored!.path,
+        storagePath: stored.path,
         url: null,
         fileSizeBytes: selectedFile.size,
         mimeType: selectedFile.type,
@@ -162,9 +157,7 @@ export default function DocumentsPage() {
     setUploading(false);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (stored?.path) {
-        await supabase.storage.from("documents").remove([stored.path]);
-      }
+      await supabase.storage.from("documents").remove([stored.path]);
       setUploadError(data.error ?? "Failed to save document");
       return;
     }
@@ -318,12 +311,16 @@ export default function DocumentsPage() {
             ) : (
               <div>
                 <p className="text-sm font-medium text-foreground">Click to select a file</p>
-                <p className="text-xs text-muted-foreground">PDF, Word, Excel, images up to 50MB</p>
+                <p className="text-xs text-muted-foreground">PDF, Word, Excel, text, JPG or PNG, up to 50 MB</p>
               </div>
             )}
             <input ref={fileRef} type="file" className="hidden" onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = "";
               if (file) {
+                const refusal = refusalFor(file, "document");
+                setUploadError(refusal && `${file.name}: ${refusal}`);
+                if (refusal) return;
                 setSelectedFile(file);
                 if (!uploadForm.title) setUploadForm((f) => ({ ...f, title: file.name.replace(/\.[^.]+$/, "") }));
               }
@@ -349,6 +346,7 @@ export default function DocumentsPage() {
             ]}
           />
 
+          {uploading && <ProgressBar value={uploadPercent} label={selectedFile?.name ?? "Uploading"} />}
           {uploadError && (
             <p className="type-small" style={{ color: "var(--color-error)" }} role="alert">{uploadError}</p>
           )}

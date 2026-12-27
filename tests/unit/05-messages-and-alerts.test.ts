@@ -291,6 +291,35 @@ describe("chapter texts: one message to each audience", () => {
   });
 });
 
+describe("when consent to texts can't be looked up", () => {
+  it("a scheduled message stops, stays ready, and goes to everyone once when it can", async () => {
+    const { client, db } = fixture();
+    db.scheduled_messages.push({
+      id: "msg-wait", org_id: ORG, channel: "sms", title: null, body: "Hi", audience: ["active"],
+      created_by: "u-owner", scheduled_for: new Date(Date.now() - 1000).toISOString(), status: "scheduled", is_emergency: false,
+    });
+    const s = senders();
+    const reached: string[] = [];
+    let up = false;
+    s.sendText.mockImplementation(async (to: string) => {
+      if (!up) return { sid: "", status: "try_again", error: "x" } as never;
+      reached.push(to);
+      return { sid: `SM-${to}`, status: "queued" };
+    });
+    const run = () => processDueScheduledMessages(client, { deps: { textConfigured: () => true, inQuietHours: async () => false, sendText: s.sendText }, batchSize: 3 });
+    await run();
+    // One batch finds out. It doesn't go round and round.
+    expect(s.sendText.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(db.scheduled_messages[0].status).toBe("sending");
+    expect(new Set(db.message_deliveries.filter((d) => d.status !== "skipped").map((d) => d.status))).toEqual(new Set(["queued"]));
+    up = true;
+    await run();
+    expect(reached).toHaveLength(EXPECTED_TEXTED.active.length + 1);
+    expect(new Set(reached).size).toBe(reached.length);
+    expect(db.scheduled_messages[0].status).toBe("sent");
+  });
+});
+
 describe("audience lists", () => {
   it("the officers email list includes every chair", async () => {
     const { client } = fixture();

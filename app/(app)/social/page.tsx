@@ -18,7 +18,12 @@ import { PrComplianceHistory } from "@/components/social/pr-compliance-history";
 import { LoadMore } from "@/components/social/load-more";
 import { PhotoPreview } from "@/components/social/photo-preview";
 import { useAlbumPhotos, type AlbumView } from "@/hooks/use-album-photos";
+import { UploadList } from "@/components/uploads/upload-list";
 import { useOrg } from "@/hooks/use-org";
+import { useUploads } from "@/hooks/use-uploads";
+import { mutate } from "@/lib/client/mutate";
+import { preparePhoto } from "@/lib/client/prepare-photo";
+import { sendWithProgress } from "@/lib/client/upload";
 import { orgTerms } from "@/lib/terminology";
 import { DoNotPostPanel } from "@/components/social/do-not-post-panel";
 import { PhotoPeopleDialog } from "@/components/social/photo-people-dialog";
@@ -50,7 +55,7 @@ function SocialPageContent() {
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [generatedCaption, setGeneratedCaption] = useState("");
   const [generatingCaption, setGeneratingCaption] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
+  const uploads = useUploads<{ orgId: string; albumId: string }>({ kind: "photo", prepare: preparePhoto, send: sendPhoto });
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [peopleOf, setPeopleOf] = useState<Photo | null>(null);
@@ -130,40 +135,34 @@ function SocialPageContent() {
     toast.success(`Photo marked as ${status.replace("_", " ")}`);
   }
 
+  // An upload can finish after another album was opened. Only the album it went to is loaded again.
+  const openAlbum = useRef<{ id: string | null; reload: () => Promise<void> }>({ id: null, reload: album.reload });
+  openAlbum.current = { id: selectedAlbum?.id ?? null, reload: album.reload };
+  function reloadIfOpen(albumId: string) {
+    if (openAlbum.current.id === albumId) void openAlbum.current.reload();
+  }
+
+  // Goes by where the photo was picked, never by what is open now.
+  async function sendPhoto(file: File, { orgId: photoOrg, albumId }: { orgId: string; albumId: string }, onProgress: (percent: number) => void) {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("org_id", photoOrg);
+    const stored = await sendWithProgress<{ storagePath: string }>("/api/photos/upload", body, onProgress);
+    if (!stored.ok) throw new Error(stored.error);
+    const saved = await mutate("/api/photos", { body: { orgId: photoOrg, albumId, storagePath: stored.data.storagePath } }, { silent: true, failure: "The photo wasn't saved. Try again." });
+    if (!saved.ok) throw new Error(saved.error);
+  }
+
   async function uploadPhotos(files: FileList) {
     if (!orgId || !selectedAlbum) return;
+    const target = { orgId, albumId: selectedAlbum.id };
+    const { saved } = await uploads.add(Array.from(files), target, selectedAlbum.title);
+    if (saved > 0) reloadIfOpen(target.albumId);
+  }
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      setUploadProgress(Math.round(((i + 1) / files.length) * 100));
-      const body = new FormData();
-      body.append("file", file);
-      body.append("org_id", orgId);
-
-      const upRes = await fetch("/api/photos/upload", { method: "POST", body });
-      const upData = await upRes.json().catch(() => ({}));
-      if (!upRes.ok) {
-        toast.error((upData as { error?: string }).error ?? `Failed to upload ${file.name}`);
-        continue;
-      }
-
-      const postRes = await fetch("/api/photos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orgId,
-          albumId: selectedAlbum.id,
-          storagePath: (upData as { storagePath: string }).storagePath,
-        }),
-      });
-      if (!postRes.ok) {
-        toast.error((await postRes.json().catch(() => ({}))).error ?? `Failed to save ${file.name}`);
-      }
-    }
-
-    setUploadProgress(0);
-    void album.reload();
-    toast.success(`${files.length} photo${files.length > 1 ? "s" : ""} uploaded`);
+  async function retryPhoto(id: string) {
+    const went = await uploads.retry(id);
+    if (went) reloadIfOpen(went.albumId);
   }
 
   async function exportContentPack() {
@@ -290,16 +289,16 @@ function SocialPageContent() {
         ref={fileRef}
         type="file"
         multiple
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="hidden"
-        onChange={(e) => e.target.files && uploadPhotos(e.target.files)}
+        onChange={(e) => {
+          if (e.target.files?.length) void uploadPhotos(e.target.files);
+          // The same file can be picked again after it was refused.
+          e.target.value = "";
+        }}
       />
 
-      {uploadProgress > 0 && (
-        <div className="w-full h-1.5 bg-surface-2 rounded-full">
-          <div className="h-full bg-greek-500 rounded-full transition-all" style={{ width: `${uploadProgress}%` }} />
-        </div>
-      )}
+      <UploadList items={uploads.items} onRetry={(id) => { void retryPhoto(id); }} onClear={uploads.clear} />
 
       {orgId && <ActivePhotoPrompts orgId={orgId} />}
 

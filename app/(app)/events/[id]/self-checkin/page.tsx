@@ -43,7 +43,7 @@ export default function SelfCheckInPage() {
 
   return (
     <div className="max-w-md mx-auto py-8 px-4 space-y-4">
-      <Link href={`/events/${eventId}`} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href={`/events/${eventId}`} className="ds-tap inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ChevronLeft size={16} />
         Back to event
       </Link>
@@ -70,9 +70,7 @@ export default function SelfCheckInPage() {
             <XCircle size={48} className="text-red-500 mx-auto" />
             <h1 className="text-xl font-bold text-foreground">Couldn&apos;t check in</h1>
             <p className="text-sm text-muted-foreground">{message}</p>
-            <Link href={`/events/${eventId}`}>
-              <Button variant="secondary">Back to event</Button>
-            </Link>
+            <Button asChild variant="secondary"><Link href={`/events/${eventId}`}>Back to event</Link></Button>
           </>
         )}
       </Card>
