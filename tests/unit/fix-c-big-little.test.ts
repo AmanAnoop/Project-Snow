@@ -31,6 +31,13 @@ describe("uneven groups", () => {
     expect(r.without).toEqual([]);
   });
 
+  it("with no new members, gives nobody both roles: three make one pair and one left over", () => {
+    const r = suggestPairs([person("a"), person("b"), person("c")], []);
+    expect(r.suggestions).toHaveLength(1);
+    const paired = [r.suggestions[0].big.id, r.suggestions[0].little.id];
+    expect(r.without.map((m) => m.id)).toEqual(["a", "b", "c"].filter((id) => !paired.includes(id)));
+  });
+
   it("never pairs two new members while there are any", () => {
     expect(pairs(suggestPairs([fresh("x"), fresh("y")], []))).toEqual([]);
   });

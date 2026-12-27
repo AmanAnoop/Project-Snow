@@ -73,15 +73,16 @@ export function suggestPairs<T extends Candidate>(members: T[], matches: Pair[])
   };
 
   const suggestions: typeof options = [];
-  const usedBig = new Set<string>();
+  // One set for both roles: a suggestion uses up both people.
+  const used = new Set<string>();
   for (const option of options) {
     const { big, little } = option;
-    if (usedBig.has(big.id) || suggestions.some((s) => s.little.id === little.id) || above(little.id, big.id)) continue;
+    if (used.has(big.id) || used.has(little.id) || above(little.id, big.id)) continue;
     suggestions.push(option);
-    usedBig.add(big.id);
+    used.add(big.id);
+    used.add(little.id);
     bigOf.set(little.id, big.id);
   }
-  const without = littles.filter((l) => !bigOf.has(l.id));
-  // With no new members, someone who was just made a big isn't waiting for one.
-  return { suggestions, without: anyNew ? without : without.filter((l) => !usedBig.has(l.id)) };
+  const without = littles.filter((l) => !bigOf.has(l.id) && !used.has(l.id));
+  return { suggestions, without };
 }
