@@ -31,14 +31,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "orgId, title, and teams required" }, { status: 400 });
   }
 
+  // Results are told apart by name, so each name must be one team's.
+  const list = (teams as unknown[]).map((t) => String(t).trim()).filter(Boolean);
+  if (list.length < 2 || new Set(list).size !== list.length || list.some((t) => t === "TBD" || t === "BYE")) {
+    return NextResponse.json({ error: "Give at least two teams, each with its own name. TBD and BYE can't be used." }, { status: 400 });
+  }
+
   const type = (bracketType ?? "single_elimination") as BracketType;
-  const rounds = buildBracket(type, teams as string[]);
+  const rounds = buildBracket(type, list);
 
   const { data, error } = await supabase.from("tournament_brackets").insert({
     org_id: orgId,
     event_id: eventId || null,
     title,
-    bracket_data: { type, teams, rounds },
+    bracket_data: { type, teams: list, rounds },
     status: "active",
   }).select().single();
 
