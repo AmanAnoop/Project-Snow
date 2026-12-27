@@ -18,9 +18,12 @@ vi.mock("@/lib/supabase/server", () => {
     rpc: async (name: string, args: unknown) => (state.rpcs.push([name, args]), { data: 2, error: null }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      q.select = q.eq = q.order = () => q;
+      let after = false;
+      q.select = q.eq = q.order = q.limit = () => q;
+      // The second page of a full read is empty.
+      q.gt = () => ((after = true), q);
       q.maybeSingle = async () => ({ data: { settings: {} }, error: null });
-      q.then = (done: (v: unknown) => void) => done({ data: table === "pnm_leads" ? state.leads : [], error: null });
+      q.then = (done: (v: unknown) => void) => done({ data: table === "pnm_leads" && !after ? state.leads : [], error: null });
       return q;
     },
   };
@@ -42,15 +45,15 @@ describe("closing out rush", () => {
   it("takes archived recruits off the active list, and shows them in the closeout panel", async () => {
     expect(await names()).toEqual(["now"]);
     const panel = await (await get()).json();
-    expect([panel.on, panel.removeContacts, panel.active, panel.archived.map((l: { id: string }) => l.id)]).toEqual([true, false, 1, ["old"]]);
+    expect([panel.on, panel.removeContacts, panel.activeIds, panel.archived.map((l: { id: string }) => l.id)]).toEqual([true, false, ["now"], ["old"]]);
   });
 
   it("archives, restores and saves the retention choice", async () => {
-    await post({ action: "closeout" });
+    await post({ action: "closeout", pnmIds: ["now"], removeContacts: false });
     await post({ action: "restore", pnmId: "old" });
     await post({ action: "retention", removeContacts: true });
     expect(state.rpcs).toEqual([
-      ["pnm_closeout", { p_org_id: "o1" }],
+      ["pnm_closeout", { p_org_id: "o1", p_pnm_ids: ["now"], p_remove_contacts: false }],
       ["pnm_restore", { p_org_id: "o1", p_pnm_id: "old" }],
       ["set_recruit_retention", { p_org_id: "o1", p_remove_contacts: true }],
     ]);
@@ -58,15 +61,22 @@ describe("closing out rush", () => {
 
   it("does nothing while the switch is off, and hides no one", async () => {
     state.on = false;
-    expect((await post({ action: "closeout" })).status).toBe(403);
+    expect((await post({ action: "closeout", pnmIds: ["now"], removeContacts: false })).status).toBe(403);
     expect((await (await get()).json())).toEqual({ on: false });
     expect(await names()).toEqual(["now", "old"]);
     expect(state.rpcs).toEqual([]);
   });
 
+  it("closes nothing unless the list and the contact choice are both confirmed", async () => {
+    expect((await post({ action: "closeout" })).status).toBe(400);
+    expect((await post({ action: "closeout", pnmIds: ["now"] })).status).toBe(400);
+    expect((await post({ action: "closeout", removeContacts: true })).status).toBe(400);
+    expect(state.rpcs).toEqual([]);
+  });
+
   it("is only for those who manage recruitment", async () => {
     state.allowed = false;
-    expect((await post({ action: "closeout" })).status).toBe(403);
+    expect((await post({ action: "closeout", pnmIds: ["now"], removeContacts: false })).status).toBe(403);
     expect((await get()).status).toBe(403);
     expect(state.rpcs).toEqual([]);
   });
