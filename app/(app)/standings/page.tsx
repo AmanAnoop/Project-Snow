@@ -5,11 +5,12 @@ import { Plus } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
-import { Button, Input, Modal, PageHeader } from "@/components/ui";
+import { Button, Input, Modal, PageHeader, useConfirm } from "@/components/ui";
 import { LeagueStandings } from "@/components/sports/league-standings";
 import { computeStandings, type StandingsSummary } from "@/lib/sports-standings";
 
 export default function StandingsPage() {
+  const confirm = useConfirm();
   const { orgId } = useOrg();
   const [standings, setStandings] = useState<StandingsSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +53,7 @@ export default function StandingsPage() {
   }
 
   async function deleteGame(id: string) {
-    if (!orgId || !confirm("Remove this game result?")) return;
+    if (!orgId || !(await confirm({ title: "Remove this result?", description: "The standings are worked out again without it.", confirmLabel: "Remove result", danger: true }))) return;
     await fetch(`/api/sports/standings?id=${id}`, { method: "DELETE" });
     load(orgId);
   }

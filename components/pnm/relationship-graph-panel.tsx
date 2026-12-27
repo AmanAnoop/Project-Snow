@@ -117,7 +117,7 @@ export function RelationshipGraphPanel({ orgId, pnm, members }: RelationshipGrap
   if (!pnm) {
     return (
       <Card>
-        <EmptyState icon={<GitBranch size={20} />} title="Select a PNM" description="See who in the chapter knows this recruit." />
+        <EmptyState icon={<GitBranch size={20} />} title="Select a recruit" description="See who in the chapter knows this recruit." />
       </Card>
     );
   }
@@ -128,7 +128,7 @@ export function RelationshipGraphPanel({ orgId, pnm, members }: RelationshipGrap
     <Card>
       <CardHeader
         title="Relationship graph"
-        description="Who knows this PNM — referral paths and follow-up owner"
+        description="Who knows this recruit — referral paths and follow-up owner"
         icon={<GitBranch size={16} />}
         action={
           <Button size="sm" variant="secondary" loading={loading} onClick={() => load()}>
@@ -147,7 +147,7 @@ export function RelationshipGraphPanel({ orgId, pnm, members }: RelationshipGrap
       )}
 
       {rows.length === 0 && !loading ? (
-        <EmptyState title="No connections logged" description="Add brothers who know this PNM or accept a suggestion below." />
+        <EmptyState title="No connections logged" description="Add brothers who know this recruit or accept a suggestion below." />
       ) : (
         <div className="space-y-2 mb-4">
           {rows.map((r) => {

@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   filters: [] as unknown[],
   officerOf: ["b"] as string[],
   refuse: false,
+  sent: [] as unknown[],
   rows: [{ id: "2" }, { id: "1" }],
 }));
 
@@ -16,12 +17,20 @@ vi.mock("@/app/api/interchapter/module-off", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "me" } } }) },
-    rpc: async (_name: string, args: { p_org_id: string }) => ({ data: state.officerOf.includes(args.p_org_id), error: null }),
+    rpc: async (name: string, args: { p_org_id: string }) => {
+      if (name === "send_workspace_message") {
+        state.sent.push(args);
+        return { data: null, error: state.refuse ? { code: "42501", message: "rls" } : null };
+      }
+      return { data: state.officerOf.includes(args.p_org_id), error: null };
+    },
     from(table: string) {
       let inserted = false;
+      let first = 0;
       const q: Record<string, unknown> = {};
       const keep = (...args: unknown[]) => { state.filters.push(args); return q; };
       q.select = q.limit = () => q;
+      q.range = (a: number) => { first = a; return q; };
       q.eq = q.in = q.order = keep;
       q.update = () => q;
       q.insert = (row: Record<string, unknown>) => { inserted = true; state.inserts.push({ table, ...row }); return q; };
@@ -31,7 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
         : { data: {}, error: state.refuse ? { code: "42501", message: "rls" } : null });
       q.then = (done: (v: unknown) => void) => done(inserted
         ? { error: state.refuse ? { code: "42501", message: "rls" } : null }
-        : { data: [...state.rows], error: null });
+        : { data: state.rows.slice(first), error: null });
       return q;
     },
   }),
@@ -42,7 +51,7 @@ import { PATCH } from "@/app/api/interchapter/workspaces/route";
 
 const patch = () => PATCH(new Request("http://t.test/api", { method: "PATCH", body: JSON.stringify({ id: "w1", chatMessage: "hello" }) }));
 
-beforeEach(() => Object.assign(state, { inserts: [], filters: [], officerOf: ["b"], refuse: false }));
+beforeEach(() => Object.assign(state, { inserts: [], filters: [], officerOf: ["b"], refuse: false, sent: [] }));
 
 describe("the conversation between two chapters", () => {
   it("is what either of the two sent to the other, newest hundred, oldest first", async () => {
@@ -53,11 +62,10 @@ describe("the conversation between two chapters", () => {
     expect(state.filters).toContainEqual(["created_at", { ascending: false }]);
   });
 
-  it("gets a workspace message once, from the writer's own chapter", async () => {
+  it("gets a workspace message through the one database step", async () => {
     expect((await patch()).status).toBe(200);
-    const sent = state.inserts.filter((row) => row.table === "messages");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ org_id: "b", recipient_org_id: "a", audience: "interchapter", thread_id: "interchapter:a:b" });
+    expect(state.sent).toEqual([{ p_workspace_id: "w1", p_sender_name: "Officer", p_message: "hello" }]);
+    expect(state.inserts).toEqual([]);
   });
 
   it("does not report success when the message was refused", async () => {

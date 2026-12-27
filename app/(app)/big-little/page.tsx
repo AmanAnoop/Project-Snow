@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Heart, Plus, RefreshCw, Star, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
+import { compatibility, suggestPairs } from "@/lib/recruitment-big-little";
 import { useOrg } from "@/hooks/use-org";
 import {
   Avatar,
@@ -73,37 +74,6 @@ export default function BigLittlePage() {
     if (orgId) load(orgId);
   }, [orgId, load]);
 
-  function computeMatchScore(big: MemberProfile, little: MemberProfile): number {
-    let score = 0;
-    // Shared interests
-    const bigInterests = (big as MemberProfile & { interests?: string[] }).interests ?? [];
-    const littleInterests = (little as MemberProfile & { interests?: string[] }).interests ?? [];
-    const sharedInterests = bigInterests.filter((i) => littleInterests.includes(i));
-    score += sharedInterests.length * 10;
-    // Same major
-    if (big.major && little.major && big.major.toLowerCase() === little.major.toLowerCase()) score += 15;
-    // Same hometown
-    if (big.hometown && little.hometown && big.hometown.toLowerCase() === little.hometown.toLowerCase()) score += 10;
-    if (big.class_year && little.class_year && big.class_year === little.class_year) score += 8;
-    return Math.min(100, score);
-  }
-
-  function generateSuggestions(): Array<{ big: MemberProfile; little: MemberProfile; score: number }> {
-    const bigs = activeMembers.filter((m) => !matchedBigIds.has(m.id));
-    const newMembers = activeMembers.filter((m) => !matchedLittleIds.has(m.id));
-    const suggestions: Array<{ big: MemberProfile; little: MemberProfile; score: number }> = [];
-
-    for (const little of newMembers.slice(0, 5)) {
-      const scored = bigs
-        .filter((big) => big.id !== little.id)
-        .map((big) => ({ big, little, score: computeMatchScore(big, little) }));
-      scored.sort((a, b) => b.score - a.score);
-      if (scored.length > 0) suggestions.push(scored[0]);
-    }
-
-    return suggestions.sort((a, b) => b.score - a.score);
-  }
-
   async function createMatch() {
     if (!orgId || !selectedBig || !selectedLittle) return;
     if (selectedBig === selectedLittle) {
@@ -112,7 +82,7 @@ export default function BigLittlePage() {
     }
     const big = members.find((m) => m.id === selectedBig);
     const little = members.find((m) => m.id === selectedLittle);
-    const score = big && little ? computeMatchScore(big, little) : null;
+    const score = big && little ? compatibility(big, little).score : null;
 
     const res = await fetch("/api/big-little/matches", {
       method: "POST",
@@ -159,7 +129,7 @@ export default function BigLittlePage() {
   const matchedBigIds = new Set(matches.map((m) => m.big_id));
   const matchedLittleIds = new Set(matches.map((m) => m.little_id));
 
-  const suggestions = suggestMode ? generateSuggestions() : [];
+  const { suggestions, without } = suggestMode ? suggestPairs(members, matches) : { suggestions: [], without: [] };
   const confirmed = matches.filter((m) => m.status === "confirmed").length;
   const revealed = matches.filter((m) => m.status === "revealed").length;
   const unmatched = activeMembers.filter((m) => !matchedBigIds.has(m.id) && !matchedLittleIds.has(m.id)).length;
@@ -197,25 +167,21 @@ export default function BigLittlePage() {
       {/* Suggested matches (scored from shared interests and majors; no AI call) */}
       {suggestMode && (
         <Card>
-          <CardHeader title="Suggested matches" description="Based on shared interests, major, and hometown" icon={<Star size={16} />} />
+          <CardHeader title="Suggested matches" description="Based on shared interests, major, hometown and class year" icon={<Star size={16} />} />
           {suggestions.length === 0 ? (
-            <EmptyState icon={<Users size={20} />} title="No suggestions available" description="All members may already be matched." />
+            <EmptyState icon={<Users size={20} />} title="No suggestions available" description="Nobody is waiting for a big who has someone free to take them." />
           ) : (
             <div className="space-y-3">
-              {suggestions.map(({ big, little, score }) => (
-                <div key={`${big.id}-${little.id}`} className="flex items-center gap-3 p-3 rounded-xl border border-border hover:bg-surface-1 transition-colors">
+              {suggestions.map(({ big, little, score, reasons }) => (
+                <div key={`${big.id}-${little.id}`} className="flex flex-wrap items-center gap-3 p-3 rounded-xl border border-border hover:bg-surface-1 transition-colors">
                   <div className="flex items-center gap-2">
                     <Avatar name={big.full_name} src={big.profile_photo_url} size="sm" />
                     <div className="text-lg">→</div>
                     <Avatar name={little.full_name} src={little.profile_photo_url} size="sm" />
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-[12rem]">
                     <p className="text-sm font-medium">{big.full_name} <span className="text-muted-foreground">→</span> {little.full_name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {big.major === little.major ? "Same major · " : ""}
-                      {big.hometown === little.hometown ? "Same hometown · " : ""}
-                      {score}% compatibility
-                    </p>
+                    <p className="text-xs text-muted-foreground">{reasons.join(" · ")}</p>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <div className="w-10 h-10 rounded-full bg-greek-50 dark:bg-greek-950/30 flex items-center justify-center">
@@ -230,6 +196,11 @@ export default function BigLittlePage() {
                 </div>
               ))}
             </div>
+          )}
+          {without.length > 0 && (
+            <p className="text-sm text-muted-foreground mt-3">
+              No suggestion for {without.map((m) => m.full_name).join(", ")}: there are not enough members free to be their big.
+            </p>
           )}
         </Card>
       )}
@@ -382,10 +353,10 @@ export default function BigLittlePage() {
           {selectedBig && selectedLittle && selectedBig !== selectedLittle && (
             <div className="p-3 bg-greek-50 dark:bg-greek-950/30 rounded-lg">
               <p className="text-sm font-semibold text-greek-700">
-                Compatibility: {computeMatchScore(
+                Compatibility: {compatibility(
                   members.find((m) => m.id === selectedBig)!,
                   members.find((m) => m.id === selectedLittle)!,
-                )}%
+                ).score}%
               </p>
             </div>
           )}
