@@ -117,7 +117,7 @@ export async function PATCH(request: Request) {
     };
     updates.chat_messages = [...messages, entry];
 
-    // One message, from the writer's own chapter; both chapters' officers read it (migration 334).
+    // One message, from the writer's own chapter; both chapters' officers read it (migration 339).
     const orgIds = (ws.org_ids as string[]) ?? [];
     if (orgIds.length >= 2) {
       const [orgA, orgB] = orgIds;
