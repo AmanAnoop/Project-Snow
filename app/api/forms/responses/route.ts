@@ -1,10 +1,22 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
-import { getMemberRole } from "@/lib/api-org-role";
-import { canManageForms } from "@/lib/travel-access";
+import { requireAnyPermission } from "@/lib/api-org-role";
+import { dbError } from "@/lib/api/errors";
+import { hiddenAnswer } from "@/lib/api/hidden-rows";
+import { fetchAllRows } from "@/lib/supabase/paging";
 import { csvRow } from "@/lib/csv";
-import { responsesCsvRows } from "@/lib/form-signers";
+import { FORM_MANAGERS, responsesCsvRows } from "@/lib/form-signers";
+
+interface AnswerRow {
+  id: string;
+  form_id: string;
+  member_id: string | null;
+  responses: Record<string, unknown> | null;
+  signature: string | null;
+  submitted_at: string | null;
+  member_profiles: { full_name?: string; email?: string } | { full_name?: string; email?: string }[] | null;
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -16,47 +28,51 @@ export async function GET(request: Request) {
   const formId = searchParams.get("form_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const { data: forms } = await supabase.from("forms").select("id").eq("org_id", orgId);
-  const formIds = (forms ?? []).map((f) => f.id);
+  const forms = await fetchAllRows<{ id: string }>(() => supabase.from("forms").select("id").eq("org_id", orgId));
+  if (forms.error) return dbError(forms.error, { where: "forms.responses.forms" });
+  const formIds = forms.data.map((f) => f.id);
   if (formIds.length === 0) return NextResponse.json({ counts: {}, total: 0 });
 
   if (formId) {
     const exportCsv = searchParams.get("export") === "csv";
 
-    const { data: form } = await supabase
+    const { data: form, error: formError } = await supabase
       .from("forms")
       .select("id, title, fields")
       .eq("id", formId)
       .eq("org_id", orgId)
-      .single();
-
+      .maybeSingle();
+    if (formError) return dbError(formError, { where: "forms.responses.form" });
     if (!form) return NextResponse.json({ error: "Form not found" }, { status: 404 });
 
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllRows<AnswerRow>(() => supabase
       .from("form_responses")
-      .select("form_id, member_id, responses, signature, submitted_at, member_profiles(full_name, email)")
-      .eq("form_id", formId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      .select("id, form_id, member_id, responses, signature, submitted_at, member_profiles(full_name, email)")
+      .eq("form_id", formId));
+    if (error) return dbError(error, { where: "forms.responses.GET" });
 
     if (!exportCsv) {
-      return NextResponse.json({ responses: data ?? [] });
+      return NextResponse.json({ responses: data });
     }
 
     // Exports are for officers (members only ever see their own response anyway).
-    if (!canManageForms(await getMemberRole(supabase, user.id, orgId))) {
-      return NextResponse.json({ error: "Officer access required" }, { status: 403 });
-    }
+    const denied = await requireAnyPermission(supabase, orgId, FORM_MANAGERS);
+    if (denied) return denied;
+    // Someone let in by a seat may not see every answer. A file with some missing would look complete.
+    const service = await createServiceClient();
+    const all = await service.from("form_responses").select("form_id", { count: "exact", head: true }).eq("form_id", formId);
+    if (all.error) return dbError(all.error, { where: "forms.responses.export", fallback: "Couldn't make the file. Try again." });
+    if (data.length < (all.count ?? 0)) return hiddenAnswer();
 
     const fields = (form.fields as Array<{ id: string; label: string; type?: string }>) ?? [];
     const table = responsesCsvRows({
       fields,
-      responses: (data ?? []).map((row) => {
-        const raw = row.member_profiles as { full_name?: string; email?: string } | { full_name?: string; email?: string }[] | null;
-        const mp = Array.isArray(raw) ? raw[0] : raw;
+      responses: data.map((row) => {
+        const mp = [row.member_profiles].flat()[0];
         return {
-          responses: (row.responses ?? {}) as Record<string, unknown>,
-          signature: row.signature as string | null,
-          submitted_at: row.submitted_at as string | null,
+          responses: row.responses ?? {},
+          signature: row.signature,
+          submitted_at: row.submitted_at,
           member_name: mp?.full_name ?? "",
           member_email: mp?.email ?? "",
         };
@@ -73,14 +89,12 @@ export async function GET(request: Request) {
     });
   }
 
-  const { data, error } = await supabase.from("form_responses").select("form_id").in("form_id", formIds);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data, error } = await fetchAllRows<{ id: string; form_id: string }>(() =>
+    supabase.from("form_responses").select("id, form_id").in("form_id", formIds));
+  if (error) return dbError(error, { where: "forms.responses.counts" });
 
   const counts: Record<string, number> = {};
-  for (const row of data ?? []) {
-    const fid = String((row as { form_id: string }).form_id);
-    counts[fid] = (counts[fid] ?? 0) + 1;
-  }
+  for (const { form_id } of data) counts[form_id] = (counts[form_id] ?? 0) + 1;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return NextResponse.json({ counts, total });
 }
@@ -137,7 +151,7 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "forms.responses.POST", fallback: "Your answers weren't saved. Try again." });
 
   const completed = (member.forms_completed ?? 0) + 1;
   // forms_completed is protected from member sessions by a database trigger.

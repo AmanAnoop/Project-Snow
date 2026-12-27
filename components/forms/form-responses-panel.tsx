@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3 } from "lucide-react";
-import { Badge, Card, EmptyState, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Select } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 
 interface FormField {
@@ -69,6 +69,7 @@ export function FormResponsesPanel({
   const [selectedFormId, setSelectedFormId] = useState("");
   const [responses, setResponses] = useState<FormResponseRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const selectedForm = forms.find((f) => f.id === selectedFormId);
 
@@ -76,7 +77,8 @@ export function FormResponsesPanel({
     setLoading(true);
     const res = await fetch(
       `/api/forms/responses?org_id=${encodeURIComponent(orgId)}&form_id=${encodeURIComponent(formId)}`,
-    );
+    ).catch(() => new Response(null, { status: 503 }));
+    setFailed(!res.ok);
     if (res.ok) {
       const json = await res.json();
       setResponses((json.responses ?? []) as FormResponseRow[]);
@@ -120,6 +122,12 @@ export function FormResponsesPanel({
         />
       ) : loading ? (
         <Card className="h-32 animate-pulse bg-surface-2 border-0">&nbsp;</Card>
+      ) : failed ? (
+        // Not "no responses yet": there may be some.
+        <Card padding="sm">
+          <p role="alert" className="text-sm mb-3">Couldn&apos;t load the responses.</p>
+          <Button size="sm" variant="secondary" onClick={() => { void loadResponses(selectedFormId); }}>Try again</Button>
+        </Card>
       ) : responses.length === 0 ? (
         <EmptyState title="No responses yet" description="Copy the public or member fill link from the form list to collect answers." />
       ) : (
