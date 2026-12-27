@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuickChoices, QuickSheet } from "@/components/ui/quick-sheet";
+import { PollSheet, TaskSheet } from "@/components/layout/create-sheets";
 import { usePermissions } from "@/hooks/use-permissions";
 import { createOptionsFor, type CreateKind, type CreateOption } from "@/lib/sidebar-create";
 import type { Permission } from "@/lib/permissions";
@@ -47,13 +48,14 @@ const START: Pick = { kind: null };
 
 /**
  * One "+" for making things. It offers only what this person can make, and
- * each choice opens where that thing is made. Shown only with `short_menu` on,
+ * each choice opens a quick sheet here, or the page where that thing is made. Shown only with `short_menu` on,
  * under a CreateAccessProvider.
  */
 export function CreateButton({ variant }: CreateButtonProps) {
   const router = useRouter();
   const access = useContext(CreateAccessContext);
   const [open, setOpen] = useState(false);
+  const [making, setMaking] = useState<CreateKind | null>(null);
   if (!access) return null;
   const { options, loading } = access;
   if (!loading && options.length === 0) return null;
@@ -120,9 +122,13 @@ export function CreateButton({ variant }: CreateButtonProps) {
         onSubmit={(values) => {
           const option = options.find((item) => item.kind === values.kind);
           if (!option) return "That isn't something you can make here. Pick another.";
-          router.push(option.href);
+          if (option.sheet) setMaking(option.kind);
+          else router.push(option.href);
         }}
       />
+      {/* Kept in place, so a sheet closed by accident still has its answers. */}
+      <TaskSheet open={making === "task"} onClose={() => setMaking(null)} />
+      {options.some((o) => o.kind === "poll") && <PollSheet open={making === "poll"} onClose={() => setMaking(null)} />}
     </>
   );
 }

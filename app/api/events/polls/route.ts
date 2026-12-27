@@ -51,7 +51,9 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { eventId, orgId, question, options } = await request.json();
+  const { eventId, orgId, question, options, clientKey: sentKey } = await request.json();
+  // The same for every try from one form. It becomes the poll's id, so a try sent again never makes a second poll.
+  const clientKey = z.string().uuid().safeParse(sentKey).data;
   if (!eventId || !orgId || !question?.trim()) {
     return NextResponse.json({ error: "eventId, orgId, and question required" }, { status: 400 });
   }
@@ -76,6 +78,7 @@ export async function POST(request: Request) {
   }
 
   const payload = {
+    ...(clientKey ? { id: clientKey } : {}),
     event_id: eventId,
     question: question.trim(),
     options: opts,
@@ -89,7 +92,11 @@ export async function POST(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error && clientKey && error.code === "23505") {
+    const { data: made } = await supabase.from("event_polls").select("*").eq("id", clientKey).eq("event_id", eventId).maybeSingle();
+    if (made) return NextResponse.json(made);
+  }
+  if (error) return dbError(error, { where: "events.polls.create", fallback: "The poll wasn't started. Try again." });
   return NextResponse.json(data, { status: 201 });
 }
 

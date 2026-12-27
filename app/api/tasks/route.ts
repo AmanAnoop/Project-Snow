@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { dbError } from "@/lib/api/errors";
 import { logActivity } from "@/lib/activity";
 import { removeFilesNow } from "@/lib/removed-files";
@@ -149,6 +150,8 @@ export async function POST(request: Request) {
   if (!orgId || !title?.trim()) {
     return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
   }
+  // The same for every try from one form. It becomes the task's id, so a try sent again never makes a second task.
+  const clientKey = z.string().uuid().safeParse(body.clientKey).data;
 
   let assigneeNames = normalizeAssigneeNames(body);
   const memberIds: string[] = Array.isArray(assigneeMemberIds)
@@ -177,6 +180,7 @@ export async function POST(request: Request) {
   const primary = resolved[0];
 
   const insertPayload: Record<string, unknown> = {
+    ...(clientKey ? { id: clientKey } : {}),
     org_id: orgId,
     created_by: user.id,
     title: title.trim(),
@@ -208,7 +212,17 @@ export async function POST(request: Request) {
     insertPayload.custom_reward_text = customRewardText ? String(customRewardText).trim() : null;
   }
 
-  const { data, error } = await insertTaskRow(supabase, insertPayload);
+  let { data, error } = await insertTaskRow(supabase, insertPayload);
+  if (error && clientKey && error.code === "23505") {
+    const { data: made } = await supabase.from("tasks").select("*").eq("id", clientKey).eq("org_id", orgId).eq("created_by", user.id).maybeSingle();
+    if (made) {
+      const { data: has } = await supabase.from("task_assignees").select("task_id, user_id, assignee_name, member_id").eq("task_id", clientKey);
+      // The first try finished. Without its people it stopped halfway, so this one goes on from there.
+      if (has?.length || !resolved.length) return NextResponse.json({ ...made, assignees: has ?? [] });
+      data = made;
+      error = null;
+    }
+  }
   if (error) return dbError(error, { where: "tasks.POST" });
 
   if (resolved.length) {
