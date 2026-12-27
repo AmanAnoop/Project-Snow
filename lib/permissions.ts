@@ -132,7 +132,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   edit_recruit_matches: "Update suggested recruit matches",
   keep_chapter_lists: "Keep vendors, places, templates and social posts",
   keep_event_records: "Keep event, RSVP and risk records",
-  keep_point_records: "Keep points, point rules and point requests",
+  keep_point_records: "Keep points and point rules",
   keep_member_records: "Open private documents, photos, form answers and the roster",
 };
 

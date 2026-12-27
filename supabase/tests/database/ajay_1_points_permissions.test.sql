@@ -1,4 +1,5 @@
 -- Points by permission (migration 311). Run with: supabase test db
+-- Opportunities and requests already ask for manage_points, so the treasurer and the advisor don't keep those; nothing changes there.
 -- Everyone keeps what they had: 1 president, 2 treasurer, 3 advisor, 4 coach, 5 general member, 6 suspended president, 7 removed member, 8 another chapter's owner.
 -- New: 9 is a general member with a points seat, 10 the same with a seat that ended.
 BEGIN;
@@ -25,7 +26,7 @@ INSERT INTO rules VALUES
   ('member_point_entries', $i$INSERT INTO member_point_entries (org_id, member_id, points) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'a3112000-0000-0000-0000-000000000001', 5)$i$, 'reason', NULL),
   ('attendance_point_rules', $i$INSERT INTO attendance_point_rules (org_id, event_type, points) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'mixer', 2)$i$, 'label', '{1,2,3,4,9}'),
   ('point_opportunities', $i$INSERT INTO point_opportunities (org_id, name, points) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'Set up', 2)$i$, 'name', NULL),
-  ('point_requests', $i$INSERT INTO point_requests (org_id, member_id, points_requested, reason) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'a3112000-0000-0000-0000-000000000001', 3, 'Chairs')$i$, 'category', '{1,2,3,4,9}');
+  ('point_requests', $i$INSERT INTO point_requests (org_id, member_id, points_requested, reason) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'a3112000-0000-0000-0000-000000000001', 3, 'Chairs')$i$, 'category', '{1,4,9}');
 DO $$ DECLARE r record; BEGIN FOR r IN SELECT ins FROM rules LOOP EXECUTE r.ins; END LOOP; END; $$;
 
 -- Runs s as person n (null is signed out) and puts everything back: 'yes' or 'no'.
@@ -44,14 +45,14 @@ BEGIN
 END;
 $$;
 GRANT SELECT ON rules TO authenticated, anon;
-CREATE TEMP TABLE keepers AS SELECT ARRAY[1, 2, 3, 4, 9] AS who;
+CREATE TEMP TABLE keepers AS SELECT tbl AS of_tbl, CASE WHEN tbl LIKE 'point\_%' THEN ARRAY[1, 4, 9] ELSE ARRAY[1, 2, 3, 4, 9] END AS who FROM rules;
 GRANT SELECT ON keepers TO authenticated;
 
 SET LOCAL ROLE authenticated;
 -- Adding. A rule and an opportunity need a new name, so the first one is changed in the statement.
-SELECT is(pg_temp.can(n, replace(ins, '''mixer''', '''formal''')), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s adds', tbl, n)) FROM rules, keepers, generate_series(1, 10) n WHERE tbl <> 'point_requests' ORDER BY tbl, n;
-SELECT is(pg_temp.can(n, format('UPDATE %I SET %I = %L', tbl, col, 'x')), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s changes', tbl, n)) FROM rules, keepers, generate_series(1, 10) n ORDER BY tbl, n;
-SELECT is(pg_temp.can(n, format('DELETE FROM %I', tbl)), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s removes', tbl, n)) FROM rules, keepers, generate_series(1, 10) n WHERE tbl <> 'point_requests' ORDER BY tbl, n;
+SELECT is(pg_temp.can(n, replace(ins, '''mixer''', '''formal''')), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s adds', tbl, n)) FROM rules JOIN keepers ON of_tbl = tbl, generate_series(1, 10) n WHERE tbl <> 'point_requests' ORDER BY tbl, n;
+SELECT is(pg_temp.can(n, format('UPDATE %I SET %I = %L', tbl, col, 'x')), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s changes', tbl, n)) FROM rules JOIN keepers ON of_tbl = tbl, generate_series(1, 10) n ORDER BY tbl, n;
+SELECT is(pg_temp.can(n, format('DELETE FROM %I', tbl)), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('%s: person %s removes', tbl, n)) FROM rules JOIN keepers ON of_tbl = tbl, generate_series(1, 10) n WHERE tbl <> 'point_requests' ORDER BY tbl, n;
 SELECT is(pg_temp.can(n, 'DELETE FROM point_requests'), 'no', format('point_requests: person %s removes none, as before', n)) FROM generate_series(1, 10) n;
 SELECT is(pg_temp.can(n, format('SELECT 1 FROM %I', tbl)), CASE WHEN n = ANY (reads) THEN 'yes' ELSE 'no' END, format('%s: person %s reads', tbl, n)) FROM rules, generate_series(1, 10) n WHERE reads IS NOT NULL ORDER BY tbl, n;
 SELECT is(pg_temp.can(9, $$INSERT INTO member_point_entries (org_id, member_id, points) VALUES ('a311aaaa-0000-0000-0000-000000000000', 'a3112000-0000-0000-0000-000000000002', 5)$$), 'no', 'a points seat can''t award another chapter''s member');

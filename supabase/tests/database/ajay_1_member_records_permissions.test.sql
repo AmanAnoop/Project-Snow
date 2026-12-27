@@ -86,20 +86,32 @@ SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND coal
   AND tablename IN ('documents', 'document_folders', 'photos', 'photo_albums', 'photo_comments', 'form_responses', 'member_profiles', 'audit_logs')), 0::bigint, 'no rule on these tables uses the broad check');
 SELECT is((SELECT delegable FROM permissions WHERE key = 'keep_member_records'), false, 'the new permission can''t be put on a seat');
 
--- For whoever reviews this: how long a member's read of a large roster takes.
+-- For whoever reviews this: how long a member's read of 500 roster entries takes, with the earlier check and with this one.
 INSERT INTO member_profiles (org_id, full_name, email) SELECT 'a312aaaa-0000-0000-0000-000000000000', 'Many ' || g, 'many-' || g || '@p312.test' FROM generate_series(1, 500) g;
-CREATE FUNCTION pg_temp.time_roster() RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.time_roster() RETURNS int LANGUAGE plpgsql AS $$
 DECLARE v_start timestamptz; v_rows int;
 BEGIN
   PERFORM set_config('request.jwt.claims', '{"sub":"a3120000-0000-0000-0000-000000000005","role":"authenticated"}', true);
   v_start := clock_timestamp();
-  SELECT count(full_name) INTO v_rows FROM member_profiles;
-  RETURN format('A member reads %s roster entries in %s ms', v_rows, round(extract(epoch FROM clock_timestamp() - v_start) * 1000));
+  EXECUTE 'SELECT count(full_name) FROM member_profiles' INTO v_rows;
+  RETURN round(extract(epoch FROM clock_timestamp() - v_start) * 1000);
 END;
 $$;
+CREATE TEMP TABLE timing (which text, ms int);
+GRANT ALL ON timing TO authenticated;
 SET LOCAL ROLE authenticated;
-SELECT diag(pg_temp.time_roster());
+INSERT INTO timing SELECT 'now', pg_temp.time_roster();
 RESET ROLE;
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT policyname, regexp_replace(qual, '\(org_id IN \( SELECT (public\.)?my_orgs_with\([^)]*\]\) AS my_orgs_with\)\)', 'public.is_org_officer(org_id)', 'g') AS q
+    FROM pg_policies WHERE schemaname = 'public' AND tablename = 'member_profiles' AND qual ~ 'my_orgs_with' LOOP
+    EXECUTE format('ALTER POLICY %I ON public.member_profiles USING (%s)', r.policyname, r.q);
+  END LOOP;
+END; $$;
+SET LOCAL ROLE authenticated;
+INSERT INTO timing SELECT 'before', pg_temp.time_roster();
+RESET ROLE;
+SELECT diag(format('A member reads 500 roster entries: %s ms with the earlier check, %s ms now', (SELECT ms FROM timing WHERE which = 'before'), (SELECT ms FROM timing WHERE which = 'now')));
 
 SELECT * FROM finish();
 ROLLBACK;
