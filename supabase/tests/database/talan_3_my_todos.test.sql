@@ -12,7 +12,7 @@ INSERT INTO org_members (org_id, user_id, role, status)
 SELECT CASE WHEN n = 149 THEN 'a338bbbb-0000-0000-0000-000000000000' ELSE 'a338aaaa-0000-0000-0000-000000000000' END::uuid, pg_temp.id('0000', n), CASE n WHEN 2 THEN 'president' WHEN 149 THEN 'owner' ELSE 'general_member' END, 'active' FROM generate_series(1, 149) n;
 INSERT INTO member_profiles (id, org_id, user_id, full_name, email, membership_status, forms_required, forms_completed)
 SELECT pg_temp.id('0001', n), CASE WHEN n = 149 THEN 'a338bbbb-0000-0000-0000-000000000000' ELSE 'a338aaaa-0000-0000-0000-000000000000' END::uuid, pg_temp.id('0000', n), 'Person ' || n, 'm' || n || '@p338.test',
-  (CASE n WHEN 1 THEN 'new_member' ELSE 'active' END)::membership_status, 5, 3 FROM generate_series(1, 149) n;
+  (CASE n WHEN 1 THEN 'new_member' ELSE 'active' END)::member_status, 5, 3 FROM generate_series(1, 149) n;
 -- A year of a busy chapter. Events 1 to 60 are past, 61 to 70 are in the next ten days.
 INSERT INTO events (id, org_id, title, type, starts_at) SELECT pg_temp.id('0002', n), 'a338aaaa-0000-0000-0000-000000000000', 'Event ' || n, 'other', now() + (n - 60) * interval '1 day' - interval '1 hour' FROM generate_series(1, 70) n;
 INSERT INTO event_rsvps (event_id, member_id, status) SELECT pg_temp.id('0002', e), pg_temp.id('0001', m), 'going' FROM generate_series(1, 68) e, generate_series(1, 148) m WHERE NOT (m = 1 AND e > 64);
