@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => {
       insert: (row: Record<string, unknown>) => { inserted.push(row); return chain; },
       update: () => chain,
       eq: () => chain,
+      is: () => chain,
       gte: () => chain,
       lt: () => chain,
       lte: () => chain,
