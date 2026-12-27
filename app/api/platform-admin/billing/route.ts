@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isPlatformAdminUser } from "@/lib/platform-admin";
 import { estimatePlatformMrr, PLATFORM_PLANS, type PlatformPlan } from "@/lib/platform-billing";
@@ -35,7 +36,7 @@ export async function GET() {
     loadError = baseQuery.error;
   }
 
-  if (loadError) return NextResponse.json({ error: loadError.message }, { status: 500 });
+  if (loadError) return dbError(loadError, { where: "platform-admin.billing.GET" });
 
   const list = (orgRows ?? []).map((o) => withPlatformPlanDefaults(o));
   const stripeConnected = list.filter((o) => Boolean(o.stripe_account_id)).length;
@@ -99,7 +100,7 @@ export async function PATCH(request: Request) {
   if (isMissingPlatformPlanColumn(error)) {
     return NextResponse.json({ error: PLATFORM_PLAN_MIGRATION_HINT }, { status: 503 });
   }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "platform-admin.billing.PATCH" });
 
   await service.from("audit_logs").insert({
     org_id: orgId,

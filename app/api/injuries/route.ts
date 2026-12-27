@@ -1,15 +1,9 @@
 import { normalizeInjurySeverity } from "@/lib/injury-guidance";
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
-const INJURY_ROLES: RoleName[] = [
-  "captain", "co_captain", "coach", "safety_officer", "owner", "president", "advisor",
-];
-
-function canAccessInjuries(role: RoleName): boolean {
-  return INJURY_ROLES.includes(role) || can(role, "view_injuries") || can(role, "manage_injuries");
-}
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -22,17 +16,8 @@ export async function POST(request: Request) {
     description, actionTaken, trainerReferred, returnToPlayDate,
   } = body;
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", orgId)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!canAccessInjuries(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_injuries");
+  if (denied) return denied;
 
   const { data, error } = await supabase.from("sports_injuries").insert({
     org_id: orgId,
@@ -50,10 +35,9 @@ export async function POST(request: Request) {
   }).select("*, member_profiles(full_name)")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "injuries.POST" });
 
-  await supabase.from("member_profiles").update({ is_injured: true }).eq("id", memberId);
-
+  // The roster's "Unavailable" follows the open reports by itself (migration 328).
   return NextResponse.json({ injury: data }, { status: 201 });
 }
 
@@ -72,17 +56,8 @@ export async function PATCH(request: Request) {
 
   if (!injury) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { data: membership } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .eq("org_id", injury.org_id)
-    .single();
-
-  const role = String(membership?.role ?? "general_member") as RoleName;
-  if (!canAccessInjuries(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, injury.org_id, "manage_injuries");
+  if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
   if (isCleared !== undefined) updates.is_cleared = isCleared;
@@ -96,19 +71,7 @@ export async function PATCH(request: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  if (isCleared) {
-    const { count } = await supabase
-      .from("sports_injuries")
-      .select("id", { count: "exact", head: true })
-      .eq("member_id", injury.member_id)
-      .eq("is_cleared", false);
-
-    if ((count ?? 0) === 0) {
-      await supabase.from("member_profiles").update({ is_injured: false }).eq("id", injury.member_id);
-    }
-  }
+  if (error) return dbError(error, { where: "injuries.PATCH" });
 
   return NextResponse.json({ injury: data });
 }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { can, type Permission, type RoleName } from "@/lib/permissions";
 import {
   describeRent,
   rentChangeForMove,
@@ -42,9 +43,15 @@ async function saveHousingStay(args: { p_stay: Row; p_seen: Row | null }) {
   return { data: row.id, error: null };
 }
 
+/** has_permission() as the database answers it for this person: their role, and only while active. */
+const hasPermission = (args: Row) => {
+  const me = (tables.org_members ?? []).find((m) => m.org_id === args.p_org_id && m.user_id === signedIn && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
+  return { data: Boolean(me) && can(String(me!.role) as RoleName, args.p_permission as Permission), error: null };
+};
+
 function fakeSupabase() {
   return {
-    rpc: async (_name: string, args: never) => saveHousingStay(args),
+    rpc: async (name: string, args: never) => (name === "has_permission" ? hasPermission(args) : saveHousingStay(args)),
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
     from(table: string) {
       const tests: Array<(r: Row) => boolean> = [];
@@ -265,6 +272,15 @@ describe("assigning a room to someone who just moved out of another", () => {
     it("saves the new date once the rent is confirmed", async () => {
       expect((await patch({ moveIn: "2027-03-16", ...agreed(500, 650) })).status).toBe(200);
       expect(updates).toEqual([{ move_in: "2027-03-16" }]);
+    });
+
+    it("asks when the rent changes together with the date of a stay that is already a move", async () => {
+      tables.housing_assignments[1].move_in = "2027-03-16";
+      const res = await patch({ moveIn: "2027-03-20", rentAmount: 900 });
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/^Rent goes from \$500 a month to \$900 a month\./);
+      expect(updates).toEqual([]);
+      expect((await patch({ moveIn: "2027-03-20", rentAmount: 900, confirmedRent: { from: monthly(500), to: { ...monthly(900), fromRoom: false } } })).status).toBe(200);
     });
 
     it("a date that keeps it a move from the same room with the same rent needs nothing more", async () => {

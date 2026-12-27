@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { refuseIfHidden } from "@/lib/api/hidden-rows";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requireAnyPermission } from "@/lib/api-org-role";
 import {
   DEFAULT_ELIGIBILITY_MIN,
   DEFAULT_POINT_RULES,
@@ -12,24 +13,7 @@ import {
   type PointRule,
 } from "@/lib/attendance-points";
 
-async function roleForOrg(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-  orgId: string,
-): Promise<RoleName> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .neq("status", "removed")
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
-
-function canManageRules(role: RoleName): boolean {
-  return can(role, "manage_events") || can(role, "edit_roster") || can(role, "manage_org_settings");
-}
+const RULE_PERMISSIONS = ["manage_events", "edit_roster", "manage_org_settings"] as const;
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -41,10 +25,10 @@ export async function GET(request: Request) {
   const orgId = new URL(request.url).searchParams.get("org_id");
   if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  const [rules, eligibilityMin] = await Promise.all([
+  const [rules, eligibilityMin, denied] = await Promise.all([
     getPointRules(supabase, orgId),
     getEligibilityMin(supabase, orgId),
+    requireAnyPermission(supabase, orgId, RULE_PERMISSIONS),
   ]);
 
   return NextResponse.json({
@@ -52,7 +36,7 @@ export async function GET(request: Request) {
     defaults: DEFAULT_POINT_RULES,
     eligibilityMin,
     defaultEligibilityMin: DEFAULT_ELIGIBILITY_MIN,
-    canManage: canManageRules(role),
+    canManage: denied === null,
     persisted: rules.length > 0,
   });
 }
@@ -73,17 +57,19 @@ export async function PUT(request: Request) {
 
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await roleForOrg(supabase, user.id, orgId);
-  if (!canManageRules(role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requireAnyPermission(supabase, orgId, RULE_PERMISSIONS);
+  if (denied) return denied;
 
-  if (eligibilityMin != null) {
-    const elig = await saveEligibilityMin(supabase, orgId, eligibilityMin);
-    if (elig.error) return NextResponse.json({ error: elig.error }, { status: 500 });
-  }
+  // Saved after the rules, so rules that are turned down change nothing.
+  const saveMinimum = async () => {
+    if (eligibilityMin == null) return null;
+    const { error } = await saveEligibilityMin(supabase, orgId, eligibilityMin);
+    return error ? NextResponse.json({ error }, { status: 500 }) : null;
+  };
 
   if (rules != null) {
+    const hidden = await refuseIfHidden(supabase, "attendance_point_rules", orgId);
+    if (hidden) return hidden;
     const cleaned: PointRule[] = [];
     for (let i = 0; i < rules.length; i++) {
       const row = normalizePointRule(rules[i]);
@@ -91,10 +77,14 @@ export async function PUT(request: Request) {
     }
     const result = await savePointRules(supabase, orgId, cleaned);
     if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+    const failed = await saveMinimum();
+    if (failed) return failed;
     const min = await getEligibilityMin(supabase, orgId);
     return NextResponse.json({ rules: result.rules, eligibilityMin: min, persisted: true });
   }
 
+  const failed = await saveMinimum();
+  if (failed) return failed;
   const min = await getEligibilityMin(supabase, orgId);
   const saved = await getPointRules(supabase, orgId);
   return NextResponse.json({ rules: saved, eligibilityMin: min });

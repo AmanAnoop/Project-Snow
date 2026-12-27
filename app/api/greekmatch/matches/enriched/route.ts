@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { signPhotos } from "@/app/api/greekmatch/photo-files";
 
 /** Enriched match list for inbox UI */
 export async function GET() {
@@ -24,24 +25,13 @@ export async function GET() {
     m.user_a_id === user.id ? String(m.user_b_id) : String(m.user_a_id),
   );
 
-  const { data: profiles } = await supabase
-    .from("greekmatch_profiles")
-    .select("user_id, display_name, photos, organizations(name)")
-    .in("user_id", otherIds);
-
-  const profileMap = new Map(
-    (profiles ?? []).map((p) => {
-      const org = p.organizations as { name?: string } | null;
-      return [
-        String(p.user_id),
-        {
-          display_name: p.display_name,
-          photos: p.photos,
-          org_name: org?.name ?? null,
-        },
-      ];
-    }),
-  );
+  const { data: cards } = await supabase.rpc("greekmatch_cards", { p_ids: otherIds, p_limit: 100 });
+  type Card = { user_id: string; display_name: string; photos: string[] | null; org_name: string | null };
+  // Signed here, for the matches the database has just returned as visible.
+  const profileMap = new Map(await Promise.all(
+    ((cards ?? []) as Card[]).map(async (card) =>
+      [card.user_id, { ...card, photos: (await signPhotos(card.user_id, card.photos)).filter(Boolean) }] as const),
+  ));
 
   const matchIds = matchRows.map((m) => m.id);
   const { data: lastMsgs } = await supabase

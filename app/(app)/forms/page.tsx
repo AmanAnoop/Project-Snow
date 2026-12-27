@@ -10,7 +10,10 @@ import { FormScanPanel } from "@/components/forms/form-scan-panel";
 import { FormSignersModal } from "@/components/forms/form-signers-modal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatInZone, isPastDateKey } from "@/lib/datetime";
+import { isPublicFormClosed } from "@/lib/form-public";
+import { SignAgainDialog } from "@/components/forms/sign-again-dialog";
 import { SignaturePad } from "@/components/forms/signature-pad";
+import { formTypesFor, templateTypeFor } from "@/lib/form-types";
 import type { ScannedFormDraft } from "@/lib/form-ai";
 import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
@@ -45,20 +48,6 @@ interface FormField {
   page?: number;
   showWhen?: { fieldId: string; equals: string | boolean };
 }
-
-const FORM_TYPES = [
-  { value: "waiver", label: "Waiver" },
-  { value: "emergency_contact", label: "Emergency contact" },
-  { value: "code_of_conduct", label: "Code of conduct" },
-  { value: "travel_form", label: "Travel form" },
-  { value: "risk_form", label: "Risk form" },
-  { value: "recruitment_interest", label: "Recruitment interest" },
-  { value: "reimbursement_form", label: "Reimbursement form" },
-  { value: "hardship_request", label: "Hardship request" },
-  { value: "housing_form", label: "Housing form" },
-  { value: "event_approval", label: "Event approval form" },
-  { value: "general", label: "General" },
-];
 
 const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }> = [
   {
@@ -97,7 +86,7 @@ const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }
 ];
 
 export default function FormsPage() {
-  const { orgId, orgTimeZone } = useOrg();
+  const { orgId, orgType, orgTimeZone } = useOrg();
   const { can } = usePermissions();
   const isOfficer = can("manage_org_settings") || can("manage_documents");
   const [signersFormId, setSignersFormId] = useState<string | null>(null);
@@ -117,6 +106,8 @@ export default function FormsPage() {
   });
   const [fields, setFields] = useState<FormField[]>([]);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
+  /** A form that changed after people signed it: ask whether they sign again. */
+  const [changedForm, setChangedForm] = useState<{ id: string; title: string; signed: number } | null>(null);
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
@@ -173,6 +164,10 @@ export default function FormsPage() {
     }
     const url = `${window.location.origin}/f/${form.share_token}`;
     navigator.clipboard.writeText(url);
+    if (isPublicFormClosed(form.due_date, orgTimeZone)) {
+      toast("Link copied, but it's closed because the due date has passed. Edit the due date to open it again.", { duration: 8000 });
+      return;
+    }
     toast.success("Public form link copied (anyone can submit)");
   }
 
@@ -266,6 +261,7 @@ export default function FormsPage() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast.error(data.error ?? "Failed to save form"); return; }
     toast.success(editingFormId ? "Form updated" : "Form created");
+    if (data.signedEarlierVersion > 0) setChangedForm({ id: String(data.id), title: String(data.title), signed: Number(data.signedEarlierVersion) });
     setCreateOpen(false);
     setEditingFormId(null);
     setNewForm({ title: "", type: "general", description: "", isRequired: false, dueDate: "" });
@@ -281,7 +277,7 @@ export default function FormsPage() {
       body: JSON.stringify({
         orgId,
         title: template.title,
-        type: template.type,
+        type: templateTypeFor(orgType, template.type),
         fields: template.fields,
         isRequired: true,
       }),
@@ -446,6 +442,14 @@ export default function FormsPage() {
         )
       )}
 
+      {changedForm && orgId && (
+        <SignAgainDialog
+          orgId={orgId}
+          form={changedForm}
+          onClose={(asked) => { setChangedForm(null); if (asked) void load(orgId); }}
+        />
+      )}
+
       {tab === "completion" && orgId && <FormCompletionGrid orgId={orgId} />}
 
       {tab === "responses" && orgId && <FormResponsesPanel orgId={orgId} forms={forms} />}
@@ -501,8 +505,8 @@ export default function FormsPage() {
             <p className="text-xs font-medium text-muted-foreground mb-3">Form settings</p>
             <div className="space-y-3">
               <Input label="Form title *" value={newForm.title} onChange={(e) => setNewForm({ ...newForm, title: e.target.value })} placeholder="Anti-Hazing Acknowledgement" />
-              <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={FORM_TYPES} />
-              <Input label="Due date (optional)" type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
+              <Select label="Form type" value={newForm.type} onChange={(e) => setNewForm({ ...newForm, type: e.target.value })} options={formTypesFor(orgType)} />
+              <Input label="Due date (optional)" hint="The public link closes after this day. Members can still submit late." type="date" value={newForm.dueDate} onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })} />
               <label className="flex items-center gap-2 cursor-pointer min-h-[44px]">
                 <input type="checkbox" className="rounded" checked={newForm.isRequired} onChange={(e) => setNewForm({ ...newForm, isRequired: e.target.checked })} />
                 <span className="text-sm">Required for all members</span>

@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
+import { dbError, logError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeBudgetList, normalizeBudgetRecord } from "@/lib/budget-api";
 import { budgetWriteClient } from "@/lib/budget-write";
 import { requireAnyPermission } from "@/lib/finance-permissions";
 import { DEFAULT_EXPENSE_LINES, DEFAULT_INCOME_LINES } from "@/lib/budget-sync";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import {
-  BUDGET_ARCHIVE_MIGRATION_HINT,
-  isMissingBudgetArchiveColumn,
-} from "@/lib/budget-archive-column";
+import { isMissingBudgetArchiveColumn } from "@/lib/budget-archive-column";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -43,7 +41,7 @@ export async function GET(request: Request) {
     data = fallback.data;
     error = fallback.error;
   }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "budget.GET" });
   return NextResponse.json(normalizeBudgetList(data ?? []));
 }
 
@@ -82,7 +80,7 @@ export async function POST(request: Request) {
     ({ data: budget, error } = await db.from("budgets").insert(insertBase).select().single());
   }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "budget.POST" });
 
   const lineRows = lines?.length
     ? lines.map((l: Record<string, unknown>) => ({
@@ -116,7 +114,7 @@ export async function POST(request: Request) {
     const { error: linesError } = await db.from("budget_lines").insert(lineRows);
     if (linesError) {
       await db.from("budgets").delete().eq("id", budget.id);
-      return NextResponse.json({ error: linesError.message }, { status: 500 });
+      return dbError(linesError, { where: "budget.POST" });
     }
   }
 
@@ -201,9 +199,10 @@ export async function PATCH(request: Request) {
       .eq("id", budgetId)
       .eq("org_id", resolvedOrgId);
     if (isMissingBudgetArchiveColumn(error)) {
-      return NextResponse.json({ error: BUDGET_ARCHIVE_MIGRATION_HINT }, { status: 503 });
+      logError("budget.PATCH.archive", error);
+      return NextResponse.json({ error: "Budgets can't be archived yet. Tell the TouseOS team." }, { status: 503 });
     }
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     const { data: full } = await db.from("budgets").select("*, budget_lines(*)").eq("id", budgetId).single();
     return NextResponse.json(full ? normalizeBudgetRecord(full as Record<string, unknown>) : { archived: true });
   }
@@ -215,16 +214,17 @@ export async function PATCH(request: Request) {
       .eq("id", budgetId)
       .eq("org_id", resolvedOrgId);
     if (isMissingBudgetArchiveColumn(error)) {
-      return NextResponse.json({ error: BUDGET_ARCHIVE_MIGRATION_HINT }, { status: 503 });
+      logError("budget.PATCH.archive", error);
+      return NextResponse.json({ error: "Budgets can't be archived yet. Tell the TouseOS team." }, { status: 503 });
     }
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     const { data: full } = await db.from("budgets").select("*, budget_lines(*)").eq("id", budgetId).single();
     return NextResponse.json(full ? normalizeBudgetRecord(full as Record<string, unknown>) : { restored: true });
   }
 
   if (action === "delete_budget" && budgetId) {
     const { error } = await db.from("budgets").delete().eq("id", budgetId).eq("org_id", resolvedOrgId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     await db.from("audit_logs").insert({
       org_id: resolvedOrgId,
       actor_id: user.id,
@@ -237,8 +237,16 @@ export async function PATCH(request: Request) {
 
   if (action === "delete" && lineId) {
     const { error } = await db.from("budget_lines").delete().eq("id", lineId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     return NextResponse.json({ deleted: true });
+  }
+
+  // An officer lets the sync keep a line from now on. `actual` is the amount they saw: if it changed since, they look again.
+  if (action === "hand_to_sync" && lineId) {
+    const { data, error } = await db.from("budget_lines").update({ synced_amount: actual, actual_typed_at: null }).eq("id", lineId).eq("actual", actual).select("id");
+    if (error) return dbError(error, { where: "budget.PATCH" });
+    if (!data?.length) return NextResponse.json({ error: "This amount changed. Look at it again first." }, { status: 409 });
+    return NextResponse.json({ handed: true });
   }
 
   if (action === "add" && budgetId) {
@@ -249,14 +257,20 @@ export async function PATCH(request: Request) {
       description: description || null,
       budgeted: parseFloat(String(budgeted ?? "0")),
       actual: parseFloat(String(actual ?? "0")),
+      // An amount a person typed is theirs: the sync leaves it alone.
+      ...(parseFloat(String(actual ?? "0")) !== 0 ? { actual_typed_at: new Date().toISOString() } : {}),
     }).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     return NextResponse.json(data);
   }
 
   if (lineId) {
     const lineUpdates: Record<string, unknown> = {};
-    if (actual !== undefined) lineUpdates.actual = actual;
+    if (actual !== undefined) {
+      lineUpdates.actual = actual;
+      // An amount a person typed is theirs: the sync leaves it alone.
+      lineUpdates.actual_typed_at = new Date().toISOString();
+    }
     if (budgeted !== undefined) lineUpdates.budgeted = budgeted;
     if (category !== undefined) lineUpdates.category = category;
     if (type !== undefined) lineUpdates.type = type;
@@ -266,7 +280,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "No changes supplied" }, { status: 400 });
     }
     const { data, error } = await db.from("budget_lines").update(lineUpdates).eq("id", lineId).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     return NextResponse.json(data);
   }
 
@@ -280,7 +294,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "No changes supplied" }, { status: 400 });
     }
     const { data, error } = await db.from("budgets").update(budgetUpdates).eq("id", budgetId).eq("org_id", resolvedOrgId).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "budget.PATCH" });
     return NextResponse.json(data);
   }
 
@@ -303,7 +317,7 @@ export async function DELETE(request: Request) {
   if (!write.ok) return write.response;
 
   const { error } = await write.db.from("budgets").delete().eq("id", budgetId).eq("org_id", orgId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "budget.DELETE" });
 
   await write.db.from("audit_logs").insert({
     org_id: orgId,

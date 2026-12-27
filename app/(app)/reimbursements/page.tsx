@@ -31,6 +31,10 @@ import {
 } from "@/lib/reimbursement-routing";
 import { mutate } from "@/lib/client/mutate";
 import { uploadPrivateFile } from "@/lib/supabase/private-files";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
+import { fullFormFromSheet, ReimbursementSheet, type UploadResult } from "@/components/reimbursements/reimbursement-sheet";
+import { ReimbursementThread } from "@/components/reimbursements/reimbursement-thread";
+import { ReimbursementTracker } from "@/components/reimbursements/reimbursement-tracker";
 
 const STATUS_COLOR: Record<string, string> = {
   submitted: "yellow", needs_info: "orange", approved: "blue",
@@ -59,8 +63,15 @@ export default function ReimbursementsPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("pending");
   const [submitOpen, setSubmitOpen] = useState(false);
+  // Behind short_menu: three steps to ask for money back, tracked like a package (#294).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quick = quickSheets !== null;
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty next time rather than keep what moved to the full form.
+  const [quickRound, setQuickRound] = useState(0);
+  const openSubmit = () => (quick ? setQuickOpen(true) : setSubmitOpen(true));
   // The Create button links here with ?new=1 to request one. Every member can.
-  useOpenFromLink(accessLoading ? null : true, () => setSubmitOpen(true));
+  useOpenFromLink(accessLoading ? null : true, openSubmit);
   const [selected, setSelected] = useState<Reimbursement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -92,6 +103,10 @@ export default function ReimbursementsPage() {
   });
   const [formLines, setFormLines] = useState<LineOption[]>([]);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  // One key per request, the same on every try, so sending it again never makes a second one.
+  const formKey = useRef<string | null>(null);
+  // The receipt already uploaded for this form, so another try sends the same one.
+  const formReceipt = useRef<{ file: File; path: string } | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
@@ -185,20 +200,33 @@ export default function ReimbursementsPage() {
     return saved.path;
   }
 
+  async function uploadForSheet(file: File): Promise<UploadResult> {
+    if (!orgId) return { ok: false, error: "Pick your chapter first." };
+    const ending = file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0].toLowerCase() ?? "";
+    const saved = await uploadPrivateFile(supabase, {
+      bucket: "receipts", path: `${orgId}/receipts/${crypto.randomUUID()}${ending}`, file, owner: { orgId },
+    });
+    return saved.ok ? { ok: true, path: saved.path } : { ok: false, error: saved.error };
+  }
+
   async function submitReimbursement() {
     if (!orgId || !form.amount || !form.description) return;
     setUploading(true);
 
     let receiptUrl = form.receiptUrl;
     if (receiptFile) {
-      const uploaded = await uploadReceipt(receiptFile);
-      if (!uploaded) { setUploading(false); return; }
-      receiptUrl = uploaded;
+      if (formReceipt.current?.file !== receiptFile) {
+        const uploaded = await uploadReceipt(receiptFile);
+        if (!uploaded) { setUploading(false); return; }
+        formReceipt.current = { file: receiptFile, path: uploaded };
+      }
+      receiptUrl = formReceipt.current.path;
     }
 
     const r = await mutate("/api/reimbursements", {
       body: {
         orgId,
+        client_key: (formKey.current ??= crypto.randomUUID()),
         amount: form.amount,
         category: form.category,
         description: form.description,
@@ -208,7 +236,11 @@ export default function ReimbursementsPage() {
       },
     }, { success: "Reimbursement submitted", failure: "Failed to submit" });
     setUploading(false);
-    if (!r.ok) return;
+    // 409: an earlier try was saved, then this one was changed. Show the one that was saved.
+    if (!r.ok && r.status !== 409) return;
+    formKey.current = null;
+    formReceipt.current = null;
+    setTab("pending");
     setSubmitOpen(false);
     setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "", budgetLineId: "" });
     setReceiptFile(null);
@@ -318,7 +350,7 @@ export default function ReimbursementsPage() {
             {canReview && (
               <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadCsv("reimbursements.csv", reimbs.map((r) => ({ Submitter: r.submitted_by_name ?? "", Amount: r.amount, Category: r.category, Description: r.description, Status: r.status, "Treasurer approval": r.treasurer_approved_by_name ?? (r.treasurer_approved_at ? "yes" : ""), "President approval": r.president_approved_by_name ?? (r.president_approved_at ? "yes" : ""), "Budget line": r.budget_line?.category ?? "", Date: formatDate(r.created_at) })))}>Export</Button>
             )}
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Request reimbursement</Button>
+            <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Request reimbursement</Button>
           </div>
         }
       />
@@ -384,13 +416,14 @@ export default function ReimbursementsPage() {
           icon={<Receipt size={24} />}
           title={tab === "pending" ? "No pending requests" : "No reimbursements found"}
           description="Submit a reimbursement request after spending chapter funds."
-          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={() => setSubmitOpen(true)}>Submit request</Button> : undefined}
+          action={tab === "pending" ? <Button size="sm" icon={<Plus size={14} />} onClick={openSubmit}>Submit request</Button> : undefined}
         />
       ) : (
         <ReimbursementList
           items={filtered}
           onSelect={setSelected}
           showApprovalHints={tab === "pending" || tab === "approved" || tab === "all"}
+          showTracker={quick}
         />
       )}
 
@@ -508,6 +541,19 @@ export default function ReimbursementsPage() {
               </div>
               <Badge label={selected.status.replace("_", " ")} color={STATUS_COLOR[selected.status] as "green"} />
             </div>
+            {quick && <ReimbursementTracker r={selected} />}
+            {quick && orgId && (
+              <ReimbursementThread
+                key={selected.id}
+                requestId={selected.id}
+                status={selected.status}
+                isRequester={isMine}
+                onAnswered={(now) => {
+                  if (now) toast.success("Answer sent");
+                  load(orgId);
+                }}
+              />
+            )}
 
             <div className="p-3 rounded-lg border border-border space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Approvals</p>
@@ -584,7 +630,8 @@ export default function ReimbursementsPage() {
                 onChange={(e) => setRejectNotes(e.target.value)}
               />
             )}
-            {selected.rejection_reason && (
+            {/* With the thread, a question shows there; only the reason for a refusal shows here. */}
+            {selected.rejection_reason && (!quick || selected.status === "rejected") && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 text-sm text-red-700">
                 {selected.rejection_reason}
               </div>
@@ -595,6 +642,40 @@ export default function ReimbursementsPage() {
           </div>
         )}
       </Modal>
+      {orgId && quick && (
+        <ReimbursementSheet
+          key={`${orgId}-${quickRound}`}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          orgId={orgId}
+          upload={uploadForSheet}
+          onMore={(values) => {
+            const next = fullFormFromSheet(values);
+            setForm(next.form);
+            setReceiptFile(next.receiptFile);
+            setQuickOpen(false);
+            setQuickRound((n) => n + 1);
+            setSubmitOpen(true);
+          }}
+          events={events}
+          onUnclear={() => load(orgId)}
+          onAlreadySent={(message) => {
+            toast.error(message);
+            setTab("pending");
+            load(orgId);
+          }}
+          onShowRequests={() => {
+            setQuickOpen(false);
+            setTab("pending");
+            load(orgId);
+          }}
+          onSent={() => {
+            toast.success("Request sent to the treasurer");
+            setTab("pending");
+            load(orgId);
+          }}
+        />
+      )}
     </div>
   );
 }
