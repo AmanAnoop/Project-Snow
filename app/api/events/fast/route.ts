@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fastEventsOn } from "@/app/api/events/fast-event";
 import { hasAnyPermission } from "@/app/api/events/permission-check";
+import { coHostsOn } from "@/lib/event-cohosts";
 import { isEventType } from "@/lib/event-safety";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
@@ -22,9 +23,12 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "org_id required" }, { status: 400 });
   const orgId = parsed.data.org_id;
 
-  const [allowed, on] = await Promise.all([
+  const service = await createServiceClient();
+  const [allowed, on, coHosts] = await Promise.all([
     hasAnyPermission(supabase, orgId, ["manage_events"]),
-    fastEventsOn(await createServiceClient(), orgId),
+    fastEventsOn(service, orgId),
+    // When this can't be read, the page simply doesn't offer co-hosts.
+    coHostsOn(service, orgId).then((yes) => yes === true),
   ]);
   if (!on || allowed !== true) return NextResponse.json({ enabled: false });
 
@@ -35,7 +39,7 @@ export async function GET(request: Request) {
     .neq("status", "cancelled")
     .order("created_at", { ascending: false })
     .limit(20);
-  if (error) return NextResponse.json({ enabled: true, usualPlace: null, last: null });
+  if (error) return NextResponse.json({ enabled: true, usualPlace: null, last: null, coHosts });
 
   const rows = (data ?? []).filter((e) => isEventType(e.type));
   const counts = new Map<string, number>();
@@ -46,5 +50,5 @@ export async function GET(request: Request) {
   const usualPlace = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   // Safety answers are never carried over, so only what the page shows.
   const last = rows[0] ? { title: rows[0].title, type: rows[0].type, location: rows[0].location ?? null } : null;
-  return NextResponse.json({ enabled: true, usualPlace, last });
+  return NextResponse.json({ enabled: true, usualPlace, last, coHosts });
 }
