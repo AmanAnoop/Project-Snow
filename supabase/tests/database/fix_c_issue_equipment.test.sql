@@ -17,8 +17,8 @@ SELECT extensions.dblink_exec('c332_one', $$
   INSERT INTO auth.users (id, email)
   SELECT ('c3320000-0000-0000-0000-00000000000' || g)::uuid, g || '@c332.test' FROM generate_series(1, 4) g;
   INSERT INTO public.organizations (id, name, type, invite_code, join_slug) VALUES
-    ('c332aaaa-0000-0000-0000-000000000000', 'Rowing', 'sports_club', 'C332ONE1', 'c332-one'),
-    ('c332bbbb-0000-0000-0000-000000000000', 'Sailing', 'sports_club', 'C332TWO2', 'c332-two');
+    ('c332aaaa-0000-0000-0000-000000000000', 'Rowing', 'club_sports', 'C332ONE1', 'c332-one'),
+    ('c332bbbb-0000-0000-0000-000000000000', 'Sailing', 'club_sports', 'C332TWO2', 'c332-two');
   INSERT INTO public.org_members (org_id, user_id, role, status) VALUES
     ('c332aaaa-0000-0000-0000-000000000000', 'c3320000-0000-0000-0000-000000000001', 'captain', 'active'),
     ('c332aaaa-0000-0000-0000-000000000000', 'c3320000-0000-0000-0000-000000000002', 'general_member', 'active'),
