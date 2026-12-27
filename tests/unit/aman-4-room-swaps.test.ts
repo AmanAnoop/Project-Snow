@@ -268,6 +268,18 @@ describe("room swaps in the rent plan", () => {
   });
 });
 
+describe("a member with an older charge that isn't confirmed", () => {
+  const unconfirmed = (member: string, month: string) => member === "m1" && month >= "2027-02" && month <= "2027-03";
+  it.each(["monthly", "semester"] as const)("%s rent leaves out what that charge may cover", (rentPeriod) => {
+    const { charges, skipped } = planRentCharges([stay({ rentPeriod })], spring, { unconfirmed, chargedMonths: held("a1", 2, 2) });
+    expect(charges.map((c) => c.period)).toEqual(rentPeriod === "monthly" ? ["2027-01", "2027-04", "2027-05"] : []);
+    expect(skipped.map((x) => x.reason)).toContain("March 2027 may already be on an older rent charge. Its months have to be confirmed first");
+  });
+  it("other members are charged as usual", () => {
+    expect(planRentCharges([stay({ memberId: "m2" })], spring, { unconfirmed }).charges).toHaveLength(5);
+  });
+});
+
 describe("posting rent after a swap", () => {
   const ORG = "11111111-1111-4111-8111-111111111111";
   const heldRow = (month: string, assignment: string | null) =>
@@ -380,6 +392,18 @@ describe("posting rent after a swap", () => {
     expect((await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" })).created).toBe(2);
     const posted = writesTo(db, "payments").flatMap((w) => [w.values].flat()) as Array<Record<string, unknown>>;
     expect(posted.map((p) => [p.rent_period, p.amount])).toEqual([["2027-04", 700], ["2027-05", 700]]);
+  });
+
+  it("charges nothing while an older semester charge waits for its months, and says why", async () => {
+    const asUser = fakeClient(db, "user") as unknown as SupabaseClient;
+    db.tables.housing_rent_months = [];
+    db.tables.housing_rent_checks = [{ payment_id: "old", org_id: ORG, first_month: "2026-12", last_month: "2027-11", confirmed_at: null, payments: { member_id: db.tables.housing_assignments[1].member_id } }];
+    const waiting = await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" });
+    expect(waiting.planned.filter((c) => c.memberId === db.tables.housing_assignments[1].member_id)).toEqual([]);
+    expect(waiting.notCharged.map((x) => x.reason).join()).toContain("may already be on an older rent charge. Its months have to be confirmed first");
+    // Once a person has confirmed them, rent is posted as usual.
+    db.tables.housing_rent_checks[0].confirmed_at = "2027-01-02";
+    expect((await createHousingRentCharges(asUser, ORG, { term: spring, actorId: "u1" })).created).toBeGreaterThan(0);
   });
 
   it("says nothing was charged when the database refuses the run", async () => {

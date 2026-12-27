@@ -177,6 +177,11 @@ export function planRentCharges(
      * changed since makes no difference. Include the stay's own charges too.
      */
     chargedMonths?: Map<string, string>;
+    /**
+     * True for a month an older semester charge may already cover, until a
+     * person has confirmed that charge's months (migration 296). Not charged.
+     */
+    unconfirmed?: (memberId: string, month: string) => boolean;
   } = {},
 ): { charges: PlannedCharge[]; skipped: SkippedAssignment[]; alreadyCharged: number } {
   const charges: PlannedCharge[] = [];
@@ -236,6 +241,11 @@ export function planRentCharges(
     const room = roomOf(a);
     const stayMonths = monthsBetween(stay.start, stay.end);
     const heldMonth = (month: string) => heldBy.get(`${a.memberId}|${month}`);
+    const unsure = stayMonths.filter((month) => !heldMonth(month) && options.unconfirmed?.(a.memberId, month));
+    const waitForCheck = () => skipped.push({
+      assignmentId: a.id,
+      reason: `${unsure.map(monthLabel).join(", ")} may already be on an older rent charge. Its months have to be confirmed first`,
+    });
 
     if (a.rentPeriod === "semester") {
       const flat = a.rentAmount != null;
@@ -248,10 +258,12 @@ export function planRentCharges(
         // The stay changed after its semester was posted. Months it gained are
         // charged one by one at room rent. A set price already covers the term.
         if (!flat && options.chargedMonths) {
+          if (unsure.length > 0) { waitForCheck(); continue; }
           for (const month of stayMonths.filter((x) => !heldMonth(x))) chargeMonth(a, stay, month, Number(a.roomRent), room);
         }
         continue;
       }
+      if (unsure.length > 0) { waitForCheck(); continue; }
       const free = stayMonths.filter((month) => !heldMonth(month));
       const firstHeld = stayMonths.map(heldMonth).find(Boolean);
       if (free.length === 0) {
@@ -285,8 +297,10 @@ export function planRentCharges(
       skipped.push({ assignmentId: a.id, reason: "No rent amount set" });
       continue;
     }
+    if (unsure.some((period) => !existing.has(`${a.id}|${period}`))) waitForCheck();
     for (const period of stayMonths) {
       if (existing.has(`${a.id}|${period}`)) { alreadyCharged += 1; continue; }
+      if (unsure.includes(period)) continue;
       const other = heldMonth(period);
       if (other) {
         skipped.push({ assignmentId: a.id, reason: `already charged for ${monthLabel(period)} in ${other}` });

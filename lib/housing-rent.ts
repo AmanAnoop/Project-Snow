@@ -159,7 +159,7 @@ export async function createHousingRentCharges(
   // of this term, and the months saved with every rent charge.
   const months = monthsBetween(term.start, term.end);
   const memberIds = [...new Set(assignments.map((a) => a.memberId))];
-  const [postedRes, monthsRes] = await Promise.all([
+  const [postedRes, monthsRes, checksRes] = await Promise.all([
     fetchAllRows<{ id: string; housing_assignment_id: string | null; rent_period: string | null }>(() =>
       charges
         .from("payments")
@@ -174,9 +174,16 @@ export async function createHousingRentCharges(
         .eq("org_id", orgId)
         .in("month", months)
         .in("member_id", memberIds)),
+    // Older semester charges whose months a person still has to confirm (migration 296).
+    fetchAllRows<{ payment_id: string; first_month: string; last_month: string; payments: { member_id: string | null } | Array<{ member_id: string | null }> | null }>(() =>
+      charges
+        .from("housing_rent_checks")
+        .select("payment_id, first_month, last_month, payments(member_id)")
+        .eq("org_id", orgId)
+        .is("confirmed_at", null), { key: "payment_id" }),
   ]);
   // Without these lists the plan could promise a month twice, so stop rather than guess.
-  if (postedRes.error || monthsRes.error) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
+  if (postedRes.error || monthsRes.error || checksRes.error) return { ...empty, failed: 1, message: "Couldn't check the rent already posted. Try again." };
   const posted = postedRes.data ?? [];
   const existing = new Set(posted.map((p) => `${p.housing_assignment_id}|${p.rent_period}`));
   const chargedMonths = new Map((monthsRes.data ?? []).map((row) => {
@@ -184,7 +191,15 @@ export async function createHousingRentCharges(
     return [`${row.member_id}|${row.month}`, String(payment?.housing_assignment_id ?? "")];
   }));
 
-  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedMonths });
+  const waiting = (checksRes.data ?? []).map((row) => ({
+    member: String((Array.isArray(row.payments) ? row.payments[0] : row.payments)?.member_id ?? ""),
+    first: row.first_month,
+    last: row.last_month,
+  }));
+  const unconfirmed = (memberId: string, month: string) =>
+    waiting.some((w) => w.member === memberId && month >= w.first && month <= w.last);
+
+  const fullPlan = planRentCharges(assignments, term, { defaultDueDay: orgDueDay, existing, chargedMonths, unconfirmed });
   const plan = dueToday == null ? fullPlan : {
     charges: fullPlan.charges.filter((c) => dueToday.has(c.assignmentId)),
     skipped: fullPlan.skipped.filter((x) => dueToday.has(x.assignmentId)),
@@ -253,7 +268,7 @@ export async function createHousingRentCharges(
   const left = after && !after.failed ? after.planned.length : 0;
   // What the other run left for an officer to charge by hand.
   const known = new Set(plan.skipped.map((x) => `${x.assignmentId}|${x.reason}`));
-  const byHand = (after?.failed ? [] : after?.notCharged ?? []).filter((x) => x.reason.endsWith("by hand") && !known.has(`${x.assignmentId}|${x.reason}`));
+  const byHand = (after?.failed ? [] : after?.notCharged ?? []).filter((x) => /by hand$|confirmed first$/.test(x.reason) && !known.has(`${x.assignmentId}|${x.reason}`));
   const alreadyPosted = Math.max(0, plan.alreadyCharged + raced - left - byHand.length);
   const sentences = [`Created ${created} rent charge(s) for ${term.label}.`];
   if (alreadyPosted > 0) sentences.push(`${alreadyPosted} already posted.`);
