@@ -11,6 +11,8 @@ INSERT INTO org_members (org_id, user_id, role, status)
 SELECT CASE WHEN n = 5 THEN 'a371bbbb-0000-0000-0000-000000000000' ELSE 'a371aaaa-0000-0000-0000-000000000000' END::uuid, ('a3710000-0000-0000-0000-00000000000' || n)::uuid, role, status::member_status
 FROM (VALUES (1, 'treasurer', 'active'), (2, 'general_member', 'active'), (3, 'treasurer', 'suspended'), (4, 'treasurer', 'removed'), (5, 'treasurer', 'active'), (6, 'treasurer', 'pending_invite'), (7, 'general_member', 'active'), (8, 'general_member', 'active')) AS p(n, role, status);
 INSERT INTO alumni_profiles (id, org_id, full_name) VALUES ('a3711000-0000-0000-0000-000000000001', 'a371aaaa-0000-0000-0000-000000000000', 'Old Member');
+INSERT INTO member_profiles (id, org_id, full_name, email) VALUES ('a3715000-0000-0000-0000-000000000001', 'a371aaaa-0000-0000-0000-000000000000', 'Big', 'big@p371.test'), ('a3715000-0000-0000-0000-000000000002', 'a371aaaa-0000-0000-0000-000000000000', 'Little', 'little@p371.test');
+INSERT INTO big_little_matches (org_id, big_id, little_id, status) VALUES ('a371aaaa-0000-0000-0000-000000000000', 'a3715000-0000-0000-0000-000000000001', 'a3715000-0000-0000-0000-000000000002', 'confirmed');
 INSERT INTO nme_modules (id, org_id, title) VALUES ('a3712000-0000-0000-0000-000000000001', 'a371aaaa-0000-0000-0000-000000000000', 'History');
 INSERT INTO housing_rooms (id, org_id, room_number, capacity) VALUES ('a3713000-0000-0000-0000-000000000001', 'a371aaaa-0000-0000-0000-000000000000', '1', 2);
 INSERT INTO reimbursements (id, org_id, submitted_by, amount, category, description, status, receipt_url) VALUES
@@ -35,8 +37,10 @@ END;
 $$;
 SELECT is(pg_temp.can(n, s), CASE WHEN n = ANY (who) THEN 'yes' ELSE 'no' END, format('person %s %s', n, what))
 FROM (VALUES
-  ('changes an alumni record', $s$UPDATE alumni_profiles SET full_name = 'x' WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, ARRAY[1]),
-  ('changes a lesson', $s$UPDATE nme_modules SET title = 'x' WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, ARRAY[1]),
+  -- Changing these went to the matching chairs in 295. This must not open them again.
+  ('changes an alumni record', $s$UPDATE alumni_profiles SET full_name = 'x' WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, '{}'::int[]),
+  ('changes a lesson', $s$UPDATE nme_modules SET title = 'x' WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, '{}'),
+  ('sees a match that isn''t revealed', $s$SELECT 1 FROM big_little_matches WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, ARRAY[1]),
   ('reads a request for money back', $s$SELECT 1 FROM reimbursements WHERE org_id = 'a371aaaa-0000-0000-0000-000000000000'$s$, ARRAY[1, 8])
 ) AS a(what, s, who), generate_series(0, 8) n ORDER BY what, n;
 
@@ -55,6 +59,7 @@ SELECT is((SELECT delegable FROM permissions WHERE key = 'keep_chapter_records')
 
 -- ── What is left on the broad check, on purpose ──────────────
 SELECT is((SELECT string_agg(schemaname || '.' || tablename || '.' || policyname, ', ' ORDER BY 1) FROM pg_policies WHERE coalesce(qual, '') || coalesce(with_check, '') ~ 'is_org_officer\('), 'storage.objects.repair_photos_delete', 'only the rule for removing a repair photo');
+SELECT diag('Rules that ask for keep_chapter_records: ' || string_agg(tablename || ' ' || cmd, ', ' ORDER BY tablename, cmd)) FROM pg_policies WHERE coalesce(qual, '') || coalesce(with_check, '') ~ 'keep_chapter_records';
 SELECT diag('Functions that ask is_org_officer: ' || string_agg(p.proname, ', ' ORDER BY p.proname)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosrc ~ 'is_org_officer\(';
 SELECT * FROM finish();
 ROLLBACK;
