@@ -49,7 +49,8 @@ SELECT is(pg_temp.joins(2, 3, 'Kim'), 'joined', 'and that makes room for someone
 SELECT is(pg_temp.ask(2, format('guest_remove(%L, true)', pg_temp.guest(1))), '42501', 'putting the first one back then waits for room');
 SELECT is(pg_temp.joins(2, 1, 'Sam'), 'P0001', 'someone taken off doesn''t come back by sending the form again');
 SELECT is(pg_temp.ask(1, format('guest_remove(%L)', pg_temp.guest(2))), 'true', 'whoever keeps the list can too');
-SELECT is(pg_temp.ask(2, format('guest_remove(%L, true)', pg_temp.guest(2))) || (SELECT status FROM event_guests WHERE id = pg_temp.guest(2)), 'trueinvited', 'and the host can take that back');
+SELECT is(pg_temp.ask(2, format('guest_remove(%L, true)', pg_temp.guest(2))), 'true', 'and the host can take that back');
+SELECT is((SELECT status FROM event_guests WHERE id = pg_temp.guest(2)), 'invited', 'so they are invited again');
 UPDATE event_guests SET status = 'inside' WHERE id = pg_temp.guest(3);
 SELECT is(pg_temp.ask(2, format('guest_remove(%L)', pg_temp.guest(3))), 'P0001', 'nobody removes someone who has been at the door');
 
