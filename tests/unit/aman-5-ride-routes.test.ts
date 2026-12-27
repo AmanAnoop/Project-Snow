@@ -31,6 +31,11 @@ import { POST as rideStatus } from "@/app/api/rides/public/status/route";
 import { POST as actRide } from "@/app/api/rides/public/act/route";
 import { GET as board, PUT as openNight } from "@/app/api/rides/events/[eventId]/route";
 import { DELETE as linkOff, POST as makeLink } from "@/app/api/rides/events/[eventId]/links/route";
+import { POST as setDriver } from "@/app/api/rides/events/[eventId]/drivers/route";
+import { POST as setRequest } from "@/app/api/rides/events/[eventId]/requests/route";
+import { POST as officerPlaces } from "@/app/api/rides/events/[eventId]/places/route";
+import { POST as drive } from "@/app/api/rides/events/[eventId]/drive/route";
+import { GET as nights } from "@/app/api/rides/route";
 import { metadata } from "@/app/ride/layout";
 import { codeForEvent, hashRideSecret, tokenForLink } from "@/lib/rides/tokens";
 
@@ -54,7 +59,7 @@ beforeEach(() => { vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-key"); vi.stubE
 describe("asking for a ride, signed out", () => {
   it("goes from a link to a confirmed request, with only hashes of the secrets", async () => {
     expect((await askRide(send(ask))).status).toBe(201);
-    const last = asked.at(-1)!;
+    const last = asked.find((a) => a.fn === "ride_request")!;
     expect(last).toEqual({ fn: "ride_request", args: { p_event_id: EVENT, p_link_id: LINK, p_user_id: null, p_token_hash: hashRideSecret(RIDE), p_name: "Sam", p_phone: "+15550100010", p_for_someone_else: false, p_group_size: 2, p_address: "200 Main St", p_lat: 30.67, p_lng: -96.37 } });
     expect(JSON.stringify(asked)).not.toMatch(/t{43}|r{43}/);
   });
@@ -69,7 +74,7 @@ describe("asking for a ride, signed out", () => {
   it("takes an address without a point, and asks no map about it", async () => {
     const { lat: _lat, lng: _lng, ...typed } = ask;
     expect((await askRide(send(typed))).status).toBe(201);
-    expect(asked.at(-1)!.args).toMatchObject({ p_lat: null, p_lng: null });
+    expect(asked.find((a) => a.fn === "ride_request")!.args).toMatchObject({ p_lat: null, p_lng: null });
   });
   it("says at once when it is too far, by the map or without one", async () => {
     minutes.away = 40;
@@ -127,6 +132,9 @@ const routes: RouteAccess[] = [
   { name: "turn rides on", roles: officers, seats: ["manage_rides"], call: () => openNight(send(night, "PUT"), ctx) },
   { name: "make a link", roles: officers, seats: ["manage_rides"], call: () => makeLink(send({ id: LINK, label: "Theta" }), ctx) },
   { name: "turn a link off", roles: officers, seats: ["manage_rides"], call: () => linkOff(send({ id: LINK }, "DELETE"), ctx) },
+  { name: "approve a driver", roles: officers, seats: ["manage_rides"], call: () => setDriver(send({ driverId: LINK, action: "approve" }), ctx) },
+  { name: "move someone to the front", roles: officers, seats: ["manage_rides"], call: () => setRequest(send({ requestId: LINK, action: "front", reason: "Feels unsafe" }), ctx) },
+  { name: "look up the pickup point", roles: officers, seats: ["manage_rides"], call: () => officerPlaces(send({ q: "" }), ctx) },
 ];
 describe.each(routes)("$name", (route) => {
   checkRouteAccess(route, reset, on);
@@ -136,6 +144,56 @@ describe.each(routes)("$name", (route) => {
     expect((await route.call()).status).toBe(403);
     expect(asked).toEqual([]);
   });
+});
+
+describe("driving", () => {
+  const base = { event_id: EVENT, driver_id: LINK, first_name: "Dee" };
+  beforeEach(() => { db.userId = "u1"; signInAs(db, "general_member", "active", ORG, on); });
+  const call = async (body: object) => { const res = await drive(send(body), ctx); return { status: res.status, body: await res.json() }; };
+  it("any member can offer to drive, with a phone we can call", async () => {
+    const offer = { action: "sign_up", firstName: "Dee", phone: "(555) 010-0020", car: "Blue Civic", seats: 4, confirmed: true };
+    expect((await call(offer)).status).toBe(200);
+    expect(asked[0]).toEqual({ fn: "ride_driver_sign_up", args: { p_event_id: EVENT, p_first_name: "Dee", p_phone: "+15550100020", p_car: "Blue Civic", p_seats: 4, p_confirmed: true } });
+    expect((await call({ ...offer, phone: "5" })).status).toBe(400);
+    expect((await call({ ...offer, confirmed: false })).status).toBe(400);
+  });
+  it("someone who isn't a driver gets an empty screen, and nothing is sent out", async () => {
+    expect(await call({ action: "view" })).toEqual({ status: 200, body: { drive: null } });
+    expect(asked.map((a) => a.fn)).toEqual(["ride_driver_view"]);
+  });
+  it("after the last stop the car is expected back, and gets its next riders", async () => {
+    const views = [{ ...base, stage: "driving", stops_left: 1, stop: { id: LINK, name: "Sam", group_size: 1, address: "200 Main St", lat: 30.65, lng: -96.35 } }, { ...base, stage: "waiting" }, { ...base, stage: "waiting" }];
+    Object.defineProperty(answers, "ride_driver_view", { get: () => views.shift(), configurable: true });
+    answers.ride_driver_step = EVENT;
+    answers.ride_dispatch_input = { pickup: { lat: 30.6, lng: -96.3 }, settings: {}, waiting: [], cars: [], ends_at: new Date().toISOString(), last_call_at: null };
+    expect((await call({ action: "dropped_off", requestId: LINK })).body.drive.stage).toBe("waiting");
+    const back = asked.find((a) => a.fn === "ride_set_back")!.args;
+    expect(back.p_driver_id).toBe(LINK);
+    expect(Date.parse(String(back.p_back_at))).toBeGreaterThan(Date.now() + 60_000);
+    expect(asked.at(-2)!.fn).toBe("ride_dispatch_input");
+  });
+  it.each([["a step without a rider", { action: "picked_up" }], ["a made-up step", { action: "teleport" }]])("refuses %s", async (_what, body) => {
+    expect((await call(body)).status).toBe(400);
+    expect(asked).toEqual([]);
+  });
+  it("is off without the chapter's switch, and for a suspended member", async () => {
+    for (const [status, settings] of [["active", { settings: {} }], ["suspended", on]] as const) {
+      reset(); db.userId = "u1"; signInAs(db, "general_member", status, ORG, settings);
+      expect((await call({ action: "view" })).status).toBe(403);
+      expect(asked).toEqual([]);
+    }
+  });
+});
+
+describe("tonight's list", () => {
+  const list = async () => (await (await nights(new Request(`https://t.test/api/rides?orgId=${ORG}`))).json()).events.map((e: { title: string; on: boolean }) => [e.title, e.on]);
+  const setUp = (role: RoleName) => {
+    db.userId = "u1"; signInAs(db, role, "active", ORG, on);
+    db.tables.events = [{ id: EVENT, org_id: ORG, title: "Formal", status: "published", starts_at: new Date().toISOString() }, { id: LINK, org_id: ORG, title: "Meeting", status: "published", starts_at: new Date().toISOString() }, { id: "x", org_id: ORG, title: "Called off", status: "cancelled", starts_at: new Date().toISOString() }];
+    answers.ride_events_on = [{ event_id: EVENT, is_open: true, driving: false }];
+  };
+  it("shows an officer every event, so rides can be turned on", async () => { setUp("risk_manager"); expect(await list()).toEqual([["Formal", true], ["Meeting", false]]); });
+  it("shows a member only the ones that have rides", async () => { setUp("general_member"); expect(await list()).toEqual([["Formal", true]]); });
 });
 
 describe("an officer's links", () => {
@@ -168,5 +226,5 @@ describe("an officer's links", () => {
 });
 
 it("no ride code writes an address, a phone or a key to a log", () => {
-  for (const file of ["open", "places", "picture", "officer", "tokens", "matrix"]) expect(readFileSync(`lib/rides/${file}.ts`, "utf8")).not.toMatch(/console\.|logError/);
+  for (const file of ["open", "places", "picture", "officer", "tokens", "matrix", "driver"]) expect(readFileSync(`lib/rides/${file}.ts`, "utf8")).not.toMatch(/console\.|logError/);
 });

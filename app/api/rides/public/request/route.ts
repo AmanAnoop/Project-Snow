@@ -4,6 +4,7 @@ import { jsonError, publicRoute } from "@/lib/api/org-route";
 import { limitKey } from "@/lib/rate-limit";
 import { normalizePhone } from "@/lib/phone";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
+import { dispatchRides } from "@/lib/rides/dispatch";
 import { straightLineMiles } from "@/lib/rides/match";
 import { loadRideDurations } from "@/lib/rides/matrix";
 import { oneDoor, openRideEvent, rideDoor, rideToken } from "@/lib/rides/open";
@@ -59,6 +60,7 @@ export const POST = publicRoute(
       p_for_someone_else: ask.forSomeoneElse, p_group_size: ask.groupSize, p_address: ask.address, p_lat: ask.lat ?? null, p_lng: ask.lng ?? null,
     });
     if (error) throw error;
+    await dispatchRides(service, event.event_id);
     return NextResponse.json({ asked: true }, { status: 201 });
   },
 );

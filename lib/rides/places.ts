@@ -22,7 +22,7 @@ const FARTHEST_MILES = 60;
  * never logs what someone typed.
  */
 export async function searchRideAddresses(
-  typed: string, near: RidePoint, { token = getMapboxToken(), fetchMap = fetch }: { token?: string | null; fetchMap?: typeof fetch } = {},
+  typed: string, near: RidePoint | null, { token = getMapboxToken(), fetchMap = fetch }: { token?: string | null; fetchMap?: typeof fetch } = {},
 ): Promise<{ ok: boolean; places: RidePlace[] }> {
   const q = typed.trim();
   if (q.length < 3) return { ok: true, places: [] };
@@ -32,7 +32,7 @@ export async function searchRideAddresses(
   url.searchParams.set("autocomplete", "true");
   url.searchParams.set("country", "us");
   url.searchParams.set("limit", "5");
-  url.searchParams.set("proximity", `${near.lng},${near.lat}`);
+  if (near) url.searchParams.set("proximity", `${near.lng},${near.lat}`);
   url.searchParams.set("types", "address,poi");
   try {
     const response = await fetchMap(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
@@ -41,7 +41,7 @@ export async function searchRideAddresses(
     const places = (body.features as Array<{ place_name?: unknown; center?: unknown }>).flatMap(({ place_name, center }) => {
       const [lng, lat] = Array.isArray(center) ? (center as unknown[]) : [];
       if (typeof place_name !== "string" || typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return [];
-      if (straightLineMiles(near, { lat, lng }) > FARTHEST_MILES) return [];
+      if (near && straightLineMiles(near, { lat, lng }) > FARTHEST_MILES) return [];
       const address = place_name.replace(/, United States$/, "").slice(0, 300);
       const [label, ...rest] = address.split(", ");
       return [{ label, detail: rest.join(", "), address, lat, lng }];
