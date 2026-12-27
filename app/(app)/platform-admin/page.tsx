@@ -149,6 +149,11 @@ export default function PlatformAdminPage() {
     );
   }
 
+  // Links from a chapter's features open the platform switches directly.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "flags") setTab("flags");
+  }, []);
+
   useEffect(() => {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser();
@@ -419,8 +424,12 @@ export default function PlatformAdminPage() {
         footer={
           selectedOrgId ? (
             <div className="flex flex-wrap gap-2 w-full">
+              <Button size="sm" asChild>
+                <Link href={`/platform-admin/chapters/${selectedOrgId}`}>Features</Link>
+              </Button>
               <Button
                 size="sm"
+                variant="secondary"
                 icon={<Eye size={14} />}
                 onClick={() => viewAsChapter(selectedOrgId)}
               >

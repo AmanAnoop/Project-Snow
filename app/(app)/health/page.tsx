@@ -5,7 +5,7 @@ import { loadHealthScoreForOrg } from "@/lib/health-data";
 import { HealthPageClient } from "@/components/health/health-page-client";
 import type { HealthMetricKey } from "@/lib/health-score";
 
-export const metadata = { title: "Health Score" };
+export const metadata = { title: "Health" };
 export const dynamic = "force-dynamic";
 
 export default async function HealthPage() {

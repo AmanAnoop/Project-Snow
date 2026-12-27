@@ -11,7 +11,7 @@ import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
 import {
-  Badge, Button, Card, EmptyState, Input,
+  Badge, Button, Card, EmptyState, ErrorState, Input,
   Modal, PageHeader, PeoplePicker, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
@@ -80,6 +80,7 @@ export default function StandardsPage() {
   /** Everyone on the roster, whatever their status: a case can name an advisor or an alum too. Null when it didn't load. */
   const [everyone, setEveryone] = useState<Member[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { orgId, role, loading: orgLoading } = useOrg();
   const router = useRouter();
   // Cases are for officers; members go to their own obligations.
@@ -120,22 +121,25 @@ export default function StandardsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const [caseRes, memberRes] = await Promise.all([
-      fetch(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
+    setFailed(false);
+    const read = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [caseList, memberList] = await Promise.all([
+      read(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
+      read(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
     ]);
-    const caseData = caseRes.ok ? await caseRes.json() : [];
-    const allMembers = memberRes.ok ? await memberRes.json() : [];
+    const gotMembers = Array.isArray(memberList);
+    const allMembers = gotMembers ? memberList : [];
+    if (!Array.isArray(caseList)) setFailed(true);
     const memberData = filterActiveMembers(
       allMembers as Array<{ id: string; full_name: string; membership_status: string; role: string }>,
     ).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }));
-    setCases((caseData as StandardsCase[]).map((c) => ({
+    if (Array.isArray(caseList)) setCases((caseList as StandardsCase[]).map((c) => ({
       ...c,
       sanctions: c.sanctions ?? [],
       restorative_actions: (c.restorative_actions ?? []) as RestorativeAction[],
     })));
     setMembers(memberData as Member[]);
-    setEveryone(memberRes.ok ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
+    setEveryone(gotMembers ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
     setLoading(false);
   }, []);
 
@@ -379,6 +383,8 @@ export default function StandardsPage() {
 
       {loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && cases.length === 0 ? (
+        <ErrorState title="The cases didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Scale size={24} />}
