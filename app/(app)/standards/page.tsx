@@ -522,6 +522,13 @@ export default function StandardsPage() {
                 <Button variant="secondary" onClick={() => updateStatus(selected.id, "closed")}>Close case</Button>
               </>
             )}
+            {/* For cases marked appealed before appeals were kept. With an appeal waiting, the database asks for its answer first. */}
+            {selected?.status === "appealed" && (
+              <>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "open")}>Reopen case</Button>
+              </>
+            )}
             <Button variant="secondary" onClick={() => setSelected(null)} className="ml-auto">Close</Button>
           </div>
         }
