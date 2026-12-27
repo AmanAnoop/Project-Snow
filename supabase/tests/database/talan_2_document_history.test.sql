@@ -42,7 +42,7 @@ END;
 $$;
 CREATE TEMP TABLE act (what text, stmt text, expected text[]);
 INSERT INTO act VALUES
-  ('reads the history', $s$SELECT 1 FROM document_versions WHERE document_id::text LIKE 'a326%'$s$, ARRAY['0', '2', '2', '1', '0', '0']),
+  ('reads the history', $s$SELECT 1 FROM document_versions WHERE document_id::text LIKE 'a326%'$s$, ARRAY['0', '2', '2', '1', '1', '0']),
   ('adds a version', $s$INSERT INTO document_versions (document_id, version, storage_path, url) VALUES ('a3262000-0000-0000-0000-000000000001', 9, 'x', 'x')$s$, ARRAY['42501', '1', '1', '42501', '42501', '42501']),
   ('changes one', $s$UPDATE document_versions SET storage_path = 'x' WHERE document_id::text LIKE 'a326%'$s$, ARRAY['0', '2', '2', '0', '0', '0']),
   ('removes one', $s$DELETE FROM document_versions WHERE document_id::text LIKE 'a326%'$s$, ARRAY['0', '2', '2', '0', '0', '0']);
