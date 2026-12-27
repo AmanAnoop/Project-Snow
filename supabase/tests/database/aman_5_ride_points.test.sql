@@ -28,7 +28,7 @@ BEGIN
 END;
 $$;
 INSERT INTO member_profiles (id, org_id, user_id, full_name, email) SELECT ('a3483000-0000-0000-0000-00000000000' || n)::uuid, 'a348aaaa-0000-0000-0000-000000000000', ('a3480000-0000-0000-0001-00000000000' || n)::uuid, 'Member ' || n, 'm' || n || '@p348.test' FROM unnest(ARRAY[1, 2, 3]) AS n;
--- 2 drove someone home, 3 was approved and never went, 1 was ready to the end, and someone from another group drove too.
+-- 2 drove someone home and stopped early, 3 was approved and never went, 1 was ready to the end, and someone from another group drove too.
 INSERT INTO ride_drivers (id, event_id, user_id, token_hash, first_name, car, seats, confirmed_at, approved_at, on_duty, ended_at) VALUES
   ('a3481000-0000-0000-0000-000000000001', 'a3480000-0000-0000-0000-000000000001', 'a3480000-0000-0000-0001-000000000001', NULL, 'One', 'Car', 4, now(), now(), true, NULL),
   ('a3481000-0000-0000-0000-000000000002', 'a3480000-0000-0000-0000-000000000001', 'a3480000-0000-0000-0001-000000000002', NULL, 'Two', 'Car', 4, now(), now(), false, NULL),
@@ -44,14 +44,32 @@ SELECT is(pg_temp.summary(1)::jsonb, '{"on": true, "drivers": 4, "arranged": tru
 SELECT is(pg_temp.summary(3)::jsonb, '{"on": true, "drivers": 4, "arranged": true, "manage": false}'::jsonb, 'a member too');
 SELECT is(pg_temp.summary(n), a, who) FROM (VALUES (4, 'done', 'a suspended officer gets nothing'), (5, 'done', 'nor another chapter'), (0, '42501', 'nor someone signed out')) AS p(n, a, who);
 
+SELECT is(pg_temp.ask(n, '(SELECT count(*) FROM ride_duty)'), '42501', 'person ' || n || ' can''t read who was on duty') FROM unnest(ARRAY[0, 1, 2]) AS n;
 SELECT is(pg_temp.ask(n, 'ride_award_points()'), '42501', 'person ' || n || ' can''t give points') FROM unnest(ARRAY[0, 1, 2]) AS n;
 SELECT ride_award_points();
 SELECT is(pg_temp.points(), 'none', 'no points while the event is on');
 UPDATE events SET starts_at = now() - interval '7 hours', ends_at = now() - interval '3 hours' WHERE id = 'a3480000-0000-0000-0000-000000000001';
+UPDATE ride_duty SET started_at = now() - interval '6 hours';
+-- Right after the event 1 goes home, and 3 comes on when it is all over.
+UPDATE ride_drivers SET on_duty = false WHERE first_name = 'One';
+UPDATE ride_drivers SET on_duty = true WHERE first_name = 'Three';
+SELECT is((SELECT count(*) || ' ' || count(ended_at) FROM ride_duty), '3 1', 'each time on duty is written down');
 SELECT ride_award_points();
 SELECT ride_award_points();
-SELECT is(pg_temp.points(), 'Member 1 10, Member 2 10', 'whoever drove, or was ready to the end, gets points once');
+SELECT is(pg_temp.points(), 'Member 1 10, Member 2 10', 'whoever was on duty at the end, or drove someone home, gets points once: not whoever came on after it');
 SELECT is((SELECT count(*) FROM member_point_entries WHERE event_id = 'a3480000-0000-0000-0000-000000000001'), 0::bigint, 'and can still get check-in points for the event');
+
+-- Nobody said that the rider of 2 got home.
+DELETE FROM member_point_entries WHERE org_id = 'a348aaaa-0000-0000-0000-000000000000';
+UPDATE ride_requests SET status = 'unfinished';
+SELECT ride_award_points();
+SELECT is(pg_temp.points(), 'Member 1 10', 'without a confirmed drop-off there are no points for driving');
+UPDATE ride_requests SET status = 'dropped_off';
+UPDATE ride_duty SET ended_at = now() - interval '4 hours' WHERE driver_id = 'a3481000-0000-0000-0000-000000000001';
+DELETE FROM member_point_entries WHERE org_id = 'a348aaaa-0000-0000-0000-000000000000';
+SELECT ride_award_points();
+SELECT is(pg_temp.points(), 'Member 2 10', 'nor for someone who went home an hour before the end');
+UPDATE ride_duty SET ended_at = now() WHERE driver_id = 'a3481000-0000-0000-0000-000000000001';
 
 DELETE FROM member_point_entries WHERE org_id = 'a348aaaa-0000-0000-0000-000000000000';
 INSERT INTO ride_settings (org_id, options) VALUES ('a348aaaa-0000-0000-0000-000000000000', '{"driverPoints": 25}');
