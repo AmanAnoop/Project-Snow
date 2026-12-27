@@ -5,6 +5,8 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, Copy, Plus, QrCode, Share2 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { EventCoHosts, type CoHost } from "@/components/events/event-co-hosts";
+import { PostEventToChapter } from "@/components/events/post-event-to-chapter";
 import { approvalText, asksSafety, isEventType, type ApprovalSentTo } from "@/lib/event-safety";
 import { formatQuickWhen, parseQuickWhen, quickEnd, quickWhenChips, usualTiming } from "@/lib/event-quick-time";
 import { eventTemplatesForOrgType } from "@/lib/event-templates";
@@ -75,6 +77,9 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
   const [offCampus, setOffCampus] = useState<boolean | null>(null);
   const [people, setPeople] = useState("");
   const [extras, setExtras] = useState<Partial<Record<Extra, string>>>({});
+  // Null until the "+ Co-host" chip is tapped. Chapters only: teams and clubs aren't in the directory.
+  const [coHosts, setCoHosts] = useState<CoHost[] | null>(null);
+  const canCoHost = orgType === "fraternity" || orgType === "sorority";
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Published | null>(null);
@@ -169,6 +174,7 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
       ...(extras.pointValue ? { isPointOpportunity: true, pointValue: num(extras.pointValue) } : {}),
       ...(extras.budgetAmount ? { budgetAmount: num(extras.budgetAmount) } : {}),
       ...(extras.repeatWeeks ? { repeatWeeks: num(extras.repeatWeeks) } : {}),
+      ...(coHosts?.length ? { coHostOrgIds: coHosts.map((c) => c.id) } : {}),
     };
     let res: Response;
     try {
@@ -248,6 +254,10 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
             <Button size="lg" variant="secondary" icon={<Share2 size={16} />} onClick={() => { void navigator.share({ title: title.trim(), url: link }).catch(() => {}); }}>
               Send to a group
             </Button>
+          )}
+          {/* Not while it waits for approval: members can't open it yet. */}
+          {!done.held && !done.pending && startsAt && (
+            <PostEventToChapter orgId={orgId} title={title.trim()} when={formatQuickWhen(startsAt, timeZone)} place={place.trim()} link={link} />
           )}
           <Button size="lg" variant="secondary" icon={<QrCode size={16} />} aria-expanded={showQr} onClick={() => setShowQr((v) => !v)}>
             {showQr ? "Hide QR code" : "Show QR code"}
@@ -330,6 +340,12 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
+          {canCoHost && coHosts === null && (
+            <button type="button" onClick={() => setCoHosts([])}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-border px-3 text-[13px] text-muted hover:bg-bg-subtle">
+              <Plus size={14} aria-hidden /> Co-host
+            </button>
+          )}
           {EXTRAS.filter((x) => extras[x.id] === undefined).map((x) => (
             <button key={x.id} type="button" onClick={() => setExtras((e) => ({ ...e, [x.id]: "" }))}
               className="inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-border px-3 text-[13px] text-muted hover:bg-bg-subtle">
@@ -337,6 +353,7 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
             </button>
           ))}
         </div>
+        {coHosts !== null && <EventCoHosts orgId={orgId} value={coHosts} onChange={(next) => { setCoHosts(next); setError(null); }} />}
         {EXTRAS.filter((x) => extras[x.id] !== undefined).map((x) => (
           <Input key={x.id} label={x.field} inputMode={x.inputMode} value={extras[x.id] ?? ""} onChange={(e) => setExtras((v) => ({ ...v, [x.id]: e.target.value }))} />
         ))}
