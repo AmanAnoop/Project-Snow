@@ -5,6 +5,16 @@
 
 ALTER TABLE public.greekmatch_profiles ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
 
+-- Suspensions made before this field: the platform team's last recorded word
+-- on the person was "suspend". Paused or switched off says nothing, because a
+-- person can do both themselves.
+UPDATE public.greekmatch_profiles p SET suspended_at = now()
+WHERE p.suspended_at IS NULL AND (
+  SELECT a.action FROM public.audit_logs a
+  WHERE a.resource_type = 'greekmatch_profiles' AND a.resource_id = p.user_id::text
+    AND a.action IN ('greekmatch_profile_suspended', 'greekmatch_profile_unsuspended')
+  ORDER BY a.created_at DESC LIMIT 1) = 'greekmatch_profile_suspended';
+
 CREATE OR REPLACE FUNCTION public.greekmatch_protect_profile()
 RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN

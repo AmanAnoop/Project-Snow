@@ -1,16 +1,22 @@
 -- Blocking ends the match. Neither person sees the other's profile, the match
 -- or its messages again, and nothing more can be sent. Safe to run again.
 
-CREATE OR REPLACE FUNCTION public.greekmatch_blocked_with(p_other uuid)
+-- Whether the caller may see this match of theirs. It gives no reason, and
+-- answers only about the caller's own matches.
+CREATE OR REPLACE FUNCTION public.greekmatch_match_visible(p_match uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (
-    SELECT 1 FROM public.greekmatch_blocks b
-    WHERE (b.blocker_id = (SELECT auth.uid()) AND b.blocked_id = p_other)
-       OR (b.blocker_id = p_other AND b.blocked_id = (SELECT auth.uid()))
+    SELECT 1 FROM public.greekmatch_matches m
+    WHERE m.id = p_match
+      AND (SELECT auth.uid()) IN (m.user_a_id, m.user_b_id)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.greekmatch_blocks b
+        WHERE (b.blocker_id = m.user_a_id AND b.blocked_id = m.user_b_id)
+           OR (b.blocker_id = m.user_b_id AND b.blocked_id = m.user_a_id))
   );
 $$;
-REVOKE ALL ON FUNCTION public.greekmatch_blocked_with(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.greekmatch_blocked_with(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.greekmatch_match_visible(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.greekmatch_match_visible(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.greekmatch_block_ends_match()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -45,10 +51,7 @@ BEGIN
 END;
 $$;
 CREATE POLICY "gm_matches_parties" ON public.greekmatch_matches FOR SELECT
-  USING (
-    (SELECT auth.uid()) IN (user_a_id, user_b_id)
-    AND NOT public.greekmatch_blocked_with(CASE WHEN user_a_id = (SELECT auth.uid()) THEN user_b_id ELSE user_a_id END)
-  );
+  USING ((SELECT auth.uid()) IN (user_a_id, user_b_id) AND public.greekmatch_match_visible(id));
 -- A message is readable when its match is.
 CREATE POLICY "gm_messages_select" ON public.greekmatch_messages FOR SELECT
   USING (EXISTS (SELECT 1 FROM public.greekmatch_matches m WHERE m.id = greekmatch_messages.match_id));

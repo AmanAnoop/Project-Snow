@@ -17,12 +17,11 @@ export async function POST(request: Request) {
   const service = await createServiceClient();
   const { data: profile, error: profileError } = await service
     .from("greekmatch_profiles")
-    .update({
-      paused: suspend,
-      is_active: !suspend,
-    })
+    // suspended_at is the one the person cannot change (migration 302).
+    // Restoring also undoes a suspension made before that field existed.
+    .update(suspend ? { suspended_at: new Date().toISOString() } : { suspended_at: null, paused: false, is_active: true })
     .eq("user_id", userId)
-    .select("id, display_name, user_id, paused, is_active")
+    .select("id, display_name, user_id, paused, is_active, suspended_at")
     .maybeSingle();
 
   if (profileError) return NextResponse.json({ error: profileError.message }, { status: 500 });
