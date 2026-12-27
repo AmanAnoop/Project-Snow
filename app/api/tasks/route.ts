@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { logActivity } from "@/lib/activity";
+import { removeFilesNow } from "@/lib/removed-files";
+import { privatePathOf } from "@/lib/supabase/private-files";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
@@ -279,6 +281,12 @@ export async function PATCH(request: Request) {
   const orgId = String(existing.org_id);
   const updates: Record<string, unknown> = { ...rest };
   delete updates.org_id;
+  if (rest.attachment_urls !== undefined) {
+    // Kept as paths, never links. Older ones hold a full address and become a path here.
+    const files = ((Array.isArray(rest.attachment_urls) ? rest.attachment_urls : [null]) as unknown[]).map((file) => privatePathOf("documents", file ? String(file) : null, { orgId }));
+    if (files.some((file) => file === null)) return NextResponse.json({ error: "One of the files could not be used. Upload it again." }, { status: 400 });
+    updates.attachment_urls = [...new Set(files)];
+  }
   if (rest.pointReward !== undefined) {
     updates.point_reward = Math.max(0, Number(rest.pointReward) || 0);
     delete updates.pointReward;
@@ -373,6 +381,7 @@ export async function PATCH(request: Request) {
 
   const { data, error } = await updateTaskRow(supabase, id, updates);
   if (error) return dbError(error, { where: "tasks.PATCH" });
+  if (updates.attachment_urls !== undefined) await removeFilesNow();
 
   if (status && status !== existing.status && orgId) {
     await logActivity(supabase, {
@@ -434,5 +443,6 @@ export async function DELETE(request: Request) {
 
   const { error } = await supabase.from("tasks").delete().eq("id", id);
   if (error) return dbError(error, { where: "tasks.DELETE" });
+  await removeFilesNow();
   return NextResponse.json({ success: true });
 }
