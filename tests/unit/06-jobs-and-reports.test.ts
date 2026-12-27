@@ -50,6 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: async () => ({ from: mock.from }),
 }));
 import { GET as eventReminders } from "@/app/api/cron/event-reminders/route";
+import { GET as expireSignatures } from "@/app/api/cron/expire-signatures/route";
 import { GET as forms } from "@/app/api/cron/forms-due/route";
 import { GET as overdueDues } from "@/app/api/cron/overdue-dues/route";
 import { GET as scheduledMessages } from "@/app/api/cron/process-scheduled/route";
@@ -81,7 +82,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const jobs = [
-  ["event-reminders", eventReminders], ["forms-due", forms], ["overdue-dues", overdueDues],
+  ["event-reminders", eventReminders], ["expire-signatures", expireSignatures], ["forms-due", forms], ["overdue-dues", overdueDues],
   ["process-scheduled", scheduledMessages], ["recurring-dues", dues], ["recurring-housing-rent", rent],
   ["recurring-tasks", recurringTasks], ["social-calendar-reminders", social], ["sync-stripe-connect", stripeSync],
   ["task-nudges", nudges], ["tasks-due-soon", dueSoon],
