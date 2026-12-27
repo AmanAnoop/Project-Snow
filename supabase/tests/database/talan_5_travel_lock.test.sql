@@ -34,6 +34,8 @@ BEGIN
     v := v_rows::text;
   EXCEPTION WHEN check_violation THEN v := SQLERRM; WHEN OTHERS THEN v := SQLSTATE; END;
   RESET ROLE;
+  -- What the test itself writes next comes from the server, not this person.
+  PERFORM set_config('request.jwt.claims', '', true);
   RETURN v;
 END;
 $$;
