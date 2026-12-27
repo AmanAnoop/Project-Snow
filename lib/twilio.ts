@@ -63,7 +63,7 @@ export async function sendSms(
   // And the one place a recruit's consent is checked, whoever sends the text.
   if (opts?.orgId) {
     const allowed = await mayTextRecruit(opts.orgId, phone);
-    if (allowed === null) return { sid: "", status: "failed", error: "Couldn't check whether this number may be texted. Try again." };
+    if (allowed === null) return { sid: "", status: "try_again", error: "We couldn't check whether this person agreed to texts. Nothing was sent. Try again in a few minutes." };
     if (!allowed) return { sid: "", status: "no_consent", error: "This recruit hasn't agreed to get texts." };
   }
 
@@ -157,12 +157,11 @@ async function reserveSmsQuota(orgId: string): Promise<boolean> {
 }
 
 /** False for a recruit of this chapter without recorded consent (migration 335). Null when it can't be checked: nothing is sent then. */
-async function mayTextRecruit(orgId: string, phone: string): Promise<boolean | null> {
+export async function mayTextRecruit(orgId: string, phone: string): Promise<boolean | null> {
   const service = await createServiceClient();
   const { data, error } = await service.rpc("may_text_recruit", { p_org_id: orgId, p_phone: phone });
-  // PGRST202: the function is not there yet (migration 335 not applied) — behave as before.
-  if (error) return error.code === "PGRST202" ? true : null;
-  return data === true;
+  // Also when the function isn't there yet, during a release: nobody is texted on a guess.
+  return error ? null : data === true;
 }
 
 /** True when this number replied STOP. Fails closed: if the list cannot be read, nothing is sent. */

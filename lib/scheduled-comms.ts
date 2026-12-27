@@ -248,13 +248,16 @@ async function sendBatch(
   batch: DeliveryRow[],
   deps: Required<SendDeps>,
   orgName: string | undefined,
-) {
+): Promise<{ stop: boolean }> {
   const html = textToHtml(msg.body);
+  let stop = false;
   const sendOne = async (d: DeliveryRow) => {
     let update: Record<string, unknown>;
     if (msg.channel === "sms") {
       const r = await deps.sendText(String(d.address), msg.body, { orgId: msg.org_id, orgName, deliveryId: d.id });
-      update = r.sid
+      // Nothing was sent, and it isn't this person's fault: back in line for the next run.
+      if (r.status === "try_again") stop = true;
+      update = r.status === "try_again" ? { status: "queued", error_message: null } : r.sid
         ? { status: "sent", provider_id: r.sid, error_message: null }
         : { status: wasSkipped(r.status) ? "skipped" : "failed", error_message: plainTextError(r.status, r.error) };
     } else {
@@ -267,8 +270,14 @@ async function sendBatch(
       .eq("id", d.id);
   };
   for (let i = 0; i < batch.length; i += SEND_CONCURRENCY) {
+    // The rest of this batch wasn't tried. It goes back in line as it is.
+    if (stop) {
+      await service.from("message_deliveries").update({ status: "queued", updated_at: new Date().toISOString() }).in("id", batch.slice(i).map((d) => d.id));
+      break;
+    }
     await Promise.all(batch.slice(i, i + SEND_CONCURRENCY).map(sendOne));
   }
+  return { stop };
 }
 
 /** Sends batches for one message until done or out of time. True when finished. */
@@ -293,7 +302,8 @@ async function workThrough(
     if (error) throw new Error(`could not take the next batch (${error.message})`);
     const batch = (data ?? []) as DeliveryRow[];
     if (batch.length === 0) break;
-    await sendBatch(service, msg, batch, deps, orgName);
+    const { stop } = await sendBatch(service, msg, batch, deps, orgName);
+    if (stop) return false; // the next run tries again
   }
 
   // A row a dead run left "sending" may or may not have gone. Mark it failed

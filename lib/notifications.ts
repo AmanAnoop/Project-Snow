@@ -427,6 +427,7 @@ export function wasSkipped(status: string): boolean {
 /** A sentence an officer can act on, for a text that did not go out. */
 export function plainTextError(status: string, error?: string): string {
   if (status === "opted_out") return "This person replied STOP and does not get texts.";
+  if (status === "try_again") return "We couldn't check whether this person agreed to texts. Try again in a few minutes.";
   if (status === "no_consent") return "This recruit hasn't agreed to get texts.";
   if (status === "limit_reached") return "The chapter reached its daily text limit.";
   if (error && /invalid phone/i.test(error)) return "The phone number on file is not valid.";
