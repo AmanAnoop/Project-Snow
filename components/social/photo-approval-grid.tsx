@@ -2,6 +2,7 @@
 
 import { CheckCircle, Flag, Star } from "lucide-react";
 import { Badge } from "@/components/ui";
+import { PhotoPreview } from "@/components/social/photo-preview";
 import type { Photo } from "@/types";
 
 const APPROVAL_COLOR = {
@@ -37,8 +38,7 @@ export function PhotoApprovalGrid({
           }`}
           onClick={() => onSelect?.(photo.id)}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt={photo.caption ?? "Photo"} className="w-full h-full object-cover" />
+          <PhotoPreview src={photo.url} alt={photo.caption ?? "Photo"} sizes="(max-width: 640px) 50vw, 25vw" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
             <div className="absolute bottom-0 left-0 right-0 p-2 flex gap-1">
               <button

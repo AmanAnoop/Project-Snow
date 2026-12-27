@@ -19,8 +19,8 @@ import toast from "react-hot-toast";
 import { useOrg } from "@/hooks/use-org";
 import {
   Badge, Button, Card
-, EmptyState, ErrorState, OutOfDate, Input,
-  Modal, PageHeader, Select, StatCard, Tabs,
+, EmptyState, ErrorState, Input,
+  Modal, PageHeader, Select, StatCard, Tabs, useConfirm, OutOfDate,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 
@@ -87,6 +87,7 @@ const TEMPLATE_FORMS: Array<{ title: string; type: string; fields: FormField[] }
 ];
 
 export default function FormsPage() {
+  const confirm = useConfirm();
   const { orgId, orgType, orgTimeZone } = useOrg();
   const { can } = usePermissions();
   const isOfficer = can("manage_org_settings") || can("manage_documents");
@@ -300,7 +301,7 @@ export default function FormsPage() {
   }
 
   async function deleteForm(id: string) {
-    if (!confirm("Delete this form?")) return;
+    if (!(await confirm({ title: "Delete this form?", description: "This can't be undone.", confirmLabel: "Delete form", danger: true }))) return;
     const res = await fetch(`/api/forms?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));

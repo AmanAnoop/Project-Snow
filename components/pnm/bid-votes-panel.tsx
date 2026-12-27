@@ -125,6 +125,7 @@ function ChapterBidVotes({ orgId, timeZone, leads, onChanged }: Props) {
       <Card padding="sm">
         <p className="text-sm text-muted-foreground">
           Each eligible member votes once: yes, no or abstain. Your vote is private to you.
+          The count is taken when the vote closes, and only people who can still vote then are counted.
           {isLead
             ? " You can see the counts because you run recruitment. A vote passes when the yes share of yes + no votes reaches the threshold; abstentions don't count either way."
             : " Results are seen only by the people who manage recruitment."}
