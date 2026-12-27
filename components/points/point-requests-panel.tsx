@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Camera, Check, Clock, X } from "lucide-react";
 import toast from "react-hot-toast";
-import {
+import { Select,
   Avatar, Badge, Button, Card, CardHeader, EmptyState, Input, Modal, Textarea,
 } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
@@ -207,16 +207,7 @@ export function PointRequestsPanel({
       >
         <div className="space-y-3">
           {opportunities.length > 0 && (
-            <select
-              className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm"
-              value={form.opportunityId}
-              onChange={(e) => setForm({ ...form, opportunityId: e.target.value })}
-            >
-              <option value="">Custom request</option>
-              {opportunities.filter((o) => o.active).map((o) => (
-                <option key={o.id} value={o.id}>{o.name} ({o.points} pts)</option>
-              ))}
-            </select>
+            <Select label="For" value={form.opportunityId} onChange={(e) => setForm({ ...form, opportunityId: e.target.value })} options={[{ value: "", label: "Custom request" }, ...opportunities.filter((o) => o.active).map((o) => ({ value: o.id, label: `${o.name} (${o.points} pts)` }))]} />
           )}
           {!form.opportunityId && (
             <div className="grid grid-cols-2 gap-3">

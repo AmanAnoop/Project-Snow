@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus, Trash2 } from "lucide-react";
-import { Button, Input } from "@/components/ui";
+import { Select, Button, Input } from "@/components/ui";
 
 export interface FormFieldItem {
   id: string;
@@ -82,14 +82,7 @@ function SortableFieldRow({
           />
           <div className="grid sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Field type</label>
-              <select
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                value={field.type}
-                onChange={(e) => onUpdate(field.id, { type: e.target.value as FormFieldItem["type"] })}
-              >
-                {FIELD_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
+              <Select label="Field type" value={field.type} onChange={(e) => onUpdate(field.id, { type: e.target.value as FormFieldItem["type"] })} options={FIELD_TYPES} />
             </div>
             <label className="flex items-center gap-2 cursor-pointer mt-6 sm:mt-8">
               <input type="checkbox" className="rounded" checked={field.required} onChange={(e) => onUpdate(field.id, { required: e.target.checked })} />
@@ -115,21 +108,7 @@ function SortableFieldRow({
               onChange={(e) => onUpdate(field.id, { page: Math.max(1, parseInt(e.target.value, 10) || 1) })}
             />
             <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Visibility</label>
-              <select
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                value={field.showWhen?.fieldId ?? ""}
-                onChange={(e) => {
-                  const fieldId = e.target.value;
-                  if (!fieldId) onUpdate(field.id, { showWhen: undefined });
-                  else onUpdate(field.id, { showWhen: { fieldId, equals: true } });
-                }}
-              >
-                <option value="">Always visible</option>
-                {allFields.filter((f) => f.id !== field.id).map((f) => (
-                  <option key={f.id} value={f.id}>Show when &quot;{f.label || "field"}&quot; is checked</option>
-                ))}
-              </select>
+              <Select label="Visibility" value={field.showWhen?.fieldId ?? ""} onChange={(e) => { const fieldId = e.target.value; if (!fieldId) onUpdate(field.id, { showWhen: undefined }); else onUpdate(field.id, { showWhen: { fieldId, equals: true } }); }} options={[{ value: "", label: "Always visible" }, ...allFields.filter((f) => f.id !== field.id).map((f) => ({ value: f.id, label: `Show when &quot;${f.label || "field"}&quot; is checked` }))]} />
             </div>
           </div>
         </div>

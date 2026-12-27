@@ -8,7 +8,7 @@ import { textConsentOf } from "@/lib/pnm-text-consent";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
 import { usePermissions } from "@/hooks/use-permissions";
-import {
+import { Select,
   Avatar, Badge, Button, Card, EmptyState, Modal,
   CardHeader, Input, PageHeader, SearchInput, StatCard, Tabs,
 } from "@/components/ui";
@@ -232,17 +232,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
 
       <div className="flex gap-3 flex-wrap">
         <SearchInput value={query} onChange={setQuery} placeholder="Search recruits..." className="flex-1 min-w-[200px]" />
-        <select
-          value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
-          aria-label="Filter by stage"
-          className="min-h-11 h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-        >
-          <option value="all">All stages</option>
-          {PNM_STAGES.map((s) => (
-            <option key={s} value={s}>{STAGE_LABEL[s]}</option>
-          ))}
-        </select>
+        <Select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="Filter by stage" options={[{ value: "all", label: "All stages" }, ...PNM_STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] }))]} />
       </div>
 
       {tab === "pipeline" && (
@@ -282,14 +272,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
                         SMS opt-in
                       </div>
                     )}
-                    <select
-                      className="min-h-11 mt-2 w-full text-xs border border-border rounded px-1.5 py-1 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                      value={stageOf(lead)}
-                      aria-label={`Stage for ${lead.full_name}`}
-                      onChange={(e) => moveStage(lead.id, e.target.value as PnmStage)}
-                    >
-                      {PNM_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
-                    </select>
+                    <Select value={stageOf(lead)} aria-label={`Stage for ${lead.full_name}`} onChange={(e) => moveStage(lead.id, e.target.value as PnmStage)} options={PNM_STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] }))} />
                   </Card>
                 ))}
                 {stageLeads.length === 0 && (

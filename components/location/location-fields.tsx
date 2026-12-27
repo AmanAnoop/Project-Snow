@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MapPin } from "lucide-react";
-import { Input } from "@/components/ui";
+import { Select, Input } from "@/components/ui";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import { buildMapsUrl } from "@/lib/maps-link";
 
@@ -82,21 +82,7 @@ export function LocationFields({
 
       {orgId && presets.length > 0 && (
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Saved location</label>
-          <select
-            className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-            defaultValue=""
-            disabled={disabled}
-            onChange={(e) => {
-              if (e.target.value) applyPreset(e.target.value);
-              e.target.value = "";
-            }}
-          >
-            <option value="">Choose a preset…</option>
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>{p.label}</option>
-            ))}
-          </select>
+          <Select label="Saved location" defaultValue="" disabled={disabled} onChange={(e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ""; }} options={[{ value: "", label: "Choose a preset…" }, ...presets.map((p) => ({ value: p.id, label: p.label }))]} />
         </div>
       )}
 

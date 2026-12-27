@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import { compatibility, suggestPairs } from "@/lib/recruitment-big-little";
 import { useOrg } from "@/hooks/use-org";
-import {
+import { Input, Select,
   Avatar,
   Badge,
   Button,
@@ -334,18 +334,10 @@ export default function BigLittlePage() {
       >
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Big</label>
-            <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={selectedBig} onChange={(e) => setSelectedBig(e.target.value)}>
-              <option value="">Select big...</option>
-              {bigOptions.map((m) => <option key={m.id} value={m.id}>{m.full_name} ({m.class_year ?? "—"})</option>)}
-            </select>
+            <Select label="Big" value={selectedBig} onChange={(e) => setSelectedBig(e.target.value)} options={[{ value: "", label: "Select big..." }, ...bigOptions.map((m) => ({ value: m.id, label: `${m.full_name} (${m.class_year ?? "—"})` }))]} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Little</label>
-            <select className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={selectedLittle} onChange={(e) => setSelectedLittle(e.target.value)}>
-              <option value="">Select little...</option>
-              {littleOptions.map((m) => <option key={m.id} value={m.id}>{m.full_name} ({m.class_year ?? "—"})</option>)}
-            </select>
+            <Select label="Little" value={selectedLittle} onChange={(e) => setSelectedLittle(e.target.value)} options={[{ value: "", label: "Select little..." }, ...littleOptions.map((m) => ({ value: m.id, label: `${m.full_name} (${m.class_year ?? "—"})` }))]} />
           </div>
           {selectedBig && selectedLittle && selectedBig === selectedLittle && (
             <p className="text-sm text-red-600">A member cannot be matched with themselves.</p>
@@ -361,8 +353,7 @@ export default function BigLittlePage() {
             </div>
           )}
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Reveal date (optional)</label>
-            <input type="date" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" value={revealDate} onChange={(e) => setRevealDate(e.target.value)} />
+            <Input label="Reveal date (optional)" type="date" value={revealDate} onChange={(e) => setRevealDate(e.target.value)} />
           </div>
         </div>
       </Modal>

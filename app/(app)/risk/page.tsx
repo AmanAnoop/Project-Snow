@@ -385,16 +385,7 @@ export default function RiskPage() {
       >
         <div className="space-y-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Report type</label>
-            <select
-              className="h-9 rounded-lg border border-border bg-background px-3 text-sm"
-              value={incidentForm.reportType}
-              onChange={(e) => setIncidentForm({ ...incidentForm, reportType: e.target.value })}
-            >
-              <option value="general">General incident</option>
-              <option value="anonymous">Anonymous report</option>
-              <option value="standards_referral">Standards referral</option>
-            </select>
+            <Select label="Report type" value={incidentForm.reportType} onChange={(e) => setIncidentForm({ ...incidentForm, reportType: e.target.value })} options={[{ value: "general", label: "General incident" }, { value: "anonymous", label: "Anonymous report" }, { value: "standards_referral", label: "Standards referral" }]} />
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -406,17 +397,7 @@ export default function RiskPage() {
             <span className="text-sm">Submit anonymously</span>
           </label>
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium">Severity</label>
-            <select
-              className="h-9 rounded-lg border border-border bg-background px-3 text-sm"
-              value={incidentForm.severity}
-              onChange={(e) => setIncidentForm({ ...incidentForm, severity: e.target.value })}
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
+            <Select label="Severity" value={incidentForm.severity} onChange={(e) => setIncidentForm({ ...incidentForm, severity: e.target.value })} options={[{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }, { value: "critical", label: "Critical" }]} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium">Description *</label>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2, UserCheck, UserMinus } from "lucide-react";
-import {
+import { Select,
   Avatar, Badge, Button, Card, CardHeader,
   Input, Modal,
 } from "@/components/ui";
@@ -99,13 +99,7 @@ export function MemberRolesPanel({
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 {isAdmin ? (
-                  <select
-                    className="h-8 rounded-lg border border-border bg-background px-2 text-xs focus:outline-none"
-                    value={m.role}
-                    onChange={(e) => onChangeRole(m.id, e.target.value)}
-                  >
-                    {roleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                  </select>
+                  <Select aria-label="Role" value={m.role} onChange={(e) => onChangeRole(m.id, e.target.value)} options={roleOptions} />
                 ) : (
                   <Badge label={ROLE_LABELS[m.role as keyof typeof ROLE_LABELS] ?? m.role} color="gray" />
                 )}

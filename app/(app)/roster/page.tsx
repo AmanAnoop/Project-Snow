@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import Papa from "papaparse";
 import { UserPlus } from "lucide-react";
 import toast from "react-hot-toast";
-import {
+import { Select,
   ActionMenu, Button, EmptyState, ErrorState, Input, Modal,
   PageHeader, SearchInput, Tabs, Textarea,
   useConfirm,
@@ -366,23 +366,9 @@ export default function RosterPage() {
                 placeholder="Search by name, email or major"
                 className="flex-1 basis-full sm:min-w-[200px] sm:basis-0"
               />
-              <select
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="ds-input ds-select h-10 min-h-10 flex-1 text-sm sm:w-auto sm:flex-none"
-              >
-                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              <Select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={STATUS_OPTIONS} />
               {showPayment && (
-                <select
-                  aria-label="Filter by dues"
-                  value={paymentFilter}
-                  onChange={(e) => setPaymentFilter(e.target.value)}
-                  className="ds-input ds-select h-10 min-h-10 flex-1 text-sm sm:w-auto sm:flex-none"
-                >
-                  {PAYMENT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                <Select aria-label="Filter by dues" value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value)} options={PAYMENT_OPTIONS} />
               )}
             </div>
           )}

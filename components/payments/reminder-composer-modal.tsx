@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Button, Modal, Textarea } from "@/components/ui";
+import { Select, Button, Modal, Textarea } from "@/components/ui";
 import { mutate } from "@/lib/client/mutate";
 import type { MemberProfile } from "@/types";
 
@@ -146,17 +146,7 @@ export function ReminderComposerModal({
       <div className="ds-page-stack" style={{ gap: 16 }}>
         <div className="ds-field">
           <label className="type-label" htmlFor="reminder-to">To</label>
-          <select
-            id="reminder-to"
-            className="ds-input"
-            value={audience}
-            onChange={(e) => setAudience(e.target.value as AudiencePreset)}
-          >
-            <option value="all_members">All members with dues on file</option>
-            <option value="unpaid_only">Unpaid only</option>
-            <option value="overdue_only">Overdue only</option>
-            <option value="specific">Pick individual members</option>
-          </select>
+          <Select id="reminder-to" value={audience} onChange={(e) => setAudience(e.target.value as AudiencePreset)} options={[{ value: "all_members", label: "All members with dues on file" }, { value: "unpaid_only", label: "Unpaid only" }, { value: "overdue_only", label: "Overdue only" }, { value: "specific", label: "Pick individual members" }]} />
           {audience === "specific" && (
             <>
               <input

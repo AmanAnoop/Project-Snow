@@ -589,9 +589,7 @@ export default function FormsPage() {
                 ) : field.type === "signature" ? (
                   <SignaturePad value="" onChange={() => {}} disabled />
                 ) : field.type === "select" ? (
-                  <select className="h-9 rounded-lg border border-border bg-background px-3 text-sm" disabled>
-                    {field.options?.map((o) => <option key={o}>{o}</option>)}
-                  </select>
+                  <Select disabled options={field.options?.map((o) => ({ value: o, label: o })) ?? []} />
                 ) : (
                   <input type={field.type} className="h-9 rounded-lg border border-border bg-background px-3 text-sm" placeholder={field.placeholder} disabled />
                 )}
