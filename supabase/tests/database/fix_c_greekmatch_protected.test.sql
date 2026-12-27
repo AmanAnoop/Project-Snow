@@ -1,5 +1,5 @@
 -- GreekMatch profile fields only TouseOS sets, and suspension (migration 302).
--- People: 1 member, 2 member, 3 suspended profile, 4 in no chapter with it on.
+-- People: 1 member, 2 member, 3 suspended profile, 4 in another chapter.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
@@ -8,7 +8,7 @@ INSERT INTO auth.users (id, email)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'gm301-' || g || '@test.local' FROM generate_series(1, 4) g;
 INSERT INTO organizations (id, name, type, invite_code, join_slug, settings) VALUES
   ('c301aaaa-0000-0000-0000-000000000000', 'On', 'fraternity', 'C301ONE1', 'c301-one', '{"platform_modules":{"greekmatch":true}}'),
-  ('c301bbbb-0000-0000-0000-000000000000', 'Other', 'fraternity', 'C301TWO2', 'c301-two', '{}');
+  ('c301bbbb-0000-0000-0000-000000000000', 'Other', 'fraternity', 'C301TWO2', 'c301-two', '{"platform_modules":{"greekmatch":true}}');
 INSERT INTO org_members (org_id, user_id, role, status)
 SELECT CASE WHEN g = 4 THEN 'c301bbbb-0000-0000-0000-000000000000' ELSE 'c301aaaa-0000-0000-0000-000000000000' END::uuid,
   ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'general_member', 'active' FROM generate_series(1, 4) g;
@@ -51,7 +51,6 @@ SELECT throws_ok($$INSERT INTO greekmatch_profiles (user_id, org_id, display_nam
 
 -- ── Moving chapters ──────────────────────────────────────────
 RESET ROLE;
-UPDATE organizations SET settings = '{"platform_modules":{"greekmatch":true}}' WHERE id = 'c301bbbb-0000-0000-0000-000000000000';
 UPDATE org_members SET status = 'removed' WHERE user_id = 'c3010000-0000-0000-0000-000000000002';
 INSERT INTO org_members (org_id, user_id, role, status)
 VALUES ('c301bbbb-0000-0000-0000-000000000000', 'c3010000-0000-0000-0000-000000000002', 'general_member', 'active');
