@@ -22,6 +22,7 @@ import { EventSurveyCard } from "@/components/events/event-survey-card";
 import { EventQrCard } from "@/components/events/event-qr-card";
 import { EventAddToCalendar } from "@/components/events/event-add-to-calendar";
 import { EventAnnouncementsPanel } from "@/components/events/event-announcements-panel";
+import { RideCard } from "@/components/rides/ride-card";
 import { EventCommentsPanel } from "@/components/events/event-comments-panel";
 import { EventMediaGallery } from "@/components/events/event-media-gallery";
 import { EventRotatingTicket } from "@/components/events/event-rotating-ticket";
@@ -194,6 +195,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <EventDetailLocationSection orgId={String(event.org_id)} event={event} canEdit={canEditEvent} />
             </div>
           </section>
+          {!isOver && <RideCard eventId={id} />}
           {isPast && <EventSurveyCard eventId={id} />}
           <EventPollsPanel eventId={id} orgId={membership.orgId} canManage={canEditEvent} />
           <EventAnnouncementsPanel eventId={id} orgId={membership.orgId} />
@@ -231,7 +233,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           ) : null}
           {fillPct !== null && (
             <div className="pt-3">
-              <ProgressBar value={fillPct} />
+              <ProgressBar ariaLabel="Spots taken" value={fillPct} />
               <p className="m-0 mt-1.5 text-xs text-muted">
                 {goingCount} of {capacity} spots taken
               </p>
@@ -239,7 +241,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
           )}
           {isPast && goingCount > 0 && (
             <div className="pt-3">
-              <ProgressBar value={Math.round((checkedInCount / goingCount) * 100)} />
+              <ProgressBar ariaLabel="Checked in" value={Math.round((checkedInCount / goingCount) * 100)} />
               <p className="m-0 mt-1.5 text-xs text-muted">
                 {checkedInCount} of {goingCount} who said going checked in
               </p>

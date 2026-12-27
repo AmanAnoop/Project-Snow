@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -29,10 +30,13 @@ export async function POST(request: Request) {
   const {
     orgId, fullName, email, phone, instagramHandle, classYear, major,
     hometown, referralSource, activeMemberConnection, communicationConsent,
-    consentSource, campaign, tags,
+    consentSource, campaign, tags, clientKey,
   } = body;
+  // The quick sheet names the row, so a retry after a lost reply finds the first one.
+  const key = z.string().uuid().safeParse(clientKey);
 
   const { data, error } = await supabase.from("pnm_leads").insert({
+    ...(key.success ? { id: key.data } : {}),
     org_id: orgId,
     full_name: fullName,
     email: email || null,
@@ -51,6 +55,10 @@ export async function POST(request: Request) {
     status: "lead",
   }).select().single();
 
+  if (error?.code === "23505" && key.success) {
+    const { data: saved } = await supabase.from("pnm_leads").select("*").eq("id", key.data).eq("org_id", orgId).maybeSingle();
+    if (saved) return NextResponse.json(saved);
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data, { status: 201 });
 }

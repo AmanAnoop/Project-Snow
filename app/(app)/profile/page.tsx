@@ -12,6 +12,8 @@ import { ProfileHeader } from "@/components/profile/profile-header";
 import { ProfileForm } from "@/components/profile/profile-form";
 import { PrivacySettings } from "@/components/profile/privacy-settings";
 import { GreekMatchSettings, type GreekMatchFormData } from "@/components/profile/greekmatch-settings";
+import { deleteProfile, setPaused } from "@/components/profile/greekmatch-actions";
+import { aboutFields, aboutValues } from "@/components/profile/greekmatch-about";
 import { GreekMatchPhotos } from "@/components/profile/greekmatch-photos";
 import { AccountSettings } from "@/components/account/account-settings";
 
@@ -54,6 +56,11 @@ export default function ProfilePage() {
 
   const [gmSection, setGmSection] = useState<GreekMatchFormData>({
     optedIn: false,
+    paused: false,
+    bio: "",
+    major: "",
+    graduationYear: "",
+    interests: "",
     displayName: "",
     birthDate: "",
     birthDateSaved: false,
@@ -62,7 +69,6 @@ export default function ProfilePage() {
     showOrgName: true,
     showFullName: false,
     sameOrgOk: false,
-    geoRadius: "25",
     minAge: "18",
     maxAge: "30",
   });
@@ -149,6 +155,8 @@ export default function ProfilePage() {
         setGmOrgId(String(gmRes.data.org_id ?? "") || null);
         setGmSection({
           optedIn: true,
+          paused: Boolean(gmRes.data.paused) || gmRes.data.is_active === false,
+          ...aboutFields(gmRes.data),
           displayName: String(gmRes.data.display_name ?? ""),
           birthDate: "",
           birthDateSaved: false,
@@ -157,7 +165,6 @@ export default function ProfilePage() {
           showOrgName: Boolean(gmRes.data.show_org_name ?? true),
           showFullName: Boolean(gmRes.data.show_full_name ?? false),
           sameOrgOk: Boolean(gmRes.data.same_org_ok ?? false),
-          geoRadius: "25",
           minAge: String(gmRes.data.min_age ?? "18"),
           maxAge: String(gmRes.data.max_age ?? "30"),
           ...birth,
@@ -278,8 +285,7 @@ export default function ProfilePage() {
       same_org_ok: gmSection.sameOrgOk,
       min_age: parseInt(gmSection.minAge),
       max_age: parseInt(gmSection.maxAge),
-      is_active: true,
-      paused: false,
+      ...aboutValues(gmSection),
     };
 
     if (!gmSection.birthDateSaved) {
@@ -292,20 +298,25 @@ export default function ProfilePage() {
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     setGmSection((prev) => ({ ...prev, optedIn: true }));
-    toast.success("GreekMatch profile saved! You can now discover matches.");
+    toast.success(gmSection.paused ? "Saved. You're still paused." : "GreekMatch profile saved! You can now discover matches.");
   }
 
-  async function pauseGreekMatch() {
+  async function pauseGreekMatch(paused = true) {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ paused: true }).eq("user_id", userId);
-    toast.success("GreekMatch paused. You won't appear in discovery.");
+    const failure = await setPaused(supabase, userId, paused);
+    if (failure) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, paused }));
+    toast.success(paused ? "GreekMatch paused. You won't appear in discovery." : "You're back in discovery.");
   }
 
-  async function optOutGreekMatch() {
+  async function deleteGreekMatch() {
     if (!userId) return;
-    await supabase.from("greekmatch_profiles").update({ is_active: false }).eq("user_id", userId);
-    setGmSection((prev) => ({ ...prev, optedIn: false }));
-    toast.success("You've been removed from GreekMatch.");
+    const failure = await deleteProfile();
+    if (failure) { toast.error(failure); return; }
+    setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [], ...aboutFields({}) }));
+    setGmPhotos([]);
+    setGmOrgId(null);
+    toast.success("Your GreekMatch profile is deleted.");
   }
 
   function toggleInterest(interest: string) {
@@ -397,6 +408,7 @@ export default function ProfilePage() {
 
       {tab === "privacy" && (
         <PrivacySettings
+            orgId={orgId}
           profileVisibility={form.profileVisibility}
           onChange={(visibility) => setForm({ ...form, profileVisibility: visibility })}
           onSave={saveProfile}
@@ -419,8 +431,9 @@ export default function ProfilePage() {
             onChange={(updates) => setGmSection({ ...gmSection, ...updates })}
             onToggleInterest={toggleGmInterest}
             onSave={saveGreekMatch}
-            onPause={pauseGreekMatch}
-            onOptOut={optOutGreekMatch}
+            onPause={() => pauseGreekMatch(true)}
+            onResume={() => pauseGreekMatch(false)}
+            onDelete={deleteGreekMatch}
           />
         </div>
       )}

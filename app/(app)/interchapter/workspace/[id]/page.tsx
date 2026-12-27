@@ -7,6 +7,7 @@ import {
   ArrowLeft, CheckCircle2, DollarSign, FileText, Heart, MessageSquare, Shield, Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { toastResponseError } from "@/lib/client/mutate";
 import { createClient } from "@/lib/supabase/client";
 import {
   Badge, Button, Card, CardHeader, Input, PageHeader, ProgressBar,
@@ -75,10 +76,11 @@ export default function SharedWorkspacePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: workspaceId, senderName: userName, ...body }),
     });
-    if (res.ok) {
-      const { workspace } = await res.json();
-      setWs(workspace);
-    }
+    // What was typed stays in the box unless it was saved.
+    if (!res.ok) { void toastResponseError(res, "That wasn't saved. Try again."); return false; }
+    const { workspace } = await res.json();
+    setWs(workspace);
+    return true;
   }
 
   if (!ws) {
@@ -120,7 +122,7 @@ export default function SharedWorkspacePage() {
             <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Message both chapters..." className="flex-1" />
             <Button size="sm" onClick={async () => {
               if (!chatInput.trim()) return;
-              await patch({ chatMessage: chatInput.trim() });
+              if (!(await patch({ chatMessage: chatInput.trim() }))) return;
               setChatInput("");
               toast.success("Message sent");
             }}>Send</Button>
@@ -150,7 +152,7 @@ export default function SharedWorkspacePage() {
             <Input value={taskInput} onChange={(e) => setTaskInput(e.target.value)} placeholder="Add shared task..." className="flex-1" />
             <Button size="sm" variant="secondary" onClick={async () => {
               if (!taskInput.trim()) return;
-              await patch({ task: { title: taskInput.trim() } });
+              if (!(await patch({ task: { title: taskInput.trim() } }))) return;
               setTaskInput("");
             }}>Add</Button>
           </div>
@@ -217,7 +219,7 @@ export default function SharedWorkspacePage() {
             <Input value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://..." className="flex-1 min-w-[180px]" />
             <Button size="sm" variant="secondary" onClick={async () => {
               if (!docTitle.trim() || !docUrl.trim()) return;
-              await patch({ sharedDocument: { title: docTitle.trim(), url: docUrl.trim() } });
+              if (!(await patch({ sharedDocument: { title: docTitle.trim(), url: docUrl.trim() } }))) return;
               setDocTitle("");
               setDocUrl("");
               toast.success("Document added");
@@ -247,7 +249,7 @@ export default function SharedWorkspacePage() {
             <Input value={guestInput} onChange={(e) => setGuestInput(e.target.value)} placeholder="Guest name" className="flex-1" />
             <Button size="sm" variant="secondary" onClick={async () => {
               if (!guestInput.trim()) return;
-              await patch({ guest: { name: guestInput.trim(), org: "Chapter" } });
+              if (!(await patch({ guest: { name: guestInput.trim(), org: "Chapter" } }))) return;
               setGuestInput("");
             }}>Add guest</Button>
           </div>

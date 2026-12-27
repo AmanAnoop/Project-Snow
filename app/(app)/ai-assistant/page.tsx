@@ -20,10 +20,10 @@ const QUICK_PROMPTS = [
   { icon: <MessageSquare size={15} />, label: "Write a caption", prompt: "Write 3 Instagram caption options for our recent philanthropy event where we raised $2,000 for a local food bank with 80 members attending." },
   { icon: <FileText size={15} />, label: "Draft newsletter", prompt: "Write a monthly alumni newsletter for our chapter highlighting our recent events, philanthropy efforts, and member achievements." },
   { icon: <DollarSign size={15} />, label: "Budget draft", prompt: "Help me create a semester budget for a fraternity with 60 active members. Include categories for social events, philanthropy, operations, and recruitment." },
-  { icon: <User size={15} />, label: "PNM text", prompt: "Write 5 different text message templates to invite potential new members (PNMs) to our upcoming rush events. Keep them friendly, genuine, and not spammy." },
+  { icon: <User size={15} />, label: "Text a recruit", prompt: "Write 5 different text message templates to invite potential new members (PNMs) to our upcoming rush events. Keep them friendly, genuine, and not spammy." },
   { icon: <BookOpen size={15} />, label: "Officer transition", prompt: "Help me write an officer transition binder for the Social Chair role in a fraternity. Include key responsibilities, vendor contacts template, lessons learned, and advice for the incoming chair." },
   { icon: <Zap size={15} />, label: "Semester recap", prompt: "Summarize a typical semester for a fraternity chapter: events hosted, philanthropy raised, new members initiated, and goals for next semester. Format as a chapter report." },
-  { icon: <Sparkles size={15} />, label: "Recruitment week plan", prompt: "Create a 5-day formal recruitment week schedule for a sorority including event types, themes, logistics, and what PNMs should expect each day." },
+  { icon: <Sparkles size={15} />, label: "Recruitment week plan", prompt: "Create a 5-day formal recruitment week schedule for a sorority including event types, themes, logistics, and what recruits should expect each day." },
 ];
 
 export default function AiAssistantPage() {

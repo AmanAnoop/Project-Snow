@@ -21,7 +21,7 @@ describe("adding a recruit quickly", () => {
     type(/phone/i, "555 0100");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(calls.closed).toHaveBeenCalled());
-    expect(sent).toEqual([{ orgId: "o1", fullName: "Sample Recruit", phone: "555 0100", communicationConsent: false }]);
+    expect(sent).toEqual([{ orgId: "o1", fullName: "Sample Recruit", phone: "555 0100", communicationConsent: false, clientKey: expect.any(String) }]);
     expect(calls.added).toHaveBeenCalledTimes(1);
   });
 
@@ -47,5 +47,38 @@ describe("adding a recruit quickly", () => {
     const { sent } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(sent).toEqual([]);
+  });
+});
+
+describe("retries and the full form", () => {
+  it("keeps one key when the reply is lost, and a new one for the next person", async () => {
+    const keys: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      keys.push(JSON.parse(String(init.body)).clientKey);
+      if (keys.length === 1) throw new TypeError("network");
+      return new Response("{}", { status: 201 });
+    }));
+    render(<QuickAddSheet orgId="o1" open onClose={() => {}} onAdded={() => {}} onMore={() => {}} />);
+    const name = () => screen.getByLabelText(/name/i) as HTMLInputElement;
+    const next = () => fireEvent.click(screen.getByRole("button", { name: "Add and next" }));
+    fireEvent.change(name(), { target: { value: "A" } });
+    next();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Add and next" }) as HTMLButtonElement).disabled).toBe(false));
+    next();
+    await waitFor(() => expect(name().value).toBe(""));
+    fireEvent.change(name(), { target: { value: "B" } });
+    next();
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("hands the typed name and number to the full form", () => {
+    const more = vi.fn();
+    render(<QuickAddSheet orgId="o1" open onClose={() => {}} onAdded={() => {}} onMore={more} />);
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: " Sample " } });
+    fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: "555" } });
+    fireEvent.click(screen.getByRole("button", { name: "More details" }));
+    expect(more).toHaveBeenCalledWith({ fullName: "Sample", phone: "555" });
   });
 });
