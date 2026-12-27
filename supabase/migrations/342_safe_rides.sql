@@ -197,12 +197,13 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     AND EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = p_org_id AND o.settings #> '{platform_modules,safe_rides}' = 'true'::jsonb);
 $$;
 
--- A member may drive while they are on the roster and in good standing with it. An outside driver goes by the officer's
--- yes alone. Asked again each time a car is chosen, because someone can leave the roster during the night.
--- This is about driving only: who may ride is never looked at.
-CREATE OR REPLACE FUNCTION public.ride_may_drive(p_org_id uuid, p_user_id uuid)
+-- Whether this driver can still open their drive. A member can while they are on the roster, an outside driver while their
+-- phone's key is there. A deleted account leaves neither, so that car gets nobody. Asked again each time a car is chosen,
+-- because this can change during the night. This is about driving only: who may ride is never looked at.
+CREATE OR REPLACE FUNCTION public.ride_may_drive(p_org_id uuid, p_user_id uuid, p_token_hash text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT p_user_id IS NULL OR EXISTS (SELECT 1 FROM public.org_members m WHERE m.org_id = p_org_id AND m.user_id = p_user_id AND public.is_seat_eligible_status(m.status::text));
+  SELECT CASE WHEN p_user_id IS NOT NULL THEN EXISTS (SELECT 1 FROM public.org_members m WHERE m.org_id = p_org_id AND m.user_id = p_user_id AND public.is_seat_eligible_status(m.status::text))
+    ELSE p_token_hash IS NOT NULL END;
 $$;
 
 -- How many wrong codes came from one place in this window (counted by take_rate_limit, 321). Looking adds none.
@@ -247,7 +248,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     WHERE r.event_id = p_event_id AND m.user_id = p_user_id AND m.status <> 'removed')
   SELECT f.event_id, f.link_id, r.org_id, e.title, r.pickup_address, r.pickup_lat, r.pickup_lng, r.officer_phone,
     r.last_call_at IS NOT NULL OR now() >= public.ride_event_ends(r.event_id) - interval '30 minutes',
-    (SELECT max(d.seats)::integer FROM public.ride_drivers d WHERE d.event_id = r.event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(r.org_id, d.user_id))
+    (SELECT max(d.seats)::integer FROM public.ride_drivers d WHERE d.event_id = r.event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(r.org_id, d.user_id, d.token_hash))
   FROM found f JOIN public.ride_events r ON r.event_id = f.event_id JOIN public.events e ON e.id = r.event_id
   WHERE public.ride_is_open(f.event_id) LIMIT 1;
 $$;
@@ -319,7 +320,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       'riders_ahead', (SELECT coalesce(sum(o.group_size), 0) FROM public.ride_requests o WHERE o.event_id = r.event_id AND o.status = 'waiting'
         AND (o.front_at IS NULL, o.requested_at, o.id) < (r.front_at IS NULL, r.requested_at, r.id)),
       'cars', (SELECT coalesce(jsonb_agg(jsonb_build_object('seats', c.seats, 'back_at', c.back_at)), '[]') FROM public.ride_drivers c
-        WHERE c.event_id = r.event_id AND c.approved_at IS NOT NULL AND c.confirmed_at IS NOT NULL AND c.on_duty AND c.ended_at IS NULL AND public.ride_may_drive(v.org_id, c.user_id))) END)
+        WHERE c.event_id = r.event_id AND c.approved_at IS NOT NULL AND c.confirmed_at IS NOT NULL AND c.on_duty AND c.ended_at IS NULL AND public.ride_may_drive(v.org_id, c.user_id, c.token_hash))) END)
   FROM public.ride_requests r JOIN public.ride_events v ON v.event_id = r.event_id JOIN public.events e ON e.id = r.event_id
   LEFT JOIN public.ride_runs n ON n.id = r.run_id LEFT JOIN public.ride_drivers d ON d.id = n.driver_id
   WHERE r.token_hash = p_token_hash AND public.ride_switch_on(v.org_id);
@@ -368,7 +369,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
         'times_passed', r.times_passed, 'front', r.front_at IS NOT NULL) ORDER BY r.requested_at, r.id), '[]')
       FROM public.ride_requests r WHERE r.event_id = v.event_id AND r.status = 'waiting'),
     'cars', (SELECT coalesce(jsonb_agg(jsonb_build_object('driver_id', d.id, 'seats', d.seats, 'back_at', d.back_at) ORDER BY d.back_at NULLS FIRST, d.id), '[]')
-      FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id)
+      FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id, d.token_hash)
         AND NOT EXISTS (SELECT 1 FROM public.ride_runs n WHERE n.driver_id = d.id AND n.finished_at IS NULL)))
   FROM public.ride_events v WHERE v.event_id = p_event_id AND public.ride_switch_on(v.org_id);
 $$;
@@ -387,7 +388,7 @@ BEGIN
   SELECT v.org_id INTO v_org FROM public.ride_events v WHERE v.event_id = p_event_id FOR UPDATE;
   IF v_org IS NULL OR NOT public.ride_switch_on(v_org) OR coalesce(cardinality(p_requests), 0) = 0 THEN RETURN NULL; END IF;
   SELECT d.seats INTO v_seats FROM public.ride_drivers d
-  WHERE d.id = p_driver_id AND d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v_org, d.user_id)
+  WHERE d.id = p_driver_id AND d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v_org, d.user_id, d.token_hash)
     AND NOT EXISTS (SELECT 1 FROM public.ride_runs n WHERE n.driver_id = d.id AND n.finished_at IS NULL)
   FOR UPDATE;
   IF v_seats IS NULL THEN RETURN NULL; END IF;
@@ -411,7 +412,7 @@ RETURNS public.ride_drivers LANGUAGE sql STABLE SECURITY DEFINER SET search_path
   SELECT d.* FROM public.ride_drivers d JOIN public.ride_events v ON v.event_id = d.event_id
   WHERE CASE WHEN p_token_hash IS NOT NULL THEN d.token_hash = p_token_hash
       ELSE d.event_id = p_event_id AND d.user_id = (SELECT auth.uid())
-        AND public.ride_may_drive(v.org_id, d.user_id) END
+        AND public.ride_may_drive(v.org_id, d.user_id, d.token_hash) END
     AND public.ride_switch_on(v.org_id);
 $$;
 
