@@ -26,6 +26,14 @@ CREATE POLICY event_absences_select ON public.event_absences FOR SELECT TO authe
     OR EXISTS (SELECT 1 FROM public.member_profiles m WHERE m.id = member_id AND m.user_id = (SELECT auth.uid()))
   );
 
+-- On for this chapter: the platform switch and the chapter's own. Internal.
+CREATE OR REPLACE FUNCTION public.absences_on(p_org_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (SELECT 1 FROM public.platform_settings s WHERE s.key = 'feature_flags' AND s.value -> 'absences' = 'true'::jsonb)
+    AND EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = p_org_id AND o.settings #> '{platform_modules,absences}' = 'true'::jsonb);
+$$;
+REVOKE ALL ON FUNCTION public.absences_on(uuid) FROM PUBLIC, anon, authenticated;
+
 -- For yourself only. Asking again changes the reason until it is decided.
 CREATE OR REPLACE FUNCTION public.request_absence(p_event_id uuid, p_reason text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -39,6 +47,10 @@ BEGIN
   WHERE m.org_id = v_org AND m.user_id = (SELECT auth.uid());
   IF v_member IS NULL THEN
     RAISE EXCEPTION 'You can''t ask to be excused from this event.' USING ERRCODE = '42501';
+  END IF;
+  -- The switch of the event's chapter, whichever chapter the person is looking at.
+  IF NOT public.absences_on(v_org) THEN
+    RAISE EXCEPTION 'Excused absences aren''t switched on for this chapter.' USING ERRCODE = '42501';
   END IF;
   IF coalesce(btrim(p_reason), '') = '' THEN
     RAISE EXCEPTION 'Say why you can''t be there.' USING ERRCODE = 'P0001';
@@ -61,6 +73,10 @@ BEGIN
   SELECT * INTO v_row FROM public.event_absences WHERE id = p_absence_id FOR UPDATE;
   IF v_row.id IS NULL OR NOT coalesce(public.has_permission(v_row.org_id, 'manage_events'), false) THEN
     RAISE EXCEPTION 'You can''t decide this.' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.absences_on(v_row.org_id)
+    OR NOT EXISTS (SELECT 1 FROM public.events e WHERE e.id = v_row.event_id AND e.org_id = v_row.org_id) THEN
+    RAISE EXCEPTION 'Excused absences aren''t switched on for this chapter.' USING ERRCODE = '42501';
   END IF;
   IF EXISTS (SELECT 1 FROM public.member_profiles m WHERE m.id = v_row.member_id AND m.user_id = (SELECT auth.uid())) THEN
     RAISE EXCEPTION 'Someone else has to decide your own.' USING ERRCODE = '42501';

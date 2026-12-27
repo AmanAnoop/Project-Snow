@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ on: true, role: "general_member" as string | null, officer: false, rpcs: [] as unknown[] }));
+const state = vi.hoisted(() => ({ on: true, role: "general_member" as string | null, officer: false, found: true, rpcs: [] as unknown[] }));
 
 vi.mock("@/lib/api-org-role", () => ({ getMemberRole: async () => state.role }));
 vi.mock("@/lib/platform-feature-flags", () => ({
@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => {
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = q.eq = q.order = q.limit = q.gte = q.lte = () => q;
-      q.maybeSingle = async () => ({ data: { settings: {} }, error: null });
+      q.maybeSingle = async () => ({ data: state.found ? { settings: {} } : null, error: null });
       q.then = (done: (v: unknown) => void) => done({ data: [], error: null });
       return q;
     },
@@ -29,7 +29,7 @@ import { GET, POST } from "@/app/api/attendance-points/absences/route";
 
 const get = () => GET(new Request("http://t.test/api?org_id=o1"));
 const post = (body: Record<string, unknown>) => POST(new Request("http://t.test/api", { method: "POST", body: JSON.stringify({ orgId: "o1", ...body }) }));
-beforeEach(() => Object.assign(state, { on: true, role: "general_member", officer: false, rpcs: [] }));
+beforeEach(() => Object.assign(state, { on: true, role: "general_member", officer: false, found: true, rpcs: [] }));
 
 describe("excused absences", () => {
   it("lets a member ask, and passes a decision to the database", async () => {
@@ -50,6 +50,13 @@ describe("excused absences", () => {
     state.on = false;
     expect(await (await get()).json()).toEqual({ on: false });
     expect((await post({ action: "request", eventId: "e1", reason: "Exam" })).status).toBe(403);
+    expect(state.rpcs).toEqual([]);
+  });
+
+  it("refuses an event or a request from a chapter other than the one named", async () => {
+    state.found = false;
+    expect((await post({ action: "request", eventId: "elsewhere", reason: "Exam" })).status).toBe(404);
+    expect((await post({ action: "decide", absenceId: "elsewhere", approve: true })).status).toBe(404);
     expect(state.rpcs).toEqual([]);
   });
 

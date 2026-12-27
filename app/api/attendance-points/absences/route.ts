@@ -60,6 +60,13 @@ export async function POST(request: Request) {
   if (refused) return refused;
   if (!on) return NextResponse.json({ error: "Excused absences aren't switched on for this chapter." }, { status: 403 });
 
+  // The event, or the request, has to be the named chapter's: its switch is the one checked above.
+  const target = input.action === "request"
+    ? await supabase.from("events").select("id").eq("id", input.eventId).eq("org_id", input.orgId).maybeSingle()
+    : await supabase.from("event_absences").select("id").eq("id", input.absenceId).eq("org_id", input.orgId).maybeSingle();
+  if (target.error) return dbError(target.error, { where: "absences.target" });
+  if (!target.data) return NextResponse.json({ error: "That isn't in this chapter." }, { status: 404 });
+
   const { error } = input.action === "request"
     ? await supabase.rpc("request_absence", { p_event_id: input.eventId, p_reason: input.reason })
     : await supabase.rpc("decide_absence", { p_absence_id: input.absenceId, p_approve: input.approve });
