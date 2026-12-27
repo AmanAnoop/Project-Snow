@@ -2,14 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, orgRoute } from "@/lib/api/org-route";
 import { normalizePhone } from "@/lib/phone";
+import { matchIfDue } from "@/lib/rides/dispatch";
 import { eventRoute, withLinks } from "@/lib/rides/officer";
+import { createServiceClient } from "@/lib/supabase/server";
 import { codeForEvent, hashRideSecret } from "@/lib/rides/tokens";
 
 /** The night, for an officer. `rides` is null until rides are turned on for the event. */
 export const GET = orgRoute(eventRoute, async ({ supabase, params }) => {
-  const { data, error } = await supabase.rpc("ride_board", { p_event_id: params.eventId });
-  if (error) throw error;
-  return NextResponse.json({ rides: data ? withLinks(params.eventId, data) : null }, { headers: { "Cache-Control": "no-store" } });
+  const first = await supabase.rpc("ride_board", { p_event_id: params.eventId });
+  if (first.error) throw first.error;
+  if (!first.data) return NextResponse.json({ rides: null }, { headers: { "Cache-Control": "no-store" } });
+  await matchIfDue(await createServiceClient(), params.eventId);
+  const [board, crew] = await Promise.all([supabase.rpc("ride_board", { p_event_id: params.eventId }), supabase.rpc("ride_crew", { p_event_id: params.eventId })]);
+  if (board.error) throw board.error;
+  if (crew.error) throw crew.error;
+  return NextResponse.json({ rides: { ...withLinks(params.eventId, board.data), ...crew.data } }, { headers: { "Cache-Control": "no-store" } });
 });
 
 /** Turns rides on for the event, or changes the pickup point and who to call. */

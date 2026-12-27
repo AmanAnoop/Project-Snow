@@ -4,6 +4,7 @@ import { jsonError, publicRoute } from "@/lib/api/org-route";
 import { clientAddress, limitKey } from "@/lib/rate-limit";
 import { normalizePhone } from "@/lib/phone";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
+import { dispatchRides } from "@/lib/rides/dispatch";
 import { straightLineMiles } from "@/lib/rides/match";
 import { loadRideDurations } from "@/lib/rides/matrix";
 import { oneDoor, openRideEvent, rideDoor, rideToken } from "@/lib/rides/open";
@@ -65,6 +66,7 @@ export const POST = publicRoute(
     // This phone asked already, for other details. It is asked to keep or cancel that ride first.
     if (error?.code === "RD409") return jsonError(error.message, 409, { already: true });
     if (error) throw error;
+    await dispatchRides(service, event.event_id);
     return NextResponse.json({ asked: true }, { status: 201 });
   },
 );
