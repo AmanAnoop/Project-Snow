@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const STAFF = "staff@touse.test";
-const db = vi.hoisted(() => ({ user: null as object | null, calls: [] as Array<{ fn: string; args: Record<string, unknown> }>, read: [] as string[], modules: { vendors: true } as Record<string, unknown>, fails: false }));
+const db = vi.hoisted(() => ({ user: null as object | null, calls: [] as Array<{ fn: string; args: Record<string, unknown> }>, read: [] as string[], modules: { vendors: true } as Record<string, unknown>, fails: false, run: null as unknown }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: db.user } }) } }),
   createServiceClient: async () => ({
@@ -23,10 +23,11 @@ vi.mock("@/lib/supabase/server", () => ({
       const rows: Record<string, unknown> = {
         organizations: { id: "11111111-1111-4111-8111-111111111111", name: "Test chapter", settings: { platform_modules: db.modules, private_note: "hidden" } },
         platform_settings: { value: { short_menu: true } },
+        scheduled_job_runs: db.run,
         audit_logs: [{ id: "l1", actor_id: "s1", metadata: { changes: { vendors: true } }, created_at: "2026-12-27T10:00:00Z" }], profiles: [{ id: "s1", full_name: "Aman" }],
       };
-      const q: Record<string, unknown> = { maybeSingle: async () => ({ data: rows[table], error: null }), then: (done: (v: unknown) => void) => done({ data: rows[table], error: null }) };
-      for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
+      const q: Record<string, unknown> = { maybeSingle: async () => (rows[table] === "broken" ? { data: null, error: { code: "57014" } } : { data: rows[table], error: null }), then: (done: (v: unknown) => void) => done({ data: rows[table], error: null }) };
+      for (const m of ["select", "eq", "in", "not", "order", "limit"]) q[m] = () => q;
       return q;
     },
   }),
@@ -36,6 +37,7 @@ vi.mock("react-hot-toast", () => ({ default: Object.assign(vi.fn(), { success: v
 import toast from "react-hot-toast";
 import ChapterFeaturesPage from "@/app/(app)/platform-admin/chapters/[orgId]/page";
 import { GET, PATCH } from "@/app/api/platform-admin/org-modules/route";
+import { PATCH as patchFlags } from "@/app/api/platform-admin/feature-flags/route";
 import { ChapterFeatures } from "@/components/platform-admin/chapter-features";
 import { FEATURE_GROUPS, NOT_BY_CHAPTER, refusesChange } from "@/lib/chapter-features";
 import { DEFAULT_FEATURE_FLAGS } from "@/lib/platform-feature-flags";
@@ -44,7 +46,7 @@ const confirmed = { id: "s1", email: STAFF, email_confirmed_at: "2026-01-01" };
 const get = (id = ORG) => GET(new Request(`https://t.test/api?org_id=${id}`));
 const patch = (body: unknown) => PATCH(new Request("https://t.test/api", { method: "PATCH", body: JSON.stringify(body) }));
 const page = () => ChapterFeaturesPage({ params: Promise.resolve({ orgId: ORG }) });
-beforeEach(() => { Object.assign(db, { user: confirmed, calls: [], read: [], modules: { vendors: true }, fails: false }); vi.stubEnv("PLATFORM_ADMIN_EMAILS", STAFF); vi.spyOn(console, "error").mockImplementation(() => {}); vi.mocked(toast).mockClear(); });
+beforeEach(() => { Object.assign(db, { user: confirmed, calls: [], read: [], modules: { vendors: true }, fails: false, run: { outcome: "completed", finished_at: new Date().toISOString() } }); vi.stubEnv("PLATFORM_ADMIN_EMAILS", STAFF); vi.spyOn(console, "error").mockImplementation(() => {}); vi.mocked(toast).mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("who can see and use it", () => {
@@ -99,6 +101,31 @@ describe("a change", () => {
   });
 });
 
+describe("Safe Rides waits for the job that removes addresses and phones", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const on = () => patch({ orgId: ORG, modules: { short_menu: true, safe_rides: true } });
+  it.each([
+    ["never ran", null, /never run/], ["failed last time", { outcome: "failed", finished_at: ago(5) }, /failed the last time/],
+    ["last worked three hours ago", { outcome: "completed", finished_at: ago(180) }, /last two hours/], ["can't be checked", "broken", /couldn't check/],
+  ])("can't be turned on when it %s, for a chapter or the platform", async (_when, run, words) => {
+    db.run = run;
+    const res = await on();
+    expect([res.status, (await res.json()).error]).toEqual([409, expect.stringMatching(words)]);
+    const all = await patchFlags(new Request("https://t.test/api", { method: "PATCH", body: JSON.stringify({ flags: { safe_rides: true } }) }));
+    expect([all.status, (await all.json()).error]).toEqual([409, expect.stringMatching(words)]);
+    expect(db.calls).toEqual([]);
+    expect((await (await get()).json()).notNow.safe_rides).toMatch(words);
+  });
+  it("can be turned on after a good run, and always off", async () => {
+    db.run = { outcome: "completed", finished_at: ago(40) };
+    expect((await on()).status).toBe(200);
+    expect((await (await get()).json()).notNow).toEqual({});
+    db.run = null;
+    expect((await patch({ orgId: ORG, modules: { safe_rides: false } })).status).toBe(200);
+    expect((await patch({ orgId: ORG, modules: { short_menu: true } })).status).toBe(200);
+  });
+});
+
 describe("the list", () => {
   const all = FEATURE_GROUPS.flatMap((g) => g.features);
   it("has every switch once, in words and not code", () => {
@@ -129,6 +156,13 @@ describe("the screen", () => {
     return view;
   };
   const toggle = (name: string) => screen.getByRole("switch", { name: `${name} for Test chapter` });
+  it("says why Safe Rides can't be turned on, and its switch does nothing", async () => {
+    db.run = null;
+    await show();
+    expect(screen.getByText(/has never run/)).toBeTruthy();
+    expect((toggle("Safe Rides") as HTMLButtonElement).disabled).toBe(true);
+    expect((toggle("Short menu") as HTMLButtonElement).disabled).toBe(false);
+  });
   it("shows what changes first, turns it on for this chapter, and can take it back", async () => {
     await show();
     fireEvent.click(toggle("Short menu"));
