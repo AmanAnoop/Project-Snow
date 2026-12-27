@@ -11,6 +11,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: toast }));
 
 import { HousingClient } from "@/components/housing/housing-client";
+import { ConfirmProvider } from "@/components/ui";
 
 const housing = {
   today: "2027-03-16",
@@ -49,7 +50,7 @@ beforeEach(() => {
 afterEach(() => { serverRents = null; cleanup(); vi.unstubAllGlobals(); toast.success.mockReset(); toast.error.mockReset(); });
 
 async function openAssignForRoom102() {
-  render(<HousingClient />);
+  render(<ConfirmProvider><HousingClient /></ConfirmProvider>);
   await screen.findByText(/#102|102/);
   const assignButtons = await screen.findAllByRole("button", { name: "Assign" });
   fireEvent.click(assignButtons[1]);

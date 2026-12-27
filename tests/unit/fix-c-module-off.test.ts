@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => {
       data = { proposing_org_id, target_org_id, status: "accepted", event_name: "Event" };
     }
     const q: Record<string, unknown> = {};
-    q.select = q.order = q.or = q.not = q.neq = q.limit = () => q;
+    q.select = q.order = q.or = q.not = q.neq = q.limit = q.range = () => q;
     q.eq = (col: string, value: string) => { if (col === "id") id = value; return q; };
     q.in = (col: string, values: string[]) => {
       if (table === "organizations") data = values.filter((v) => v in settings).map((v) => ({ settings: settings[v] }));

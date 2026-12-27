@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Car, Trash2, Wand2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Badge, Button, Card, CardHeader, EmptyState, Input, Select } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, Input, Select, useConfirm } from "@/components/ui";
 import { mutate } from "@/lib/client/mutate";
 import { checkSeating, MAX_SEATS, parseSeats, type SeatingIssue } from "@/lib/trip-seating";
 
@@ -41,6 +41,7 @@ export function TripSeatingPanel({
   memberNames: Map<string, string>;
   onChanged: () => void;
 }) {
+  const confirm = useConfirm();
   const [newDriver, setNewDriver] = useState({ memberId: "", seats: "3", vehicle: "" });
   const [busy, setBusy] = useState(false);
 
@@ -166,8 +167,8 @@ export function TripSeatingPanel({
                             aria-label={`Remove ${name(d.memberId)} as a driver`}
                             icon={<Trash2 size={14} />}
                             disabled={busy}
-                            onClick={() => {
-                              if (d.riders.length === 0 || confirm(`Remove this car? ${d.riders.length} rider(s) will need a new seat.`)) {
+                            onClick={async () => {
+                              if (d.riders.length === 0 || (await confirm({ title: "Remove this car?", description: d.riders.length === 1 ? "1 rider needs a new seat." : `${d.riders.length} riders need a new seat.`, confirmLabel: "Remove car", danger: true }))) {
                                 void post({ action: "remove_driver", driverId: d.driverId }, "Driver removed");
                               }
                             }}
