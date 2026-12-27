@@ -529,7 +529,7 @@ export default function NewEventPage() {
     fetch(`/api/events/fast?org_id=${encodeURIComponent(orgId)}`)
       .then((res) => (res.ok ? res.json() : { enabled: false }))
       .then((data: { enabled?: boolean } & Partial<FastStart>) => {
-        if (current) setFast({ orgId, start: data.enabled ? { usualPlace: data.usualPlace ?? null, last: data.last ?? null } : null });
+        if (current) setFast({ orgId, start: data.enabled ? { usualPlace: data.usualPlace ?? null, last: data.last ?? null, coHosts: data.coHosts === true } : null });
       })
       .catch(() => { if (current) setFast({ orgId, start: null }); })
       .finally(() => clearTimeout(stalled));
