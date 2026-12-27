@@ -55,7 +55,8 @@ export function privateFilePath(bucket: PrivateBucket, stored: string | null | u
     } catch {
       return null;
     }
-  } else if (path.startsWith(`storage:${bucket}/`)) {
+  } else if (path.startsWith("storage:")) {
+    if (!path.startsWith(`storage:${bucket}/`)) return null;
     path = path.slice(`storage:${bucket}/`.length);
   }
   return path && isCleanPath(path) ? path : null;

@@ -28,6 +28,7 @@ describe("privateFilePath", () => {
     for (const bad of [
       `https://x.supabase.co/storage/v1/object/public/photos/${ORG}/a.pdf`,
       "https://drive.google.com/receipts/file.pdf",
+      `storage:photos/${ORG}/a.pdf`,
       // Read the same way in the database (stored_file_path, migration 325).
       `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/a/../b.pdf`,
       `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/a/%2e%2e/b.pdf`,
