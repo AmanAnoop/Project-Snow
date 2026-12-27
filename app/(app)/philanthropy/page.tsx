@@ -14,6 +14,8 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import type { PhilanthropyCampaign } from "@/types";
 import { useOrg } from "@/hooks/use-org";
 import { campaignStatus } from "@/lib/status";
+import { loadCampaignGiving } from "@/lib/finance-campaigns";
+import { createClient } from "@/lib/supabase/client";
 
 const TOOLKIT = [
   {
@@ -45,6 +47,8 @@ const TOOLKIT = [
 export default function PhilanthropyPage() {
   const { orgId, orgTimeZone } = useOrg();
   const [campaigns, setCampaigns] = useState<PhilanthropyCampaign[]>([]);
+  /** The totals every screen shares. Null until read; "failed" if they can't all be. */
+  const [giving, setGiving] = useState<{ raised: number; goal: number } | "failed" | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState<typeof TOOLKIT[number] | null>(null);
   const [form, setForm] = useState({
@@ -56,6 +60,19 @@ export default function PhilanthropyPage() {
     const res = await fetch(`/api/philanthropy?org_id=${encodeURIComponent(oid)}`);
     if (res.ok) setCampaigns((await res.json()) as PhilanthropyCampaign[]);
   }, []);
+
+  const loadTotals = useCallback(async (oid: string) => {
+    try {
+      const all = await loadCampaignGiving(createClient(), oid);
+      setGiving({ raised: all.raised, goal: all.campaigns.reduce((s, c) => s + Number(c.goal_amount ?? 0), 0) });
+    } catch {
+      setGiving("failed");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (orgId) void loadTotals(orgId);
+  }, [orgId, loadTotals]);
 
   useEffect(() => {
     if (orgId) load(orgId);
@@ -104,10 +121,13 @@ export default function PhilanthropyPage() {
     setCreateOpen(false);
     setForm({ title: "", description: "", goalAmount: "", beneficiary: "", startDate: "", endDate: "" });
     load(orgId);
+    void loadTotals(orgId);
   }
 
-  const totalRaised = campaigns.reduce((s, c) => s + Number(c.raised_amount ?? 0), 0);
-  const totalGoal = campaigns.reduce((s, c) => s + Number(c.goal_amount ?? 0), 0);
+  const totals = giving && giving !== "failed" ? giving : null;
+  const totalRaised = totals?.raised ?? 0;
+  const totalGoal = totals?.goal ?? 0;
+  const raisedText = totals ? formatCurrency(totalRaised) : "—";
   // Status comes from the dates, so a campaign that ended is never "Active".
   const statusOf = (c: (typeof campaigns)[number]) => campaignStatus(c, orgTimeZone);
   const activeCampaigns = campaigns.filter((c) => statusOf(c) === "active");
@@ -116,13 +136,13 @@ export default function PhilanthropyPage() {
     <div className="ds-page-stack">
       <PageHeader
         title="Philanthropy & Fundraising"
-        description={`${campaigns.length} campaigns · ${formatCurrency(totalRaised)} raised total`}
+        description={`${campaigns.length} campaigns · ${giving === "failed" ? "total unavailable" : `${raisedText} raised total`}`}
         action={<Button size="sm" className="officer-touch" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>New campaign</Button>}
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Active campaigns" value={activeCampaigns.length} icon={<Heart size={18} />} />
-        <StatCard title="Total raised" value={formatCurrency(totalRaised)} deltaType="up" icon={<DollarSign size={18} />} />
+        <StatCard title="Total raised" value={raisedText} deltaType="up" icon={<DollarSign size={18} />} />
         <StatCard title="Goal amount" value={totalGoal > 0 ? formatCurrency(totalGoal) : "—"} icon={<Target size={18} />} />
         <StatCard title="Success rate" value={totalGoal > 0 ? `${Math.round((totalRaised / totalGoal) * 100)}%` : "—"} icon={<Trophy size={18} />} />
       </div>
