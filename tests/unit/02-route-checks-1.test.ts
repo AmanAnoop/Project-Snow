@@ -48,7 +48,7 @@ function reset(): FakeDb {
     forms: [{ id: "form1", org_id: ORG, title: "Liability waiver", is_required: true }],
     governance_votes: [{ id: "vote1", org_id: ORG, status: "open", options: ["Yes", "No"], votes: { someone: "Yes" } }],
     member_profiles: [{ id: "mp1", org_id: ORG, user_id: "u2", full_name: "Test Member", membership_status: "active" }],
-    photos: [{ id: "photo1", org_id: ORG, url: "https://files.test/p.jpg", caption: "Test", is_instagram_ready: true }],
+    photos: [{ id: "photo1", org_id: ORG, url: "https://files.test/p.jpg", caption: "Test", status: "approved", is_instagram_ready: true }],
     social_calendar: [{ id: "post1", org_id: ORG, title: "Test post", status: "draft" }],
     tasks: [{ id: "task1", org_id: ORG, title: "Test task", status: "todo", priority: "medium", point_reward: 0 }],
   };
@@ -107,7 +107,7 @@ const routes: RouteAccess[] = [
   },
   {
     name: "upload a new document version", roles: documentOfficers, seats: ["manage_documents"], writes: ["audit_logs"],
-    call: () => documentVersion.POST(request("POST", { orgId: ORG, storagePath: "new.pdf", expectedVersion: 1 }), { params: Promise.resolve({ id: DOC }) }),
+    call: () => documentVersion.POST(request("POST", { orgId: ORG, storagePath: `${ORG}/new.pdf`, expectedVersion: 1 }), { params: Promise.resolve({ id: DOC }) }),
   },
 ];
 describe.each(routes)("$name", (route) => checkRouteAccess(route, reset));
@@ -137,18 +137,18 @@ it("reminds only people who haven't answered", async () => {
 });
 
 describe("saving a new document version", () => {
-  const save = (expectedVersion: unknown, storagePath = "new.pdf") => documentVersion.POST(
+  const save = (expectedVersion: unknown, storagePath = `${ORG}/new.pdf`) => documentVersion.POST(
     request("POST", { orgId: ORG, storagePath, expectedVersion }), { params: Promise.resolve({ id: DOC }) });
   beforeEach(() => signInAs(db, "secretary"));
 
   it("moves the document on and keeps the old version", async () => {
     expect((await save(1)).status).toBe(200);
-    expect(db.tables.documents[0]).toMatchObject({ version: 2, storage_path: "new.pdf" });
+    expect(db.tables.documents[0]).toMatchObject({ version: 2, storage_path: `${ORG}/new.pdf` });
     expect(db.tables.document_versions).toEqual([{ document_id: DOC, version: 1, storage_path: "old.pdf" }]);
   });
 
   it("tells the second of two people who started from the same version", async () => {
-    const answers = await Promise.all([save(1, "mine.pdf"), save(1, "theirs.pdf")]);
+    const answers = await Promise.all([save(1, `${ORG}/mine.pdf`), save(1, `${ORG}/theirs.pdf`)]);
     expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
     const late = answers.find((a) => a.status === 409)!;
     expect(await late.json()).toEqual({ error: "Someone else saved a newer version. Reload to see it, then try again." });

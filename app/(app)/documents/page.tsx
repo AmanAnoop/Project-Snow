@@ -7,7 +7,7 @@ import {
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Button, Card, EmptyState, Modal,
+  Button, Card, EmptyState, ErrorState, Modal,
   Input, PageHeader, SearchInput, Select, Tabs,
 } from "@/components/ui";
 import { formatDate, downloadCsv } from "@/lib/utils";
@@ -30,6 +30,7 @@ export default function DocumentsPage() {
   const { can, loading: permLoading } = usePermissions();
   const [docs, setDocs] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState("all");
   const [folderId, setFolderId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Array<{ id: string; name: string }>>([]);
@@ -56,16 +57,16 @@ export default function DocumentsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const res = await fetch(`/api/documents?org_id=${encodeURIComponent(oid)}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.error(err.error ?? "Failed to load documents");
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/documents?org_id=${encodeURIComponent(oid)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      setDocs(((await res.json()) ?? []) as Document[]);
+      await loadFolders(oid);
+    } catch {
+      setFailed(true);
+      toast.error("The documents didn't load. Try again.");
     }
-    const data = await res.json();
-    setDocs((data ?? []) as Document[]);
-    await loadFolders(oid);
     setLoading(false);
   }, [loadFolders]);
 
@@ -174,10 +175,9 @@ export default function DocumentsPage() {
     load(orgId);
   }
 
-  async function deleteDocument(id: string, storagePath: string) {
+  async function deleteDocument(id: string) {
     if (!confirm("Delete this document?")) return;
-    const params = new URLSearchParams({ id, storage_path: storagePath });
-    const res = await fetch(`/api/documents?${params}`, { method: "DELETE" });
+    const res = await fetch(`/api/documents?${new URLSearchParams({ id })}`, { method: "DELETE" });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       toast.error(err.error ?? "Delete failed");
@@ -225,7 +225,7 @@ export default function DocumentsPage() {
           type="button"
           onClick={() => setFolderId(null)}
           aria-pressed={!folderId}
-          className={`text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+          className={`min-h-11 text-xs px-3 py-1.5 rounded-full border ${!folderId ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
         >
           All folders
         </button>
@@ -235,7 +235,7 @@ export default function DocumentsPage() {
             type="button"
             onClick={() => setFolderId(f.id)}
             aria-pressed={folderId === f.id}
-            className={`text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
+            className={`min-h-11 text-xs px-3 py-1.5 rounded-full border flex items-center gap-1 ${folderId === f.id ? "bg-greek-700 border-greek-700 text-white dark:bg-greek-600 dark:border-greek-600" : "border-border bg-card text-foreground hover:border-greek-400"}`}
           >
             <Folder size={12} /> {f.name}
             <span className="opacity-80">({docs.filter((d) => d.folder_id === f.id).length})</span>
@@ -245,7 +245,7 @@ export default function DocumentsPage() {
           <button
             type="button"
             onClick={() => setFolderOpen(true)}
-            className="text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
+            className="min-h-11 text-xs px-3 py-1.5 rounded-full border border-dashed border-border text-muted-foreground hover:border-greek-400 flex items-center gap-1"
           >
             <FolderPlus size={12} /> New folder
           </button>
@@ -262,6 +262,8 @@ export default function DocumentsPage() {
         <div className="grid sm:grid-cols-2 gap-3">
           {[1,2,3,4].map((i) => <Card key={i} className="h-20 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}
         </div>
+      ) : failed && docs.length === 0 ? (
+        <ErrorState title="The documents didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Folder size={24} />}
@@ -275,12 +277,13 @@ export default function DocumentsPage() {
           folders={folders}
           onMoveFolder={canManageDocs ? moveToFolder : undefined}
           onDownload={async (doc) => {
-            if (doc.url) window.open(doc.url, "_blank");
-            else if (doc.storage_path) {
-              const { data } = await supabase.storage.from("documents").createSignedUrl(doc.storage_path, 3600);
-              if (data?.signedUrl) window.open(data.signedUrl, "_blank");
-            }
+            if (doc.url) { window.open(doc.url, "_blank", "noopener"); return; }
+            const res = await fetch(`/api/documents/signed-url?${new URLSearchParams({ document_id: doc.id, org_id: orgId ?? "" })}`);
+            const link = await res.json().catch(() => ({}));
+            if (res.ok) window.open(link.url, "_blank", "noopener");
+            else toast.error(link.error ?? "Couldn't open that file. Try again.");
           }}
+          onVersions={setVersionDoc}
           onDelete={canManageDocs ? deleteDocument : undefined}
         />
       )}
@@ -375,7 +378,7 @@ export default function DocumentsPage() {
         <DocumentVersionHistory
           doc={versionDoc}
           orgId={orgId}
-          userId={userId}
+          canManage={canManageDocs}
           open={Boolean(versionDoc)}
           onClose={() => setVersionDoc(null)}
           onUpdated={() => { if (orgId) load(orgId); setVersionDoc(null); }}

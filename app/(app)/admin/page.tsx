@@ -192,8 +192,8 @@ export default async function AdminPage() {
             {[
               { name: "Supabase DB", status: "connected", desc: "Database, auth, storage, realtime" },
               { name: "Stripe", status: org.stripe_account_id ? "connected" : "not_connected", desc: "Payment processing" },
-              { name: "Twilio SMS", status: twilioReady ? "configured" : "not_configured", desc: "Consent-based PNM texting" },
-              { name: "Anthropic (Claude)", status: aiReady ? "configured" : "not_configured", desc: "AI assistant, travel, forms, PNM" },
+              { name: "Twilio SMS", status: twilioReady ? "configured" : "not_configured", desc: "Texts to recruits who agreed" },
+              { name: "Anthropic (Claude)", status: aiReady ? "configured" : "not_configured", desc: "AI assistant, travel, forms, recruitment" },
               { name: "Supabase Storage", status: "connected", desc: "Photo & document storage" },
             ].map((integration) => (
               <div key={integration.name} className="flex items-start gap-3 p-2 rounded-lg border border-border">

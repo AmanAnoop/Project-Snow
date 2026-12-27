@@ -285,6 +285,7 @@ export function FinanceDashboard({
                 </span>
               </div>
               <ProgressBar
+                ariaLabel={`${c.label}: budget used`}
                 value={Math.min(100, c.pct)}
                 color={c.health === "red" ? "red" : c.health === "yellow" ? "yellow" : "green"}
               />

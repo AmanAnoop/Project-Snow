@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { CheckCircle2, FileText, Shield, AlertTriangle, Settings } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useOrg } from "@/hooks/use-org";
+import { RecordPaperWaiver } from "@/components/waivers/record-paper-waiver";
 import { usePermissions } from "@/hooks/use-permissions";
 import {
   Button, Card, CardHeader, EmptyState, PageHeader, ProgressBar, StatCard,
@@ -12,6 +13,8 @@ import {
 import {
   REQUIRED_SPORTS_WAIVER_KEYS,
   SPORTS_WAIVER_TYPES,
+  WAIVER_RECORDING_ROLES,
+  waiverSourceLabel,
   waiverTypeLabel,
 } from "@/lib/sports-waiver-types";
 
@@ -25,9 +28,10 @@ interface FormRow {
 
 export function WaiversClient() {
   const supabase = createClient();
-  const { orgId, userId } = useOrg();
+  const { orgId, userId, role } = useOrg();
   const { can } = usePermissions();
   const canManageForms = can("manage_documents");
+  const canRecord = (WAIVER_RECORDING_ROLES as readonly string[]).includes(role) || can("manage_waivers");
   const [myMemberId, setMyMemberId] = useState<string | null>(null);
   const [members, setMembers] = useState<Array<Record<string, unknown>>>([]);
   const [waivers, setWaivers] = useState<Array<Record<string, unknown>>>([]);
@@ -106,7 +110,7 @@ export function WaiversClient() {
               return (
                 <Link key={key} href={`/forms/${form.id}/fill`}>
                   <Button size="sm" className="w-full sm:w-auto justify-start" icon={<FileText size={14} />}>
-                    Complete: {form.title || label}
+                    {myWaivers.some((w) => w.waiver_type === key && w.status === "expired") ? "Expired, sign again" : "Complete"}: {form.title || label}
                   </Button>
                 </Link>
               );
@@ -118,7 +122,7 @@ export function WaiversClient() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Completion rate" value={`${completionRate}%`} deltaType={completionRate === 100 ? "up" : "down"} icon={<CheckCircle2 size={18} />} />
         <StatCard title="Completed" value={completed} icon={<CheckCircle2 size={18} />} />
-        <StatCard title="Missing" value={totalRequired - completed} icon={<AlertTriangle size={18} />} />
+        <StatCard title="Missing or expired" value={totalRequired - completed} icon={<AlertTriangle size={18} />} />
         <StatCard title="Published forms" value={forms.length} icon={<Shield size={18} />} />
       </div>
 
@@ -171,7 +175,14 @@ export function WaiversClient() {
       </Card>
 
       <Card>
-        <CardHeader title="Player compliance status" />
+        <CardHeader title="Player compliance status" description="Paper means an officer recorded a paper copy. A check mark is the player's own signature, or one recorded before signatures were labeled." />
+        {canRecord && orgId && !loading && members.length > 0 && (
+          <RecordPaperWaiver
+            orgId={orgId}
+            players={members.filter((m) => m.id !== myMemberId).map((m) => ({ id: String(m.id), name: String(m.full_name) }))}
+            onRecorded={() => { if (userId) void load(orgId, userId); }}
+          />
+        )}
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading...</p>
         ) : members.length === 0 ? (
@@ -194,12 +205,19 @@ export function WaiversClient() {
                     <tr key={mid} className="border-b border-border last:border-0">
                       <td className="py-2 pr-4 font-medium">{String(m.full_name)}</td>
                       {requiredTypes.map((k) => {
-                        const done = waivers.some(
+                        const done = waivers.find(
                           (w) => w.member_id === mid && w.waiver_type === k && w.status === "completed",
-                        );
+                        ) as { id: string; source?: string | null; recorded_by_name?: string | null } | undefined;
+                        const expired = !done && waivers.some((w) => w.member_id === mid && w.waiver_type === k && w.status === "expired");
                         return (
                           <td key={k} className="py-2 px-1 text-center">
-                            {done ? <CheckCircle2 size={14} className="text-green-600 inline" /> : "—"}
+                            {expired ? <span className="text-xs font-medium text-red-600">Expired</span> : !done ? "—" : done.source === "paper" ? (
+                              <a href={`/api/waivers/paper?org_id=${orgId}&id=${done.id}`} target="_blank" rel="noopener noreferrer" className="text-xs underline" title={waiverSourceLabel(done)} aria-label={`${waiverTypeLabel(k)}: ${waiverSourceLabel(done)}. Open it.`}>
+                                Paper
+                              </a>
+                            ) : (
+                              <span title={waiverSourceLabel(done)}><CheckCircle2 size={14} aria-label={waiverSourceLabel(done)} className="text-green-600 inline" /></span>
+                            )}
                           </td>
                         );
                       })}

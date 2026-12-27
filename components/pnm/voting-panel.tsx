@@ -115,7 +115,7 @@ export function PnmVotingPanel({ orgId, leads }: Props) {
       </Card>
 
       {bidCandidates.length === 0 ? (
-        <EmptyState icon={<Gavel size={24} />} title="No PNMs to evaluate" description="Add PNMs to the pipeline first." />
+        <EmptyState icon={<Gavel size={24} />} title="No recruits to evaluate" description="Add recruits to the pipeline first." />
       ) : (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Bid list builder (by avg score)</p>
