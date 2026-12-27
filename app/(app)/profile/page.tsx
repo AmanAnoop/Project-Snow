@@ -307,15 +307,28 @@ export default function ProfilePage() {
     }));
   }
 
-  const isGreekMember = orgRoles.some((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+  // The server says whether the module is on for the chapter being viewed.
+  const [gmOnFor, setGmOnFor] = useState<string | null>(null);
+  const showGreekMatch = Boolean(orgId) && gmOnFor === orgId;
+
+  useEffect(() => {
+    if (!orgId) return;
+    let current = true;
+    setGmOnFor(null);
+    fetch(`/api/greekmatch/status?org_id=${encodeURIComponent(orgId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status) => { if (current && status?.on === true) setGmOnFor(orgId); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [orgId]);
 
   useEffect(() => {
     const t = searchParams.get("tab");
     if (t && VALID_TABS.includes(t as typeof VALID_TABS[number])) {
-      if (t === "greekmatch" && !isGreekMember) return;
+      if (t === "greekmatch" && !showGreekMatch) return;
       setTab(t);
     }
-  }, [searchParams, isGreekMember]);
+  }, [searchParams, showGreekMatch]);
 
   return (
     <div className="space-y-5 max-w-2xl mx-auto">
@@ -339,7 +352,7 @@ export default function ProfilePage() {
           { id: "security", label: "Sign-in" },
           { id: "notifications", label: "Notifications" },
           { id: "orgs", label: "Organizations" },
-          ...(isGreekMember ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
+          ...(showGreekMatch ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -371,7 +384,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {tab === "greekmatch" && (
+      {tab === "greekmatch" && showGreekMatch && (
         <div className="space-y-4">
           <GreekMatchPhotos photos={gmPhotos} onChange={setGmPhotos} />
           <GreekMatchSettings
