@@ -21,7 +21,7 @@ const PREVIEW = [
 
 function Brand() {
   return (
-    <Link href="/" className="inline-flex items-center gap-2.5 text-foreground no-underline">
+    <Link href="/" className="ds-tap inline-flex items-center gap-2.5 text-foreground no-underline">
       <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-control bg-ink text-sm font-semibold text-ink-foreground">
         T
       </span>

@@ -346,7 +346,7 @@ export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
         disabled={room.screenshots_disabled}
       />
 
-      <Link href="/chats" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+      <Link href="/chats" className="ds-tap mb-3 inline-flex items-center gap-1 self-start text-sm text-muted hover:text-foreground">
         <ArrowLeft size={14} /> All chats
       </Link>
 

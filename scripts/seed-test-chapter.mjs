@@ -27,6 +27,9 @@
  *  4. Output names only the validated origin; errors pass through
  *     `sanitizeErrorMessage` first.
  *
+ * Add --full for the browser tests: 148 people, two semesters of dues, 100
+ * events and a second chapter (scripts/seed-full-chapter.mjs).
+ *
  * Safe to run twice: it finds its own groups and logins and updates them in
  * place. It never deletes anything.
  */
@@ -34,6 +37,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { extraMembers, FULL_FLAG, SECOND_CHAPTER, secondChapterLogins, seedFullChapter } from "./seed-full-chapter.mjs";
 
 export const PRODUCTION_PROJECT_REF = "giwnjysprfizhspzfakz";
 export const LOCAL_FLAG = "--local";
@@ -388,9 +392,9 @@ async function listAllUsers(admin) {
   throw new SeedStopped("There are too many logins to check, so nothing was changed.");
 }
 
-async function findSeedOrgs(db, seedUserIds) {
+async function findSeedOrgs(db, seedUserIds, orgs) {
   const found = new Map();
-  for (const org of SEED_ORGS) {
+  for (const org of orgs) {
     const { data, error } = await db
       .from("organizations")
       .select("id, name, type")
@@ -475,7 +479,7 @@ async function ensureMembership(db, orgId, userId, login) {
     full_name: login.fullName,
     email: login.email,
     role: login.role,
-    membership_status: "active",
+    membership_status: login.status ?? "active",
   };
   const rosterWrite = rosterRows && rosterRows.length > 0
     ? db.from("member_profiles").update(roster).eq("id", rosterRows[0].id)
@@ -485,7 +489,7 @@ async function ensureMembership(db, orgId, userId, login) {
 
   const { error: memberErr } = await db
     .from("org_members")
-    .upsert({ org_id: orgId, user_id: userId, role: login.role, status: "active" }, { onConflict: "org_id,user_id" });
+    .upsert({ org_id: orgId, user_id: userId, role: login.role, status: login.status ?? "active" }, { onConflict: "org_id,user_id" });
   if (memberErr) throw new Error(`Could not save the membership for ${login.email}: ${memberErr.message}`);
 }
 
@@ -521,9 +525,13 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     console.log(`\nSeeding local test data at ${origin} (settings from ${target.source}).\n`);
 
     // Preflight: read everything first, write nothing until it all checks out.
+    const full = argv.includes(FULL_FLAG);
+    const orgs = full ? [...SEED_ORGS, SECOND_CHAPTER] : SEED_ORGS;
     const logins = plannedLogins();
+    const chapterLogins = logins.filter((l) => l.orgShort === "chapter").length;
+    const extra = full ? [...extraMembers(chapterLogins), ...secondChapterLogins()] : [];
     const allUsers = await listAllUsers(admin);
-    const ownershipProblems = findAccountOwnershipProblems(allUsers, logins.map((l) => l.email));
+    const ownershipProblems = findAccountOwnershipProblems(allUsers, [...logins, ...extra].map((l) => l.email));
     if (ownershipProblems.length > 0) {
       fail(`nothing was changed.\n  - ${ownershipProblems.join("\n  - ")}\n  Reset the local database (supabase db reset) to start clean.`);
     }
@@ -535,16 +543,30 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     const seedUserIds = new Set(
       allUsers.filter((u) => u.app_metadata?.seed_owner === SEED_OWNER_MARK).map((u) => u.id),
     );
-    const existingOrgs = await findSeedOrgs(db, seedUserIds);
+    const existingOrgs = await findSeedOrgs(db, seedUserIds, orgs);
+    const orgIds = new Map();
 
     for (const org of SEED_ORGS) {
       const orgId = existingOrgs.get(org.seedKey) ?? (await createOrg(db, org));
+      orgIds.set(org.seedKey, orgId);
       console.log(`${org.name}`);
       for (const login of logins.filter((l) => l.seedKey === org.seedKey)) {
         const userId = await ensureLogin(admin, existingByEmail, login, password);
         await ensureMembership(db, orgId, userId, login);
         console.log(`  ${login.role.padEnd(20)} ${login.email}`);
       }
+    }
+
+    if (full) {
+      const secondId = existingOrgs.get(SECOND_CHAPTER.seedKey) ?? (await createOrg(db, SECOND_CHAPTER));
+      await seedFullChapter({
+        db,
+        chapterId: orgIds.get("duet-seed-greek"),
+        secondId,
+        roleLogins: chapterLogins,
+        log: (line) => console.log(line),
+        ensurePerson: async (orgId, login) => ensureMembership(db, orgId, await ensureLogin(admin, existingByEmail, login, password), login),
+      });
     }
 
     console.log(`\nDone: ${SEED_ORGS.length} groups, ${logins.length} logins. They all use SEED_TEST_PASSWORD.\n`);
