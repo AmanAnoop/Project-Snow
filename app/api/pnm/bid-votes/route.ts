@@ -199,7 +199,8 @@ export const PATCH = orgRoute(
       return NextResponse.json({ ok: true, status: "cancelled" });
     }
 
-    // Count first, then close in one update guarded on status = 'open'.
+    // Close in one update guarded on status = 'open'. The database counts again
+    // as it closes (migration 357), and what it recorded is what is reported.
     const counts = await liveCounts(supabase, v.id);
     if (!counts) return jsonError("Could not count the ballots", 500);
     const tally = tallyBidVote(counts, thresholdOf(v));
@@ -218,10 +219,17 @@ export const PATCH = orgRoute(
       })
       .eq("id", v.id)
       .eq("status", "open")
-      .select("id")
+      .select("id, outcome, yes_count, no_count, abstain_count, eligible_count")
       .maybeSingle();
     if (error) return dbError(error, { where: "pnm.bid-votes", fallback: "Couldn't save that. Try again." });
     if (!closed) return jsonError("This vote is already closed.", 409);
+
+    const recorded = closed as unknown as Pick<BidVoteRow, "outcome" | "yes_count" | "no_count" | "abstain_count">;
+    const result = tallyBidVote(
+      { yes: recorded.yes_count ?? tally.yes, no: recorded.no_count ?? tally.no, abstain: recorded.abstain_count ?? tally.abstain },
+      thresholdOf(v),
+    );
+    const passed = (recorded.outcome ?? outcome) === "passed";
 
     // Results stay with the people who manage recruitment: the timeline says closed, not how.
     await logActivity(supabase, {
@@ -230,7 +238,7 @@ export const PATCH = orgRoute(
     });
 
     let moved = false;
-    if (tally.passed) {
+    if (passed) {
       const { data: lead } = await supabase
         .from("pnm_leads")
         .select("id, stage, status")
@@ -257,6 +265,6 @@ export const PATCH = orgRoute(
       }
     }
 
-    return NextResponse.json({ ok: true, status: "closed", outcome, tally, moved });
+    return NextResponse.json({ ok: true, status: "closed", outcome: passed ? "passed" : "failed", tally: result, moved });
   },
 );

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Building, Hammer, Home, Plus, UserX, Users } from "lucide-react";
 import { useOrg } from "@/hooks/use-org";
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, StatCard, Textarea,
+  Badge, Button, Card, CardHeader, EmptyState, Input, Modal, PageHeader, Select, StatCard, Textarea, useConfirm
 } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import { filterActiveMembers } from "@/lib/member-filters";
@@ -111,6 +111,7 @@ const PRIORITY_COLOR: Record<string, "gray" | "yellow" | "orange" | "red"> = {
 const EMPTY_ASSIGN = { memberId: "", moveIn: "", moveOut: "", rentAmount: "", rentPeriod: "monthly", rentDueDay: "" };
 
 export function HousingClient() {
+  const confirm = useConfirm();
   const { orgId, role, orgTimeZone } = useOrg();
   const canManageHousing = roleCanManageHousing(role);
   const canHandleMaintenance = canUpdateMaintenance(role);
@@ -419,7 +420,7 @@ export function HousingClient() {
   }
 
   async function deleteContact(id: string) {
-    if (!orgId || !confirm("Remove this contact?")) return;
+    if (!orgId || !(await confirm({ title: "Remove this contact?", confirmLabel: "Remove contact", danger: true }))) return;
     const r = await mutate(`/api/housing/contacts?id=${id}&org_id=${encodeURIComponent(orgId)}`, { method: "DELETE" }, { failure: "Could not delete contact" });
     if (r.ok) load(orgId);
   }

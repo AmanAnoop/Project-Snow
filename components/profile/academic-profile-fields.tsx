@@ -54,7 +54,7 @@ export function AcademicProfileFields({
       <HometownField
         value={values.hometown}
         onChange={(hometown) => onChange({ hometown })}
-        className={layout === "grid" ? "col-span-2" : undefined}
+        className={layout === "grid" ? "sm:col-span-2" : undefined}
       />
     </div>
   );

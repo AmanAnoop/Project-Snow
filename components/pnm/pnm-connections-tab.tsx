@@ -66,11 +66,11 @@ export function PnmConnectionsTab({ orgId, leads }: PnmConnectionsTabProps) {
     <div className="grid lg:grid-cols-3 gap-5">
       <Card className="lg:col-span-1 max-h-[70vh] overflow-y-auto">
         <CardHeader
-          title="PNM connections"
+          title="Recruit connections"
           description={`${totalConnections} logged across pipeline`}
           icon={<GitBranch size={16} />}
         />
-        <SearchInput value={query} onChange={setQuery} placeholder="Filter PNMs..." className="mb-3" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Filter recruits..." className="mb-3" />
         <div className="space-y-1">
           {filtered.map((l) => (
             <button
@@ -92,7 +92,7 @@ export function PnmConnectionsTab({ orgId, leads }: PnmConnectionsTabProps) {
       <div className="lg:col-span-2">
         <Card>
           <CardHeader
-            title={selectedPnm ? `Connections — ${selectedPnm.full_name}` : "Select a PNM"}
+            title={selectedPnm ? `Connections — ${selectedPnm.full_name}` : "Select a recruit"}
             description="Chapter members who know this recruit"
             icon={<Users size={16} />}
             action={
@@ -104,7 +104,7 @@ export function PnmConnectionsTab({ orgId, leads }: PnmConnectionsTabProps) {
             }
           />
           {!selectedPnm ? (
-            <EmptyState title="Select a PNM" description="Choose a recruit to view their connection graph." />
+            <EmptyState title="Select a recruit" description="Choose a recruit to view their connection graph." />
           ) : loading ? (
             <div className="h-32 animate-pulse bg-surface-2 rounded-lg" />
           ) : connections.length === 0 ? (

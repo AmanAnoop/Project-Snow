@@ -7,6 +7,7 @@ import { deleteProfile, setPaused } from "@/components/profile/greekmatch-action
 const form: GreekMatchFormData = {
   optedIn: true, paused: false, displayName: "Sample", birthDate: "", birthDateSaved: true, gender: "man",
   interestedIn: ["women"], showOrgName: true, showFullName: false, sameOrgOk: false, minAge: "18", maxAge: "30",
+  bio: "", major: "", graduationYear: "", interests: "",
 };
 const noop = () => {};
 const show = (paused: boolean) => {

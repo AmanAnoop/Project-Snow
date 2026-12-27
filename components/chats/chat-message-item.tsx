@@ -121,7 +121,7 @@ export function ChatMessageItem({
                   type="button"
                   onClick={() => onReact(message.id, emoji)}
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-sm",
+                    "rounded-full border px-2 py-0.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11",
                     meta.mine
                       ? "border-border-strong bg-bg-subtle font-medium"
                       : "border-border bg-bg-subtle",

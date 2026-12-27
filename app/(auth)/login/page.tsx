@@ -109,7 +109,7 @@ function LoginForm() {
           error={errors.password?.message}
           {...register("password")}
           trailing={
-            <Link href="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+            <Link href="/forgot-password" className="ds-tap text-xs font-medium text-primary hover:underline">
               Forgot?
             </Link>
           }
