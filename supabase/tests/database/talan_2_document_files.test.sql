@@ -47,7 +47,7 @@ $$;
 SELECT is(pg_temp.opens(1), 'open1 open2 private1 private2 flyer', 'the secretary opens every version');
 SELECT is(pg_temp.opens(2), 'open1 open2 private1 private2 flyer', 'so does a member with a documents seat');
 SELECT is(pg_temp.opens(3), 'open1 open2 flyer', 'a member opens no version of a private document');
-SELECT is(pg_temp.opens(4), 'none', 'a suspended secretary opens nothing');
+SELECT is(pg_temp.opens(4), 'open1 open2 flyer', 'a suspended secretary opens no private document, only what a member does');
 SELECT is(pg_temp.opens(5), 'none', 'nor does another chapter''s owner');
 SELECT is(pg_temp.opens(0), 'none', 'nor someone signed out');
 
