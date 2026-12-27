@@ -82,11 +82,20 @@ SELECT is(pg_temp.saves(1, '{"noShowMinutes": 7}')::jsonb, '{"noShowMinutes": 7}
 SELECT is(pg_temp.saves(1, '{"longWaitMinutes": 30}')::jsonb, '{"noShowMinutes": 7, "longWaitMinutes": 30}'::jsonb, 'and another, and keeps the first');
 SELECT is(pg_temp.saves(1, c), 'P0001', c::text || ' is refused') FROM unnest(ARRAY['{"noShowMinutes": 0}', '{"noShowMinutes": "7"}', '{"seats": 40}', '[]']::jsonb[]) AS c;
 SELECT is(ride_event_settings('a3500000-0000-0000-0000-000000000001'), '{"noShowMinutes": 7, "longWaitMinutes": 30}'::jsonb, 'the night goes by them');
+SELECT is(ride_last_call_now('a3500000-0000-0000-0000-000000000001'), false, 'three hours before the end it isn''t last call');
+UPDATE events SET ends_at = now() + interval '40 minutes' WHERE id = 'a3500000-0000-0000-0000-000000000001';
+SELECT is(ride_last_call_now('a3500000-0000-0000-0000-000000000001'), false, 'nor 40 minutes before, with the usual 30');
+SELECT is(pg_temp.saves(1, '{"lastCallBeforeEndMinutes": 45}')::jsonb ->> 'lastCallBeforeEndMinutes', '45', 'the chapter wants 45');
+SELECT is(ride_last_call_now('a3500000-0000-0000-0000-000000000001'), true, 'so it starts');
+SELECT is(pg_temp.saves(1, '{"lastCallBeforeEndMinutes": 0}')::jsonb ->> 'lastCallBeforeEndMinutes', '0', 'or only at the end');
+SELECT is(ride_last_call_now('a3500000-0000-0000-0000-000000000001'), false, 'then not yet');
+UPDATE ride_events SET last_call_at = now() WHERE event_id = 'a3500000-0000-0000-0000-000000000001';
+SELECT is(ride_last_call_now('a3500000-0000-0000-0000-000000000001'), true, 'unless an officer starts it');
 SELECT is(pg_temp.saves(1, '{"driverPoints": 20}')::jsonb ->> 'driverPoints', '20', 'someone who manages points sets the points');
 UPDATE org_members SET role = 'safety_officer' WHERE user_id = 'a3500000-0000-0000-0001-000000000003';
 SELECT is(pg_temp.saves(3, '{"driverPoints": 500}'), '42501', 'someone who only runs rides doesn''t');
 SELECT is(pg_temp.saves(3, '{"noShowMinutes": 6}')::jsonb ->> 'noShowMinutes', '6', 'but sets the rest');
-SELECT is(pg_temp.ask(n, f), '42501', 'person ' || n || ' can''t call ' || split_part(f, '(', 1)) FROM unnest(ARRAY[0, 1, 2]) AS n, unnest(ARRAY['ride_tick_checklist(NULL)', 'ride_check_checklists()', 'ride_event_settings(NULL)']) AS f;
+SELECT is(pg_temp.ask(n, f), '42501', 'person ' || n || ' can''t call ' || split_part(f, '(', 1)) FROM unnest(ARRAY[0, 1, 2]) AS n, unnest(ARRAY['ride_tick_checklist(NULL)', 'ride_check_checklists()', 'ride_event_settings(NULL)', 'ride_last_call_now(NULL)']) AS f;
 
 SELECT * FROM finish();
 ROLLBACK;

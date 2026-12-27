@@ -28,6 +28,7 @@ export const POST = publicRoute(
     const coming = ["assigned", "arrived"].includes(data.status);
     const place = coming ? (await service.rpc("ride_car_place", { p_ride_hash: hashRideSecret(body.ride) })).data as CarPlace | null : null;
     const settings = readRideSettings((await service.rpc("ride_event_settings", { p_event_id: data.event_id })).data);
-    return NextResponse.json(riderView(data, undefined, settings, place), { headers: { "Cache-Control": "no-store" } });
+    const lastCall = (await service.rpc("ride_last_call_now", { p_event_id: data.event_id })).data;
+    return NextResponse.json(riderView({ ...data, last_call: typeof lastCall === "boolean" ? lastCall : data.last_call }, undefined, settings, place), { headers: { "Cache-Control": "no-store" } });
   },
 );

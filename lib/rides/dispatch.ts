@@ -5,7 +5,7 @@ import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { chooseRideMatch, fallbackDriveMinutes, prepareRideMatch, type RidePoint, type WaitingRide } from "@/lib/rides/match";
 import { loadRideDurations } from "@/lib/rides/matrix";
 import { sendRideTexts } from "@/lib/rides/texts";
-import { readRideSettings } from "@/lib/rides/settings";
+import { lastCallStarts, readRideSettings } from "@/lib/rides/settings";
 
 interface Night {
   pickup: RidePoint;
@@ -52,7 +52,7 @@ async function fillCars(service: SupabaseClient, eventId: string, { now = Date.n
         id: r.id, destination: r.lat === null || r.lng === null ? pickup : { lat: r.lat, lng: r.lng },
         groupSize: r.group_size, requestedAtMs: Date.parse(r.requested_at), timesPassed: r.times_passed, priority: r.front,
       }));
-      const lastCallAtMs = Date.parse(night.last_call_at ?? night.ends_at) - (night.last_call_at ? 0 : 30 * MINUTE);
+      const lastCallAtMs = lastCallStarts(night, settings);
 
       let lookAgain = Infinity;
       let changed = false;

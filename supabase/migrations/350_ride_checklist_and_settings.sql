@@ -66,6 +66,14 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT coalesce((SELECT s.options FROM public.ride_events v JOIN public.ride_settings s ON s.org_id = v.org_id WHERE v.event_id = p_event_id), '{}');
 $$;
 
+-- Last call as the chapter set it. ride_open() and ride_status() only know the usual 30 minutes, so the server asks here.
+CREATE OR REPLACE FUNCTION public.ride_last_call_now(p_event_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT v.last_call_at IS NOT NULL OR now() >= public.ride_event_ends(v.event_id) - interval '1 minute' * coalesce((
+    SELECT (s.options ->> 'lastCallBeforeEndMinutes')::numeric FROM public.ride_settings s WHERE s.org_id = v.org_id), 30)::double precision
+  FROM public.ride_events v WHERE v.event_id = p_event_id;
+$$;
+
 CREATE OR REPLACE FUNCTION public.ride_read_settings(p_org_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
@@ -82,7 +90,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   -- The same limits as lib/rides/settings.ts.
   v_limits constant jsonb := '{"maxPasses": [1, 10], "poolSize": [1, 14], "maxExtraMinutesPerRequest": [0, 60], "dispatchLeadMinutes": [0, 15], "soloWaitMinutes": [0, 30], "lastCallTieMinutes": [0, 60],
-    "maxDestinationMinutes": [5, 120], "fallbackRoadFactor": [1, 3], "fallbackSpeedMph": [5, 60], "noShowMinutes": [1, 30], "tripMinutes": [5, 120], "longWaitMinutes": [5, 240], "driverPoints": [0, 1000]}';
+    "maxDestinationMinutes": [5, 120], "fallbackRoadFactor": [1, 3], "fallbackSpeedMph": [5, 60], "noShowMinutes": [1, 30], "tripMinutes": [5, 120], "longWaitMinutes": [5, 240], "driverPoints": [0, 1000], "lastCallBeforeEndMinutes": [0, 180]}';
   k text; v jsonb; v_saved jsonb;
 BEGIN
   PERFORM public.ride_read_settings(p_org_id);
@@ -103,9 +111,9 @@ $$;
 DO $$
 DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['ride_tick_checklist(uuid)', 'ride_checklist_changed()', 'ride_checklist_added()', 'ride_check_checklists()', 'ride_event_settings(uuid)', 'ride_read_settings(uuid)', 'ride_save_settings(uuid,jsonb)'] LOOP
+  FOREACH f IN ARRAY ARRAY['ride_tick_checklist(uuid)', 'ride_checklist_changed()', 'ride_checklist_added()', 'ride_check_checklists()', 'ride_event_settings(uuid)', 'ride_last_call_now(uuid)', 'ride_read_settings(uuid)', 'ride_save_settings(uuid,jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated, service_role', f);
   END LOOP;
 END $$;
-GRANT EXECUTE ON FUNCTION public.ride_check_checklists(), public.ride_event_settings(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ride_check_checklists(), public.ride_event_settings(uuid), public.ride_last_call_now(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.ride_read_settings(uuid), public.ride_save_settings(uuid, jsonb) TO authenticated;

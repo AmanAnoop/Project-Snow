@@ -113,9 +113,11 @@ describe("asking for a ride, signed out", () => {
     errors.ride_request = { code: "P0001", message: "There is already a ride open for this number. Open it on the phone that asked, or ask an officer." };
     expect((await (await askRide(send(ask))).json()).error).toBe(errors.ride_request.message);
   });
-  it("opening a link asks for nothing", async () => {
-    expect((await openRide(send({ token: TOKEN }))).status).toBe(200);
-    expect(asked.map((a) => a.fn)).toEqual(["ride_open"]);
+  it("opening a link asks for nothing, and says last call as the chapter set it", async () => {
+    answers.ride_last_call_now = true;
+    const res = await openRide(send({ token: TOKEN }));
+    expect([res.status, (await res.json()).lastCall]).toEqual([200, true]);
+    expect(asked.map((a) => a.fn)).toEqual(["ride_open", "ride_last_call_now"]);
   });
   it("a chat's preview says nothing about the event", () => {
     expect(JSON.stringify(metadata)).not.toMatch(/Formal|Row|\d{3}/);

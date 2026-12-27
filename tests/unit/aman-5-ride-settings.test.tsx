@@ -7,7 +7,7 @@ vi.mock("@/hooks/use-org", () => ({ useOrg: () => ({ orgId: "o1" }) }));
 vi.mock("react-hot-toast", () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 import { RideSettingsPage } from "@/components/rides/ride-settings";
 import { RideChecklistLink } from "@/components/rides/ride-card";
-import { DEFAULT_RIDE_SETTINGS, RIDE_SETTING_RANGE } from "@/lib/rides/settings";
+import { DEFAULT_RIDE_SETTINGS, isLastCall, RIDE_SETTING_RANGE } from "@/lib/rides/settings";
 
 let sent: object[], refuse: string | null;
 beforeEach(() => { sent = []; refuse = null; });
@@ -36,6 +36,25 @@ it("goes back and says why when it wasn't saved", async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "20 points" })); });
   await waitFor(() => expect(screen.getByText(refuse!)).toBeTruthy());
   expect(screen.getByRole("button", { name: "Points for driving: 10 points. Change" })).toBeTruthy();
+});
+it("says how much longer roads are in percent, and saves the number the matching uses", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Extra for roads without a map: 30 percent. Change" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "50 percent" })); });
+  expect(sent).toEqual([{ orgId: "o1", changes: { fallbackRoadFactor: 1.5 } }]);
+  expect(screen.getByRole("button", { name: "Extra for roads without a map: 50 percent. Change" })).toBeTruthy();
+});
+it("lets a chapter choose when last call starts", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Start of last call: 30 minutes. Change" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "45 minutes" })); });
+  expect(sent).toEqual([{ orgId: "o1", changes: { lastCallBeforeEndMinutes: 45 } }]);
+});
+it("last call goes by the officer first, then by the chapter's number", () => {
+  const now = Date.parse("2027-01-10T05:00:00Z"), ends_at = "2027-01-10T05:40:00Z";
+  const at = (lastCallBeforeEndMinutes: number) => ({ ...DEFAULT_RIDE_SETTINGS, lastCallBeforeEndMinutes });
+  expect([30, 45, 0].map((n) => isLastCall({ last_call_at: null, ends_at }, at(n), now))).toEqual([false, true, false]);
+  expect(isLastCall({ last_call_at: "2027-01-10T04:00:00Z", ends_at }, at(0), now)).toBe(true);
 });
 it("doesn't offer the points to someone who can't set them", async () => {
   await open(false);

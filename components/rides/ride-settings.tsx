@@ -19,6 +19,7 @@ const RIDERS: SentencePart[][] = [
 ];
 const OFFICERS: SentencePart[][] = [
   ["Warn officers when someone has waited ", number("longWaitMinutes", "Long wait", MINUTES, [15, 20, 30]), "."],
+  ["Last call starts by itself ", number("lastCallBeforeEndMinutes", "Start of last call", MINUTES, [15, 30, 45, 60]), " before the event ends. An officer can start it sooner."],
 ];
 const POINTS: SentencePart[] = ["A driver gets ", number("driverPoints", "Points for driving", ["point", "points"], [0, 10, 20]), " for the night."];
 const MORE: SentencePart[][] = [
@@ -27,7 +28,12 @@ const MORE: SentencePart[][] = [
   ["At last call, everyone who asks in the first ", number("lastCallTieMinutes", "Last call", MINUTES, [5, 10]), " counts as asking together. The farthest go first."],
   ["When filling a car, look at the next ", number("poolSize", "Riders looked at", ["request", "requests"], [6, 10, 14]), "."],
   ["Without a map, assume cars drive ", number("fallbackSpeedMph", "Speed without a map", ["mile an hour", "miles an hour"], [15, 20, 30]), "."],
+  ["Without a map, count roads as ", { id: "fallbackRoadFactor", kind: "number", label: "Extra for roads without a map", unit: ["percent", "percent"], quick: [20, 30, 50], min: 0, max: 200 }, " longer than a straight line."],
 ];
+
+/** Saved as 1.3, said as 30 percent. */
+const PERCENT_MORE = { show: (saved: number) => Math.round((saved - 1) * 100), save: (shown: number) => (100 + shown) / 100 };
+const AS_IS = { show: (n: number) => n, save: (n: number) => n };
 
 /** Every number of the night as a sentence. It works without changing any of them. */
 export function RideSettingsPage() {
@@ -72,16 +78,17 @@ function Sentences({ orgId, saved, canPoints }: { orgId: string; saved: RideSett
 /** One sentence saves by itself, and goes back when it couldn't. */
 function Sentence({ orgId, saved, parts, disabled }: { orgId: string; saved: RideSettings; parts: SentencePart[]; disabled?: boolean }) {
   const key = (parts.find((p) => typeof p !== "string") as { id: Key }).id;
+  const { show, save } = key === "fallbackRoadFactor" ? PERCENT_MORE : AS_IS;
   const value = useSavedValue(saved[key], async (next) => {
     const r = await mutate("/api/rides/settings", { method: "PATCH", body: { orgId, changes: { [key]: next } } }, { silent: true, failure: "That wasn't saved. Try again." });
     return r.ok ? undefined : r.error;
   });
   return (
     <div>
-      <SentenceEditor parts={parts} values={{ [key]: value.value }} disabled={disabled} onChange={(next) => value.set(Number(next[key]))} />
+      <SentenceEditor parts={parts} values={{ [key]: show(value.value) }} disabled={disabled} onChange={(next) => value.set(save(Number(next[key])))} />
       <div className="flex min-h-5 items-center gap-3 text-xs text-muted">
         <SavedMark state={value.state} error={value.error} onRetry={value.retry} />
-        {value.state === "idle" && value.value !== DEFAULT_RIDE_SETTINGS[key] && <span>Usually {DEFAULT_RIDE_SETTINGS[key]}</span>}
+        {value.state === "idle" && value.value !== DEFAULT_RIDE_SETTINGS[key] && <span>Usually {show(DEFAULT_RIDE_SETTINGS[key])}</span>}
       </div>
     </div>
   );
