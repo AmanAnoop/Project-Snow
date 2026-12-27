@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleName } from "@/lib/permissions";
 import { createFakeDb, fakeClient, type FakeDb } from "./02-fake-db";
@@ -73,5 +73,76 @@ describe("the bid vote page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText("No open bid votes")).toBeTruthy());
     expect(screen.getByText(/Results are seen only by the people who manage recruitment/)).toBeTruthy();
+  });
+
+  // Someone running the vote, with counts on screen.
+  const lead = (name = "Recruit") => ({ isLead: true, votes: [{ ...vote, pnm_name: name, myChoice: "yes", tally: { yes: 2, no: 1, abstain: 0, turnout: 3, eligible: 5, yesPercent: 67, passed: true } }] });
+  const member = { isLead: false, votes: [{ ...vote, myChoice: "yes", tally: null }] };
+  const panel = (org: string, onChanged?: () => void) => <BidVotesPanel orgId={org} timeZone="America/Chicago" leads={[]} onChanged={onChanged} />;
+  const counts = () => screen.queryByText(/3 of 5 voted/);
+  const closeButton = () => screen.queryByRole("button", { name: /Close/ });
+  /** Answers reads with `reads` in turn and every change with `change`. */
+  function serve(reads: Array<Response | Promise<Response>>, change?: Response | Promise<Response>) {
+    const fetched = vi.fn(async (_url: string, init?: RequestInit) => (init?.method && init.method !== "GET" ? change! : reads.shift()!));
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  }
+  function later() {
+    let answer!: (r: Response) => void;
+    return { reply: new Promise<Response>((done) => { answer = done; }), answer: (r: Response) => act(async () => { answer(r); }) };
+  }
+
+  it.each([401, 403, 503])("clears the counts and controls when a reload answers %i", async (status) => {
+    serve([Response.json(lead()), Response.json({ error: "no" }, { status })], Response.json({ outcome: "passed" }));
+    render(panel(ORG));
+    await waitFor(() => expect(counts()).toBeTruthy());
+    fireEvent.click(closeButton()!);
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the bid votes.");
+    expect(counts()).toBeNull();
+    expect(closeButton()).toBeNull();
+    expect(screen.queryByText("Open a bid vote")).toBeNull();
+  });
+
+  it("a seat that was taken away loses the counts and controls as soon as a change is refused", async () => {
+    serve([Response.json(lead()), Response.json(member)], Response.json({ error: "no" }, { status: 403 }));
+    render(panel(ORG));
+    await waitFor(() => expect(closeButton()).toBeTruthy());
+    fireEvent.click(closeButton()!);
+    await waitFor(() => expect(closeButton()).toBeNull());
+    expect(counts()).toBeNull();
+    expect(screen.queryByText("Open a bid vote")).toBeNull();
+    expect(screen.getByText("Recruit")).toBeTruthy();
+  });
+
+  it("switching chapter clears the first chapter at once and ignores its late reply", async () => {
+    const [slow, other] = [later(), later()];
+    serve([Response.json(lead("First chapter")), slow.reply, other.reply], Response.json({ outcome: "passed" }));
+    const page = render(panel(ORG));
+    await waitFor(() => expect(closeButton()).toBeTruthy());
+    fireEvent.click(closeButton()!);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    page.rerender(panel("99999999-9999-4999-8999-999999999999"));
+    expect(screen.queryByText("First chapter")).toBeNull();
+    expect(closeButton()).toBeNull();
+    await other.answer(Response.json({ ...member, votes: [{ ...member.votes[0], pnm_name: "Second chapter" }] }));
+    expect(screen.getByText("Second chapter")).toBeTruthy();
+    await slow.answer(Response.json(lead("First chapter")));
+    expect(screen.queryByText("First chapter")).toBeNull();
+    expect(screen.getByText("Second chapter")).toBeTruthy();
+    expect(closeButton()).toBeNull();
+  });
+
+  it("a change that finishes after the switch does nothing to the new chapter", async () => {
+    const slow = later();
+    const reads = serve([Response.json(lead()), Response.json(member)], slow.reply);
+    const onChanged = vi.fn();
+    const page = render(panel(ORG, onChanged));
+    await waitFor(() => expect(closeButton()).toBeTruthy());
+    fireEvent.click(closeButton()!);
+    page.rerender(panel("99999999-9999-4999-8999-999999999999", onChanged));
+    await waitFor(() => expect(screen.getByText("Recruit")).toBeTruthy());
+    await slow.answer(Response.json({ outcome: "passed" }));
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(reads).toHaveBeenCalledTimes(3);
   });
 });
