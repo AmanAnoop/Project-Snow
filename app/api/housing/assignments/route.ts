@@ -230,6 +230,11 @@ export const PATCH = orgRoute(
         const { data: now, error: nowError } = await supabase
           .from("housing_assignments").select("rent_amount, rent_period").eq("id", body.id).maybeSingle();
         if (nowError || !now) return { ask: jsonError("Couldn't check the member's rent. Try again.", 500) };
+        // What it charges now, before this change: agreeing to a move once isn't agreeing to a new rent.
+        const rentNow = {
+          rentAmount: now.rent_amount != null ? Number(now.rent_amount) : null,
+          rentPeriod: (now.rent_period === "semester" ? "semester" : "monthly") as "monthly" | "semester",
+        };
         const stayRent = {
           roomId: String(current.room_id),
           memberId: String(current.member_id),
@@ -240,7 +245,7 @@ export const PATCH = orgRoute(
         if ("error" in after) return { ask: jsonError(after.error, 500) };
         if (!after.change || confirmsChange(body.confirmedRent, after.change)) return { seen: after.seen };
         const before = current.move_in
-          ? await rentChangeOnMove(supabase, orgId, { ...stayRent, moveIn: String(current.move_in) })
+          ? await rentChangeOnMove(supabase, orgId, { ...stayRent, ...rentNow, moveIn: String(current.move_in) })
           : { change: null };
         if ("error" in before) return { ask: jsonError(before.error, 500) };
         const alreadyThatMove = before.change && sameTerms(before.change.from, after.change.from) && sameTerms(before.change.to, after.change.to);
