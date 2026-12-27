@@ -84,6 +84,8 @@ INSERT INTO audit_logs (org_id, action, metadata, created_at) VALUES
   ('a2980000-0000-0000-0000-000000000000', 'housing_rent_charges_created', '{"created": 0, "term": {"start": "2026-12-01", "end": "2027-08-31", "label": "Winter only"}}', '2026-12-03 12:00:30+00');
 
 -- The months on a person's semester bill, and who holds each of their months.
+-- They name things that 288 and 296 have yet to make, so they are not checked until used.
+SET LOCAL check_function_bodies = off;
 CREATE FUNCTION pg_temp.covers(n int) RETURNS text LANGUAGE sql AS $$
   SELECT array_to_string(rent_months, ' ') FROM payments WHERE id = ('a2987000-0000-0000-0000-0000000001' || lpad(n::text, 2, '0'))::uuid;
 $$;
@@ -94,6 +96,8 @@ $$;
 CREATE FUNCTION pg_temp.waits(n int) RETURNS text LANGUAGE sql AS $$
   SELECT CASE WHEN confirmed_at IS NULL THEN reason ELSE 'confirmed' END FROM housing_rent_checks WHERE payment_id = ('a2987000-0000-0000-0000-0000000001' || lpad(n::text, 2, '0'))::uuid;
 $$;
+
+SET LOCAL check_function_bodies = on;
 
 -- ── The real upgrade ─────────────────────────────────────────
 SELECT is(pg_temp.run_migrations(288, 288), 1, 'migration 288 runs on the old bills');
