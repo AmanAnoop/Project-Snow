@@ -90,6 +90,24 @@ SELECT is(pg_temp.duty(2, 'on'), '42501', 'and they can''t start again');
 SELECT is(pg_temp.signs_up(2), 'done', 'they can offer again');
 SELECT ok((pg_temp.car()).approved_at IS NULL, 'and need a new yes');
 
+-- ── Off the roster during the night ──────────────────────────
+DELETE FROM ride_requests; DELETE FROM ride_runs; DELETE FROM ride_drivers;
+INSERT INTO ride_drivers (id, event_id, user_id, first_name, car, seats, confirmed_at, approved_at, on_duty) VALUES
+  ('a3441000-0000-0000-0000-000000000002', 'a3440000-0000-0000-0000-000000000001', 'a3440000-0000-0000-0001-000000000002', 'Dee', 'Civic', 4, now(), now(), true),
+  ('a3441000-0000-0000-0000-000000000003', 'a3440000-0000-0000-0000-000000000001', 'a3440000-0000-0000-0001-000000000003', 'Eli', 'Van', 4, now(), now(), true);
+-- The rider is suspended too, which never matters for a ride.
+INSERT INTO ride_requests (id, event_id, user_id, rider_name, address, lat, lng) VALUES (pg_temp.rider(9), 'a3440000-0000-0000-0000-000000000001', 'a3440000-0000-0000-0001-000000000006', 'Sam', 'Street', 30.61, -96.31);
+CREATE FUNCTION pg_temp.cars() RETURNS text LANGUAGE sql AS $$ SELECT coalesce(string_agg(right(c ->> 'driver_id', 1), ' ' ORDER BY c ->> 'driver_id'), 'none') FROM jsonb_array_elements(public.ride_dispatch_input('a3440000-0000-0000-0000-000000000001') -> 'cars') c $$;
+CREATE FUNCTION pg_temp.takes(p_driver int) RETURNS boolean LANGUAGE sql AS $$ SELECT public.ride_reserve_run('a3440000-0000-0000-0000-000000000001', ('a3441000-0000-0000-0000-00000000000' || p_driver)::uuid, ARRAY[pg_temp.rider(9)], '{}') IS NOT NULL $$;
+SELECT is(pg_temp.cars(), '2 3', 'two members are driving');
+UPDATE org_members SET status = 'inactive' WHERE user_id = 'a3440000-0000-0000-0001-000000000002';
+SELECT is(pg_temp.cars(), '3', 'one goes off the roster while on duty, and gets no more riders');
+SELECT ok(NOT pg_temp.takes(2), 'also when the choice was made just before');
+SELECT ok(pg_temp.takes(3), 'the other car takes them');
+SELECT is((SELECT right(n.driver_id::text, 1) FROM ride_requests r JOIN ride_runs n ON n.id = r.run_id), '3', 'and a suspended member is still driven home');
+UPDATE org_members SET status = 'active' WHERE user_id = 'a3440000-0000-0000-0001-000000000002';
+DELETE FROM ride_requests; DELETE FROM ride_runs; DELETE FROM ride_drivers;
+
 -- ── The list of nights ───────────────────────────────────────
 CREATE FUNCTION pg_temp.nights(n int) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.ask(n, '(SELECT count(*) FROM ride_events_on(ARRAY[''a3440000-0000-0000-0000-000000000001'']::uuid[]))') $$;
 SELECT is(pg_temp.nights(n), a, who) FROM (VALUES (1, '1', 'an officer sees the night'), (3, '1', 'so does a member'), (4, '0', 'not a suspended one'), (5, '0', 'nor another chapter'), (0, '42501', 'nor someone signed out')) AS p(n, a, who);
