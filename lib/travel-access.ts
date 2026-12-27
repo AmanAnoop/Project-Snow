@@ -26,7 +26,7 @@ export function canManageForms(role: RoleName | string | null | undefined): bool
   return can(role as RoleName, "manage_org_settings") || can(role as RoleName, "manage_documents");
 }
 
-/** Who manages study hours (goal, overrides, verification). */
+/** Role-only version, for the page. The routes ask the database for manage_study_hours. */
 export function canManageStudyHours(role: RoleName | string | null | undefined): boolean {
   if (!role) return false;
   return can(role as RoleName, "edit_roster");
