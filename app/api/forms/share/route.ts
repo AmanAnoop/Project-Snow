@@ -13,7 +13,7 @@ export const GET = publicRoute(
     const supabase = await createServiceClient();
     const { data, error } = await supabase
       .from("forms")
-      .select("id, org_id, title, description, type, fields, is_required, due_date, organizations(timezone)")
+      .select("id, org_id, title, description, type, fields, is_required, due_date, revision, organizations(timezone)")
       .eq("share_token", query.token)
       .maybeSingle();
     if (error) throw error;

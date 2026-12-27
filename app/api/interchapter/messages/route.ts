@@ -19,15 +19,18 @@ export async function GET(request: Request) {
 
   const tid = interchapterThreadId(orgId, partnerOrgId);
 
+  // What either of the two sent; the database decides who may read it.
   const { data, error } = await supabase
     .from("messages")
     .select("*")
     .eq("thread_id", tid)
-    .order("created_at", { ascending: true })
+    .eq("audience", "interchapter")
+    .in("org_id", [orgId, partnerOrgId])
+    .order("created_at", { ascending: false })
     .limit(100);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data ?? []);
+  return NextResponse.json((data ?? []).reverse());
 }
 
 export async function POST(request: Request) {
