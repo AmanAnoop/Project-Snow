@@ -3,10 +3,11 @@ import { computeDuesForecast as forecastWith, type PaymentSummary } from "@/lib/
 import { computeLedger } from "@/lib/finance-ledger";
 
 /** With the chapter's own totals for the same charges, as the pages pass them. */
-const computeDuesForecast = (payments: PaymentSummary[]) => forecastWith(payments, computeLedger(payments.map((x) => ({ ...x, member_id: x.id }))).summary);
+const computeDuesForecast = (payments: PaymentSummary[]) => forecastWith(payments, computeLedger(payments.map((x) => ({ ...x }))).summary);
 
 const p = (o: Partial<PaymentSummary>): PaymentSummary => ({
   id: Math.random().toString(36).slice(2),
+  member_id: null,
   amount: 100,
   paid_amount: 0,
   status: "pending",
@@ -71,5 +72,18 @@ describe("computeDuesForecast", () => {
   it("avoids floating point drift in totals", () => {
     const f = computeDuesForecast([p({ amount: 0.1 }), p({ amount: 0.2 })]);
     expect(f.totalExpected).toBe(0.3);
+  });
+
+  it("what someone paid too much covers their other charge, in the months and in what is pending", () => {
+    const f = computeDuesForecast([p({ member_id: "m1", amount: 50, paid_amount: 100, status: "paid", due_date: "2026-10-20" }), p({ member_id: "m1", amount: 50, due_date: "2026-11-05" })]);
+    expect([f.pendingCount, f.totalOutstanding]).toEqual([0, 0]);
+    expect(f.months.slice(0, 2)).toMatchObject([{ expected: 50, collected: 50, outstanding: 0 }, { expected: 50, collected: 50, outstanding: 0, collectionRate: 100 }]);
+  });
+
+  it("nobody else's charge is covered by it, and the months add up to the totals", () => {
+    const f = computeDuesForecast([p({ member_id: "m1", amount: 50, paid_amount: 80, status: "paid", due_date: "2026-10-20" }), p({ member_id: "m1", amount: 50, due_date: "2026-11-05" }), p({ member_id: "m2", amount: 50, due_date: "2026-11-05" })]);
+    expect(f.pendingCount).toBe(2);
+    expect(f.months[1]).toMatchObject({ expected: 100, collected: 30, outstanding: 70 });
+    expect(f.months.reduce((s, m) => s + m.outstanding, 0)).toBe(f.totalOutstanding);
   });
 });

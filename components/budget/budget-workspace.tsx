@@ -136,6 +136,7 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       status: string;
       due_date: string | null;
       member_id: string | null;
+      created_at?: string | null;
       payment_items?: { category?: string; event_id?: string | null } | { category?: string; event_id?: string | null }[] | null;
     }>)
       : [];
@@ -143,6 +144,8 @@ export function BudgetWorkspace({ embedded = false }: BudgetWorkspaceProps) {
       const item = Array.isArray(p.payment_items) ? p.payment_items[0] : p.payment_items;
       return {
         id: p.id,
+        member_id: p.member_id,
+        created_at: p.created_at,
         amount: p.amount,
         paid_amount: p.paid_amount,
         status: p.status,

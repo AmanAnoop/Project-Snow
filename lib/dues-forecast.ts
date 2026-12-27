@@ -1,7 +1,10 @@
-import { VOID_PAYMENT_STATUSES, type LedgerSummary } from "@/lib/finance-ledger";
+import { computeLedger, type LedgerSummary } from "@/lib/finance-ledger";
 
 export interface PaymentSummary {
   id: string;
+  /** Whose charge it is. Paying too much on one covers their others. */
+  member_id: string | null;
+  created_at?: string | null;
   amount: number;
   paid_amount: number;
   status: string;
@@ -31,12 +34,13 @@ const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 
 /**
  * The totals are the chapter's own (loadDuesTotals), so this page and Dues can't
- * disagree. Only the months are worked out here, from the same charges: one
- * that was waived, refunded or cancelled counts for nothing.
+ * disagree. Only the months are worked out here, by the same ledger rules: one
+ * that was waived, refunded or cancelled counts for nothing, and what someone
+ * paid too much covers their next charge.
  */
 export function computeDuesForecast(payments: PaymentSummary[], totals: LedgerSummary): DuesForecast {
-  const duesPayments = payments.filter((p) => !(VOID_PAYMENT_STATUSES as readonly string[]).includes(p.status));
-  const pendingCount = Math.max(0, duesPayments.filter((p) => Number(p.paid_amount) < Number(p.amount)).length - totals.overdueCharges);
+  const charges = computeLedger(payments).charges;
+  const pendingCount = Math.max(0, charges.filter((c) => c.outstanding > 0).length - totals.overdueCharges);
 
   const now = new Date();
   const months: DuesForecastMonth[] = [];
@@ -46,15 +50,12 @@ export function computeDuesForecast(payments: PaymentSummary[], totals: LedgerSu
     const label = `${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`;
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
-    const inMonth = duesPayments.filter((p) => {
-      if (!p.due_date) return i === 0;
-      // A due date is a day, not a moment, so it is compared as written.
-      return p.due_date.slice(0, 7) === month;
-    });
+    // A due date is a day, not a moment, so it is compared as written.
+    const inMonth = charges.filter((c) => (c.dueDate ? c.dueDate.slice(0, 7) === month : i === 0));
 
-    const expected = inMonth.reduce((s, p) => s + Number(p.amount), 0);
-    const collected = inMonth.reduce((s, p) => s + Math.min(Number(p.paid_amount), Number(p.amount)), 0);
-    const outstanding = Math.max(0, expected - collected);
+    const expected = inMonth.reduce((s, c) => s + c.charged, 0);
+    const outstanding = inMonth.reduce((s, c) => s + c.outstanding, 0);
+    const collected = expected - outstanding;
 
     months.push({
       label,
