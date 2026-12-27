@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildSidebarNavigation, PLAIN_LABELS } from "@/lib/sidebar-navigation";
 
@@ -29,5 +31,18 @@ describe("plain words in the menu", () => {
     for (const [href, label] of Object.entries(PLAIN_LABELS)) {
       expect(items.find((i) => i.href === href)?.label, href).toBe(label);
     }
+  });
+});
+
+describe("plain words on the pages", () => {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(dir, f.name)) : f.name.endsWith(".tsx") ? [join(dir, f.name)] : []));
+  // Said once with its meaning, so someone who hears the word from another chapter knows it.
+  const EXPLAINED = /potential new members(,| \()/i;
+
+  it("say recruit, and use PNM only where it is explained", () => {
+    const found = [...files("app/(app)"), ...files("components")].flatMap((file) =>
+      readFileSync(file, "utf8").split("\n").flatMap((line, i) =>
+        /\bPNMs?\b|\bCRM\b/.test(line) && !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) && !EXPLAINED.test(line) ? [`${file}:${i + 1} ${line.trim().slice(0, 100)}`] : []));
+    expect(found).toEqual([]);
   });
 });

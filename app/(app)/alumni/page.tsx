@@ -125,7 +125,7 @@ export default function AlumniPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Alumni / Alumnae CRM"
+        title="Alumni"
         description={`${alumni.length} alumni in database · ${mentors.length} mentorship volunteers`}
         action={
           <div className="flex gap-2">

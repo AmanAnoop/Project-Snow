@@ -57,7 +57,7 @@ export function RushMatchPanel({ orgId, pnm, refreshKey }: RushMatchPanelProps) 
       body: JSON.stringify({ orgId }),
     });
     if (res.ok) {
-      toast.success("All PNM matches updated");
+      toast.success("All recruit matches updated");
       if (pnm) await load(true);
     } else toast.error("Bulk recompute failed");
     setLoading(false);
@@ -70,7 +70,7 @@ export function RushMatchPanel({ orgId, pnm, refreshKey }: RushMatchPanelProps) 
   if (!pnm) {
     return (
       <Card>
-        <EmptyState icon={<Users size={20} />} title="Select a PNM" description="Choose a recruit to see brother compatibility scores." />
+        <EmptyState icon={<Users size={20} />} title="Select a recruit" description="Choose a recruit to see brother compatibility scores." />
       </Card>
     );
   }
@@ -84,7 +84,7 @@ export function RushMatchPanel({ orgId, pnm, refreshKey }: RushMatchPanelProps) 
         action={
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" loading={loading} onClick={() => recomputeAll()}>
-              All PNMs
+              All recruits
             </Button>
             <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} loading={loading} onClick={() => load(true)}>
               Recompute
@@ -102,7 +102,7 @@ export function RushMatchPanel({ orgId, pnm, refreshKey }: RushMatchPanelProps) 
       ) : matches.length === 0 ? (
         <EmptyState
           title="No matches yet"
-          description="Enrich this PNM's interests from their bio, or add interests manually, then recompute."
+          description="Enrich this recruit's interests from their bio, or add interests manually, then recompute."
         />
       ) : (
         <div className="space-y-3">
