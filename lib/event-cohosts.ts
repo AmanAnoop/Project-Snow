@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
+import { flagsFromEnv, mergeFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 
 /**
  * Co-hosts of an event: other chapters on TouseOS, kept in
@@ -19,11 +19,14 @@ const ids = z.array(z.string().uuid()).max(MAX_CO_HOSTS);
  * part of. Null when that can't be read.
  */
 export async function coHostsOn(service: SupabaseClient, orgId: string): Promise<boolean | null> {
-  const [flags, org] = await Promise.all([
-    getStoredFeatureFlags(service),
+  // Read here rather than with getStoredFeatureFlags, which answers a failed read with the defaults.
+  const [stored, org] = await Promise.all([
+    service.from("platform_settings").select("value").eq("key", "feature_flags").maybeSingle(),
     service.from("organizations").select("type, settings").eq("id", orgId).maybeSingle(),
   ]);
-  if (org.error) return null;
+  if (stored.error || org.error) return null;
+  const value = stored.data?.value;
+  const flags = value && typeof value === "object" ? mergeFeatureFlags(value as Record<string, boolean>) : flagsFromEnv();
   return Boolean(org.data) && CAN_CO_HOST.includes(String(org.data!.type)) && resolveOrgFeatureFlags(flags, [org.data!.settings]).interchapter === true;
 }
 

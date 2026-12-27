@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("qrcode.react", () => ({ QRCodeSVG: () => null }));
 import { FastNewEvent } from "@/components/events/fast-new-event";
-import { coHostsOf, readCoHosts, sameCoHosts } from "@/lib/event-cohosts";
+import { coHostsOf, coHostsOn, readCoHosts, sameCoHosts } from "@/lib/event-cohosts";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const PHI = "22222222-2222-4222-8222-222222222222";
@@ -131,14 +131,17 @@ describe("the co-host chip (#226)", () => {
 });
 
 describe("checking co-hosts on the server", () => {
-  let host: { type: string; on: boolean; platform: boolean };
+  let host: { type: string; on: boolean; platform: boolean; failing?: string };
   beforeEach(() => { host = { type: "fraternity", on: true, platform: true }; });
   const service = (rows: Array<{ id: string; name: string }>, error: unknown = null) => ({
     from: (table: string) => {
       const one = table === "platform_settings" ? { value: { interchapter: host.platform } } : { type: host.type, settings: { platform_modules: { interchapter: host.on } } };
       const query = {
         select: () => query, in: () => query, eq: () => query,
-        maybeSingle: async () => ({ data: error ? null : one, error }),
+        maybeSingle: async () => {
+          const failed = error ?? (table === host.failing ? { code: "x" } : null);
+          return { data: failed ? null : one, error: failed };
+        },
         then: (done: (r: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(done),
       };
       return query;
@@ -171,6 +174,13 @@ describe("checking co-hosts on the server", () => {
     expect(await read([PHI])).toMatchObject({ ok: false, status: 403 });
     expect(await read(undefined)).toEqual({ ok: true, ids: [] });
     expect(await read([])).toEqual({ ok: true, ids: [] });
+  });
+
+  it.each(["platform_settings", "organizations"])("refuses a co-host when %s can't be read, though the chapter has shared events on, and lets the event through without one", async (failing) => {
+    host.failing = failing;
+    expect(await read([PHI])).toMatchObject({ ok: false, status: 503 });
+    expect(await coHostsOn(service(phi), ORG)).toBeNull();
+    expect(await read(undefined)).toEqual({ ok: true, ids: [] });
   });
 
   it("doesn't save a co-host it couldn't check", async () => {
