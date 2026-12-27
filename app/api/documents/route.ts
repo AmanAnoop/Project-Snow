@@ -2,14 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
 import { dbError } from "@/lib/api/errors";
+import { outsideLinkOf } from "@/lib/document-file";
 import { removeFilesNow } from "@/lib/removed-files";
-import { privateFilePath, privatePathOf } from "@/lib/supabase/private-files";
-
-/** A document that is a link to a page somewhere else, not a file in our storage. */
-function isOutsideLink(row: Record<string, unknown>): boolean {
-  const url = String(row.url ?? "");
-  return url.startsWith("https://") && privateFilePath("documents", url) === null && (!row.storage_path || row.storage_path === url);
-}
+import { privatePathOf } from "@/lib/supabase/private-files";
 
 async function attachUploaderNames(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -60,7 +55,7 @@ export async function GET(request: Request) {
   const safe = (data ?? []).map((row: Record<string, unknown>) => ({
     ...row,
     // Only a link to a page somewhere else is sent. A stored file opens through /api/documents/signed-url.
-    url: !row.is_private && isOutsideLink(row) ? row.url : null,
+    url: row.is_private ? null : outsideLinkOf(row),
   }));
 
   const enriched = await attachUploaderNames(supabase, safe);

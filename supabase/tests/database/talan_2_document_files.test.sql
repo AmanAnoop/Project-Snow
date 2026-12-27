@@ -65,5 +65,33 @@ SELECT is(pg_temp.opens(3), 'open1 open2 private1 private2 flyer', 'a document t
 UPDATE documents SET is_private = true WHERE id = 'a3252000-0000-0000-0000-000000000001';
 SELECT is(pg_temp.opens(3), 'private1 private2 flyer', 'and one made private closes, older versions included');
 
+-- ── Older rows ───────────────────────────────────────────────
+-- Each holds its file as a full address or a storage reference, in one column or the other.
+SELECT is(public.stored_file_path('documents', stored), path, 'reads ' || coalesce(stored, 'nothing')) FROM (VALUES
+  ('o/a b.pdf', 'o/a b.pdf'), (' o/a.pdf ', 'o/a.pdf'), ('storage:documents/o/a.pdf', 'o/a.pdf'),
+  ('https://x.supabase.co/storage/v1/object/public/documents/o/a%20b%C3%A9.pdf', 'o/a bé.pdf'),
+  ('HTTPS://x.supabase.co/storage/v1/object/sign/documents/o/a.pdf?token=t', 'o/a.pdf'),
+  ('http://x.supabase.co/storage/v1/object/authenticated/documents/o%2Fa.pdf#page=2', 'o/a.pdf'),
+  ('https://x.supabase.co/storage/v1/object/public/photos/o/a.pdf', NULL), ('https://national.test/handbook', NULL),
+  ('https://x.supabase.co/storage/v1/object/public/documents/o/%2e%2e/a.pdf', NULL), ('o/../a.pdf', NULL), ('', NULL), (NULL, NULL)) AS t(stored, path);
+
+INSERT INTO storage.objects (bucket_id, name, owner, owner_id)
+SELECT 'documents', 'a325aaaa-0000-0000-0000-000000000000/' || f, 'a3250000-0000-0000-0000-000000000001', 'a3250000-0000-0000-0000-000000000001'
+FROM unnest(ARRAY['w 1.pdf', 'w2.pdf', 'w3.pdf', 'w 4.pdf', 'w5.pdf', 'w6.pdf']) AS f;
+CREATE FUNCTION pg_temp.address(kind text, f text) RETURNS text LANGUAGE sql AS $$ SELECT 'https://x.supabase.co/storage/v1/object/' || kind || '/documents/a325aaaa-0000-0000-0000-000000000000/' || f $$;
+INSERT INTO documents (id, org_id, title, storage_path, url, uploaded_by, is_private, version) VALUES
+  ('a3252000-0000-0000-0000-000000000011', 'a325aaaa-0000-0000-0000-000000000000', 'Address as path', pg_temp.address('public', 'w%201.pdf'), '', 'a3250000-0000-0000-0000-000000000001', true, 2),
+  ('a3252000-0000-0000-0000-000000000012', 'a325aaaa-0000-0000-0000-000000000000', 'Only an address', '', pg_temp.address('sign', 'w2.pdf?token=t'), 'a3250000-0000-0000-0000-000000000001', true, 2),
+  ('a3252000-0000-0000-0000-000000000013', 'a325aaaa-0000-0000-0000-000000000000', 'A reference', 'storage:documents/a325aaaa-0000-0000-0000-000000000000/w3.pdf', '', 'a3250000-0000-0000-0000-000000000001', true, 2);
+INSERT INTO document_versions (document_id, version, storage_path, url) VALUES
+  ('a3252000-0000-0000-0000-000000000011', 1, pg_temp.address('public', 'w%204.pdf'), ''),
+  ('a3252000-0000-0000-0000-000000000012', 1, '', pg_temp.address('authenticated', 'w5.pdf')),
+  ('a3252000-0000-0000-0000-000000000013', 1, 'storage:documents/a325aaaa-0000-0000-0000-000000000000/w6.pdf', '');
+CREATE FUNCTION pg_temp.older(n int) RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM regexp_matches(pg_temp.opens(n), '(^| )w', 'g') $$;
+SELECT is(pg_temp.older(n), expected, who || ' opens ' || expected || ' of the six files of older private documents')
+FROM (VALUES (1, 6::bigint, 'the secretary'), (2, 6, 'a member with a documents seat'), (3, 0, 'a member'), (4, 0, 'a suspended secretary'), (5, 0, 'another chapter''s owner'), (0, 0, 'someone signed out')) AS t(n, expected, who);
+UPDATE documents SET is_private = false WHERE title = 'Address as path';
+SELECT is(pg_temp.older(3), 2::bigint, 'and both versions open for a member once the document isn''t private');
+
 SELECT * FROM finish();
 ROLLBACK;

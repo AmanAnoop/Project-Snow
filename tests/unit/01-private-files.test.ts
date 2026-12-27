@@ -28,6 +28,11 @@ describe("privateFilePath", () => {
     for (const bad of [
       `https://x.supabase.co/storage/v1/object/public/photos/${ORG}/a.pdf`,
       "https://drive.google.com/receipts/file.pdf",
+      // Read the same way in the database (stored_file_path, migration 325).
+      `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/a/../b.pdf`,
+      `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/a/%2e%2e/b.pdf`,
+      `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}\\b.pdf`,
+      `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/a\tb.pdf`,
       `${ORG}/../${OTHER}/a.pdf`, `${ORG}/%2e%2e/a.pdf`, `/${ORG}/a.pdf`, `${ORG}//a.pdf`, `${ORG}\\a.pdf`, "", null, undefined,
       `https://x.supabase.co/storage/v1/object/public/receipts/${ORG}/%E0%A4%A`,
     ]) expect(privateFilePath("receipts", bad), String(bad)).toBeNull();

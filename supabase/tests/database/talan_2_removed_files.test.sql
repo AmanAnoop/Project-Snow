@@ -85,6 +85,26 @@ SELECT is(pg_temp.opens(2), 'logo.png', 'a member can''t open a removed document
 SELECT is(pg_temp.opens(1), 'logo.png', 'nor can the secretary');
 SELECT is(pg_temp.clean(), 'v 1.pdf v2.pdf v3.pdf', 'and all of them go');
 
+-- ── An older private version, saved as an encoded address ─────
+INSERT INTO storage.objects (bucket_id, name) VALUES ('documents', 'a327aaaa-0000-0000-0000-000000000000/old minutes.pdf');
+INSERT INTO documents (id, org_id, title, storage_path, url, is_private, version) VALUES
+  ('a3273000-0000-0000-0000-000000000003', 'a327aaaa-0000-0000-0000-000000000000', 'Minutes', 'a327aaaa-0000-0000-0000-000000000000/now.pdf', 'u', true, 2);
+INSERT INTO document_versions (document_id, version, storage_path, url) VALUES
+  ('a3273000-0000-0000-0000-000000000003', 1, '', 'https://x.test/storage/v1/object/public/documents/a327aaaa-0000-0000-0000-000000000000/old%20minutes.pdf');
+SELECT is(pg_temp.opens(2) LIKE '%old minutes%', false, 'a member can''t open it');
+SELECT is(pg_temp.opens(1) LIKE '%old minutes%', true, 'the secretary can');
+-- Another private document uses the same file, through a storage reference.
+INSERT INTO documents (id, org_id, title, storage_path, url, is_private) VALUES
+  ('a3273000-0000-0000-0000-000000000004', 'a327aaaa-0000-0000-0000-000000000000', 'Copy', 'storage:documents/a327aaaa-0000-0000-0000-000000000000/old minutes.pdf', '', true);
+DELETE FROM document_versions WHERE document_id = 'a3273000-0000-0000-0000-000000000003';
+SELECT is(pg_temp.list(), 'documents:old minutes.pdf', 'removing the version lists its file');
+SELECT is(pg_temp.opens(1) LIKE '%old minutes%', true, 'which stays open while another document uses it');
+SELECT is(pg_temp.opens(2) LIKE '%old minutes%', false, 'and stays private');
+SELECT is(pg_temp.clean(), 'nothing', 'and is not removed');
+DELETE FROM documents WHERE id IN ('a3273000-0000-0000-0000-000000000003', 'a3273000-0000-0000-0000-000000000004');
+SELECT is(pg_temp.clean(), 'now.pdf old minutes.pdf', 'until the last one goes');
+DELETE FROM storage.objects WHERE bucket_id = 'documents' AND name = 'a327aaaa-0000-0000-0000-000000000000/old minutes.pdf';
+
 -- ── Brand files and task files ───────────────────────────────
 INSERT INTO social_assets (id, org_id, title, file_url) VALUES ('a3274000-0000-0000-0000-000000000001', 'a327aaaa-0000-0000-0000-000000000000', 'Logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png');
 INSERT INTO documents (org_id, title, storage_path, url) VALUES ('a327aaaa-0000-0000-0000-000000000000', 'The logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png', 'u');
