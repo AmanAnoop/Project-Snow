@@ -50,7 +50,7 @@ function send(over: Record<string, unknown> = {}, raw?: BodyInit) {
   return POST(new Request("https://t.test/api/forms/responses/public", {
     method: "POST",
     headers: { "x-forwarded-for": `10.0.${Math.floor(caller / 250)}.${caller % 250}` },
-    body: raw ?? JSON.stringify({ token: TOKEN, submitterName: "Pat Doe", submitterEmail: "", responses: GOOD, ...over }),
+    body: raw ?? JSON.stringify({ token: TOKEN, formRevision: "r1", submitterName: "Pat Doe", submitterEmail: "", responses: GOOD, ...over }),
   }));
 }
 async function refused(res: Response, status: number, words: RegExp) {
@@ -61,7 +61,7 @@ async function refused(res: Response, status: number, words: RegExp) {
 
 beforeEach(() => {
   db = createMoneyDb();
-  rows(db, "forms").push({ id: "f1", org_id: "o1", title: "Guest form", fields: FIELDS, due_date: null, share_token: TOKEN, organizations: { timezone: ZONE } });
+  rows(db, "forms").push({ id: "f1", org_id: "o1", title: "Guest form", fields: FIELDS, due_date: null, revision: "r1", share_token: TOKEN, organizations: { timezone: ZONE } });
 });
 
 describe("closing date", () => {
