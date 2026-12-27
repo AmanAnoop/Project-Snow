@@ -12,6 +12,8 @@ INSERT INTO organizations (id, name, type, invite_code, join_slug, settings) VAL
 INSERT INTO org_members (org_id, user_id, role, status)
 SELECT CASE WHEN g = 4 THEN 'c301bbbb-0000-0000-0000-000000000000' ELSE 'c301aaaa-0000-0000-0000-000000000000' END::uuid,
   ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'general_member', 'active' FROM generate_series(1, 4) g;
+INSERT INTO greekmatch_birthdates (user_id, birth_date)
+SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, current_date - interval '21 years' FROM generate_series(1, 4) g;
 INSERT INTO greekmatch_profiles (user_id, org_id, display_name, age)
 SELECT ('c3010000-0000-0000-0000-00000000000' || g)::uuid, 'c301aaaa-0000-0000-0000-000000000000', 'P' || g, 21 FROM generate_series(1, 3) g;
 UPDATE greekmatch_profiles SET suspended_at = now() WHERE user_id = 'c3010000-0000-0000-0000-000000000003';
