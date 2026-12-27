@@ -31,8 +31,27 @@ export function isPublicFormClosed(dueDate: string | null | undefined, timeZone?
   return isPastDateKey(dueDate, timeZone ?? undefined, now);
 }
 
+const SIGNATURE_IMAGE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+/** The bytes each kind of picture starts with. */
+const STARTS_WITH: Record<string, (head: string) => boolean> = {
+  png: (head) => head.startsWith("\x89PNG\r\n\x1a\n"),
+  jpeg: (head) => head.startsWith("\xff\xd8\xff"),
+  webp: (head) => head.startsWith("RIFF") && head.slice(8, 12) === "WEBP",
+};
+/** Shorter than any real picture of a signature, in base64 characters. */
+const MIN_SIGNATURE = 80;
+
+/** A picture the signature pad can make: PNG, JPEG or WebP, with something in it. */
 export function isSignature(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith("data:image/");
+  const found = typeof value === "string" ? SIGNATURE_IMAGE.exec(value) : null;
+  if (!found || found[2].length < MIN_SIGNATURE || found[2].length % 4 !== 0) return false;
+  return STARTS_WITH[found[1]](atob(found[2].slice(0, 16)));
+}
+
+/** The signature to keep with the answers: the first signed question that was on screen, whatever its id. */
+export function signatureFrom(fields: PublicFormField[], checked: PublicAnswers): string | null {
+  const signed = visibleFields(fields, checked).find((field) => field.type === "signature" && isSignature(checked[field.id]));
+  return signed ? String(checked[signed.id]) : null;
 }
 
 function isAnswered(field: PublicFormField, value: unknown): boolean {

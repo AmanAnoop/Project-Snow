@@ -66,7 +66,6 @@ export default function PublicFormPage() {
           submitterName: name,
           submitterEmail: email,
           responses: answers,
-          signature: typeof answers.signature === "string" ? answers.signature : undefined,
         }),
       });
     } catch {

@@ -5,13 +5,11 @@ import { jsonError, publicRoute } from "@/lib/api/org-route";
 import {
   checkPublicAnswers,
   isPublicFormClosed,
-  isSignature,
   MAX_EMAIL,
   MAX_NAME,
-  MAX_SIGNATURE,
   MAX_SUBMISSION_BYTES,
   readTextUpTo,
-  visibleFields,
+  signatureFrom,
   type PublicFormField,
 } from "@/lib/form-public";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -22,8 +20,6 @@ const submission = z.object({
     .min(1, "Enter your name to submit.").max(MAX_NAME, `Use ${MAX_NAME} characters or fewer for your name.`),
   submitterEmail: z.string().trim().max(MAX_EMAIL, "That email address is too long.").nullish(),
   responses: z.record(z.union([z.string(), z.boolean()])),
-  signature: z.string().max(MAX_SIGNATURE, "That signature is too large. Clear it and sign again.")
-    .refine((value) => value === "" || isSignature(value), "Clear the signature and sign again.").nullish(),
 });
 
 const BAD_INPUT = "Some of the answers are missing or not valid. Check them and try again.";
@@ -47,7 +43,7 @@ export const POST = publicRoute(
       const ours = issue && issue.code !== "invalid_type" && issue.code !== "invalid_union";
       return jsonError(ours || issue?.path[0] === "submitterName" ? issue.message : BAD_INPUT, 400);
     }
-    const { token, submitterName, submitterEmail, responses, signature } = parsed.data;
+    const { token, submitterName, submitterEmail, responses } = parsed.data;
 
     const supabase = await createServiceClient();
     const { data: form, error: formError } = await supabase
@@ -63,10 +59,9 @@ export const POST = publicRoute(
       return jsonError("This form is closed and no longer takes answers.", 410);
     }
 
-    const checked = checkPublicAnswers((form.fields ?? []) as PublicFormField[], responses);
+    const fields = (form.fields ?? []) as PublicFormField[];
+    const checked = checkPublicAnswers(fields, responses);
     if (!checked.ok) return jsonError(checked.error, 400);
-    // Kept only when the person was asked to sign, not when that question was hidden.
-    const signed = visibleFields((form.fields ?? []) as PublicFormField[], responses).some((field) => field.type === "signature");
 
     const { data: row, error } = await supabase
       .from("form_responses")
@@ -78,7 +73,8 @@ export const POST = publicRoute(
           _submitter_name: submitterName,
           _submitter_email: submitterEmail || null,
         },
-        signature: signed ? signature || null : null,
+        // Taken from the answer itself, so a hidden question or a separate copy never counts.
+        signature: signatureFrom(fields, checked.answers),
       })
       .select("id, submitted_at")
       .single();

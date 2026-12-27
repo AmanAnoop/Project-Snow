@@ -11,7 +11,10 @@ import { addDaysToKey, todayInZone } from "@/lib/datetime";
 
 const TOKEN = "abcdef0123456789abcdef01";
 const ZONE = "America/Los_Angeles";
-const SIGNED = "data:image/png;base64,AAAA";
+const picture = (type: string, start: string, size = 90) => `data:image/${type};base64,${Buffer.from(start.padEnd(size, "x"), "latin1").toString("base64")}`;
+const PNG = "\x89PNG\r\n\x1a\n";
+const SIGNED = picture("png", PNG);
+const OTHER = picture("png", `${PNG}other`);
 const FIELDS = [
   { id: "1", label: "Full name", type: "text", required: true },
   { id: "2", label: "I agree", type: "checkbox", required: true },
@@ -87,8 +90,44 @@ describe("required questions", () => {
   it("needs a drawn signature", async () => {
     form().fields = [{ id: "s", label: "Signature", type: "signature", required: true }];
     await refused(await send({ responses: { s: "Pat" } }), 400, /Signature/);
-    expect((await send({ responses: { s: SIGNED }, signature: SIGNED })).status).toBe(201);
+    expect((await send({ responses: { s: SIGNED } })).status).toBe(201);
     expect(saved()[0].signature).toBe(SIGNED);
+  });
+
+  it.each([
+    ["only the start of a picture", "data:image/png;base64,"],
+    ["a few characters", "data:image/png;base64,AAAA"],
+    ["something else called a picture", picture("png", "Not a picture")],
+    ["a kind the pad doesn't make", picture("svg+xml", "<svg xmlns='http://www.w3.org/2000/svg'></svg>")],
+    ["a type that doesn't match the picture", picture("jpeg", PNG)],
+    ["broken text", `${SIGNED}*`],
+  ])("doesn't take %s for a signature", async (_what, value) => {
+    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
+    await refused(await send({ responses: { "3": value } }), 400, /Electronic signature/);
+    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: false }];
+    await refused(await send({ responses: { "3": value } }), 400, /Sign again/);
+  });
+
+  it.each([["jpeg", "\xff\xd8\xff\xe0"], ["webp", "RIFFxxxxWEBPVP8 "]])("takes a %s signature", async (type, start) => {
+    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
+    expect((await send({ responses: { "3": picture(type, start) } })).status).toBe(201);
+  });
+
+  it("keeps the signature of a built-in form, whose questions are numbered", async () => {
+    // The ids the Forms page gives its ready-made forms, as text and as numbers.
+    for (const id of ["3", "6", 6]) {
+      form().fields = [{ id: "1", label: "Full name", type: "text", required: true }, { id, label: "Signature", type: "signature", required: true }];
+      expect((await send({ responses: { "1": "Pat", [id]: SIGNED } })).status).toBe(201);
+    }
+    expect(saved().map((row) => row.signature)).toEqual([SIGNED, SIGNED, SIGNED]);
+  });
+
+  it("goes by the answer when a separate signature is missing or different", async () => {
+    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
+    for (const signature of [undefined, null, "", OTHER, "data:image/png;base64,"]) expect((await send({ responses: { "3": SIGNED }, signature })).status).toBe(201);
+    expect(new Set(saved().map((row) => row.signature))).toEqual(new Set([SIGNED]));
+    db.tables.form_responses = [];
+    await refused(await send({ responses: {}, signature: SIGNED }), 400, /Electronic signature/);
   });
 
   it("keeps a signature only when the form was asking for one", async () => {
@@ -120,9 +159,13 @@ describe("size limits", () => {
     ["long answer", { responses: { ...GOOD, "3": "a".repeat(10_001) } }, /10,000 characters or fewer: Notes/],
     ["name", { submitterName: "a".repeat(121) }, /name/],
     ["email", { submitterEmail: "a".repeat(255) }, /email/],
-    ["signature", { signature: SIGNED + "A".repeat(MAX_SIGNATURE) }, /signature/],
     ["list", { responses: { ...GOOD, "3": ["a"] } }, /not valid/],
   ])("refuses a %s over the limit", async (_name, over, words) => refused(await send(over), 400, words));
+
+  it("refuses a signature over the limit", async () => {
+    form().fields = [{ id: "3", label: "Electronic signature", type: "signature", required: true }];
+    await refused(await send({ responses: { "3": picture("png", PNG, MAX_SIGNATURE) } }), 400, /too large/);
+  });
 
   it("refuses a whole submission over the limit, and anything unreadable", async () => {
     await refused(await send({}, "a".repeat(MAX_SUBMISSION_BYTES + 1)), 413, /too large/);
