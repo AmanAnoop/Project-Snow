@@ -18,7 +18,9 @@ BEGIN
     WHERE a.action = 'greekmatch_report' AND a.resource_id = v_me::text
       AND coalesce(a.metadata ->> 'status', 'open') = 'open');
 
-  UPDATE public.greekmatch_matches SET user_a_unmatched = true, user_b_unmatched = true
+  -- Their own side only, which ends the match (migration 323).
+  UPDATE public.greekmatch_matches SET user_a_unmatched = user_a_unmatched OR user_a_id = v_me,
+    user_b_unmatched = user_b_unmatched OR user_b_id = v_me
   WHERE v_me IN (user_a_id, user_b_id);
   IF NOT v_keep THEN
     DELETE FROM public.greekmatch_messages WHERE sender_id = v_me;

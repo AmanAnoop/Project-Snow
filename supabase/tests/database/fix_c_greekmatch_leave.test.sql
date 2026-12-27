@@ -35,8 +35,8 @@ SELECT lives_ok($$SELECT public.greekmatch_leave()$$, 'a suspended person can le
 
 RESET ROLE;
 SELECT is((SELECT count(*) FROM greekmatch_profiles WHERE user_id IN (pg_temp.person(1), pg_temp.person(2))), 0::bigint, 'profiles are removed');
-SELECT is((SELECT bool_and(user_a_unmatched AND user_b_unmatched) FROM greekmatch_matches
-  WHERE user_b_id = pg_temp.person(4)), true, 'matches are over');
+SELECT is((SELECT bool_and(user_a_unmatched AND NOT user_b_unmatched) FROM greekmatch_matches
+  WHERE user_b_id = pg_temp.person(4)), true, 'matches are over, from the leaver''s side');
 SELECT is((SELECT count(*) FROM greekmatch_messages WHERE sender_id = pg_temp.person(1)), 0::bigint, 'messages are removed');
 SELECT is((SELECT count(*) FROM greekmatch_messages WHERE sender_id = pg_temp.person(2)), 1::bigint, 'except while a report is open');
 SELECT is((SELECT count(*) FROM greekmatch_blocks WHERE blocker_id = pg_temp.person(1)), 1::bigint, 'a block stays');
