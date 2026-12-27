@@ -5,7 +5,7 @@ import { createFakeDb, fakeClient, type FakeDb } from "./02-fake-db";
 import { ORG, request, signInAs } from "./02-route-access";
 
 /** Folders where no route hands a person the database's own words. Add yours when it is done (#331). */
-const DONE = ["budget", "cron", "finance", "hardship", "payments", "plaid", "ready", "reimbursements", "stripe", "university-admin", "webhooks"];
+const DONE = ["budget", "cron", "finance", "hardship", "payments", "philanthropy", "plaid", "ready", "reimbursements", "stripe", "university-admin", "webhooks"];
 const RAW = /error:\s*(?:\w+\.)*\w*(?:err|error)\w*\??\.message|error:\s*(?:msg|message)\b|\$\{(?:\w+\.)*\w*(?:err|error)\w*\??\.message/i;
 
 function routes(folder: string): string[] {
