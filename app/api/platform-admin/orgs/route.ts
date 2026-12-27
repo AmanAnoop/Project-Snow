@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isPlatformAdminUser } from "@/lib/platform-admin";
 
@@ -16,7 +17,7 @@ export async function GET() {
     .order("created_at", { ascending: false })
     .limit(200);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "platform-admin.orgs.GET" });
 
   const orgIds = (orgs ?? []).map((o) => o.id);
   const counts: Record<string, { members: number; events: number }> = {};

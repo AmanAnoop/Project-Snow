@@ -103,6 +103,18 @@ describe("opening a card donation", () => {
     expect(await provider.getCheckout(page.id)).toMatchObject({ destination: "acct_alpha", amountCents: 2500 });
   });
 
+  it("tells the donor why, but never the provider's own words", async () => {
+    Object.assign(campaign(), { start_date: "2099-01-01" });
+    const early = await donateByCard(post({ campaignId: CAMPAIGN, amount: 25 }));
+    expect(early.status).toBe(409);
+    expect((await early.json()).error).toBe("This campaign is not open for donations.");
+    campaign().start_date = null;
+    vi.spyOn(provider, "createCheckout").mockRejectedValue(new Error("No such destination: 'acct_alpha'"));
+    const broken = await donateByCard(post({ campaignId: CAMPAIGN, amount: 25 }));
+    expect(broken.status).toBe(500);
+    expect((await broken.json()).error).toBe("The payment page didn't open. Nothing was charged. Try again.");
+  });
+
   it("answers the donor with a plain reason while off", async () => {
     rows(db, "platform_settings")[0].value = { mode: "off" };
     const res = await donateByCard(post({ campaignId: CAMPAIGN, amount: 25 }));
