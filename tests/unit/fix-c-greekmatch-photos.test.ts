@@ -1,71 +1,43 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { cleanImage } from "@/app/api/greekmatch/photo-files";
+import { reencodePhoto } from "@/app/api/greekmatch/photo-files";
 
-const bytes = (...parts: Array<string | number[]>) =>
-  Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))));
-const segment = (marker: number, body: Buffer) =>
-  bytes([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff], [...body]);
-/** Exif with an orientation tag, then something standing in for a location. */
-const exif = (orientation: number) =>
-  bytes("Exif\0\0", "MM", [0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0], "GPS-SECRET");
-const jpeg = (...extra: Buffer[]) =>
-  bytes([0xff, 0xd8], [...segment(0xe0, bytes("JFIF\0", [1, 1, 0, 0, 1, 0, 1, 0, 0]))], ...extra.map((e) => [...e]),
-    [...segment(0xdb, bytes([0, 1, 2, 3]))], [...segment(0xda, bytes([1, 1, 0, 0, 63, 0]))], [0x12, 0xff, 0x00, 0x34, 0xff, 0xd9]);
-const pngChunk = (type: string, data = "") => {
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  return bytes([...length], type, data, [0, 0, 0, 0]);
-};
-const riff = (id: string, data: Buffer) => {
-  const length = Buffer.alloc(4);
-  length.writeUInt32LE(data.length);
-  return bytes(id, [...length], [...data], data.length % 2 ? [0] : []);
-};
+const blank = (width = 40, height = 20) => sharp({ create: { width, height, channels: 3, background: "#336699" } });
+const tagged = () => blank().withExif({ IFD0: { Copyright: "GPS-SECRET" }, IFD3: { GPSLatitudeRef: "N" } });
 
 describe("a GreekMatch photo before it is stored", () => {
-  it("loses its location and comments from a JPEG but keeps which way up it is", () => {
-    const clean = cleanImage(jpeg(segment(0xe1, exif(6)), segment(0xfe, bytes("home address"))))!;
-    expect(clean.mime).toBe("image/jpeg");
-    const text = clean.bytes.toString("latin1");
-    expect(text).not.toContain("GPS-SECRET");
-    expect(text).not.toContain("home address");
-    expect(text).toContain("Exif");
-    expect(clean.bytes.indexOf(Buffer.from([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6]))).toBeGreaterThan(0);
-    expect(clean.bytes.subarray(-6)).toEqual(Buffer.from([0x12, 0xff, 0x00, 0x34, 0xff, 0xd9]));
+  it.each(["jpeg", "png", "webp"] as const)("is drawn again as a plain JPEG (from %s)", async (format) => {
+    const file = await tagged()[format]().toBuffer();
+    const out = (await reencodePhoto(file))!;
+    const meta = await sharp(out).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect([meta.exif, meta.xmp, meta.iptc]).toEqual([undefined, undefined, undefined]);
+    expect(out.toString("latin1")).not.toContain("GPS-SECRET");
   });
 
-  it("drops anything tucked in after the end of a JPEG", () => {
-    const clean = cleanImage(bytes([...jpeg()], [...jpeg(segment(0xe1, exif(1)))]))!;
-    expect(clean.bytes).toEqual(jpeg());
+  it("is turned the right way up, since the note saying so is gone", async () => {
+    const sideways = await blank().withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const meta = await sharp((await reencodePhoto(sideways))!).metadata();
+    expect([meta.width, meta.height, meta.orientation]).toEqual([20, 40, undefined]);
   });
 
-  it("keeps a plain JPEG as it is", () => {
-    expect(cleanImage(jpeg())!.bytes).toEqual(jpeg());
+  it("loses anything tucked in after the picture", async () => {
+    const file = Buffer.concat([await blank().jpeg().toBuffer(), Buffer.from("GPS-SECRET")]);
+    expect((await reencodePhoto(file))!.toString("latin1")).not.toContain("GPS-SECRET");
   });
 
-  it("loses text and Exif chunks from a PNG", () => {
-    const head = bytes([0x89], "PNG\r\n", [0x1a, 0x0a]);
-    const file = bytes([...head], [...pngChunk("IHDR", "0123456789abc")], [...pngChunk("tEXt", "GPS-SECRET")],
-      [...pngChunk("eXIf", "GPS-SECRET")], [...pngChunk("IDAT", "pixels")], [...pngChunk("IEND")], "GPS-SECRET");
-    const clean = cleanImage(file)!;
-    expect(clean.mime).toBe("image/png");
-    expect(clean.bytes).toEqual(bytes([...head], [...pngChunk("IHDR", "0123456789abc")], [...pngChunk("IDAT", "pixels")], [...pngChunk("IEND")]));
-  });
-
-  it("loses Exif and XMP from a WebP and says so in its header", () => {
-    const body = bytes("WEBP", [...riff("VP8X", bytes([0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0]))], [...riff("VP8 ", bytes("pixels"))],
-      [...riff("EXIF", bytes("GPS-SECRET"))], [...riff("XMP ", bytes("GPS-SECRET"))]);
-    const clean = cleanImage(riff("RIFF", body))!;
-    expect(clean.mime).toBe("image/webp");
-    expect(clean.bytes).toEqual(riff("RIFF", bytes("WEBP", [...riff("VP8X", bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))], [...riff("VP8 ", bytes("pixels"))])));
+  it("is made no larger than it needs to be", async () => {
+    const meta = await sharp((await reencodePhoto(await blank(3000, 1500).jpeg().toBuffer()))!).metadata();
+    expect([meta.width, meta.height]).toEqual([2048, 1024]);
   });
 
   it.each([
-    ["something that is not a picture", bytes("<svg onload=alert(1)>")],
-    ["a cut-off JPEG", jpeg().subarray(0, 12)],
-    ["a cut-off PNG", bytes([0x89], "PNG\r\n", [0x1a, 0x0a], [0, 0, 1, 0], "IHDR")],
+    ["something that is not a picture", Buffer.from("<html></html>")],
+    ["a drawing that can carry code", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>')],
+    ["a GIF", Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64")],
+    ["a cut-off JPEG", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])],
     ["an empty file", Buffer.alloc(0)],
-  ])("is refused: %s", (_what, file) => {
-    expect(cleanImage(file)).toBeNull();
+  ])("is refused: %s", async (_what, file) => {
+    expect(await reencodePhoto(file)).toBeNull();
   });
 });

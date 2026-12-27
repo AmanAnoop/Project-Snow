@@ -31,3 +31,13 @@ REVOKE ALL ON FUNCTION public.greekmatch_check_photos() FROM PUBLIC, anon, authe
 DROP TRIGGER IF EXISTS trg_greekmatch_check_photos ON public.greekmatch_profiles;
 CREATE TRIGGER trg_greekmatch_check_photos BEFORE INSERT OR UPDATE OF photos ON public.greekmatch_profiles
   FOR EACH ROW EXECUTE FUNCTION public.greekmatch_check_photos();
+
+-- Files the server has redrawn. Only these are linked to, so a photo stored
+-- before this stays private until it is added again. Server only.
+CREATE TABLE IF NOT EXISTS public.greekmatch_photo_files (
+  path text PRIMARY KEY,
+  processed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.greekmatch_photo_files ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.greekmatch_photo_files FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.greekmatch_photo_files TO service_role;

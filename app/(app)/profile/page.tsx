@@ -308,13 +308,12 @@ export default function ProfilePage() {
 
   async function deleteGreekMatch() {
     if (!userId) return;
-    const failure = await deleteProfile(supabase, userId);
-    if (failure?.startsWith("Couldn't")) { toast.error(failure); return; }
+    const failure = await deleteProfile();
+    if (failure) { toast.error(failure); return; }
     setGmSection((prev) => ({ ...prev, optedIn: false, paused: false, displayName: "", gender: "", interestedIn: [], ...aboutFields({}) }));
     setGmPhotos([]);
     setGmOrgId(null);
-    if (failure) toast.error(failure);
-    else toast.success("Your GreekMatch profile is deleted.");
+    toast.success("Your GreekMatch profile is deleted.");
   }
 
   function toggleInterest(interest: string) {
