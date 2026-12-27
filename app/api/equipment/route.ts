@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { dbError } from "@/lib/api/errors";
+import { uuid } from "@/lib/api/org-route";
+import { plainError } from "@/lib/api/plain-error";
 import { createClient } from "@/lib/supabase/server";
-import { can, type RoleName } from "@/lib/permissions";
+import { requirePermission } from "@/lib/api-org-role";
 
-async function getRole(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, orgId: string) {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("org_id", orgId)
-    .maybeSingle();
-  return String(data?.role ?? "general_member") as RoleName;
-}
+const NOT_RETURNED = "We couldn't mark that as returned. It is still signed out.";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -26,7 +22,7 @@ export async function GET(request: Request) {
     .eq("org_id", orgId)
     .order("item_name");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "equipment.GET" });
 
   const ids = (items ?? []).map((i) => i.id);
   let assignments: unknown[] = [];
@@ -61,10 +57,8 @@ export async function POST(request: Request) {
   const { orgId, action } = body;
   if (!orgId) return NextResponse.json({ error: "orgId required" }, { status: 400 });
 
-  const role = await getRole(supabase, user.id, orgId);
-  if (!can(role, "manage_equipment") && !can(role, "admin")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const denied = await requirePermission(supabase, orgId, "manage_equipment");
+  if (denied) return denied;
 
   if (action === "add_item") {
     const { itemName, category, quantityTotal, storageLocation, notes } = body;
@@ -78,7 +72,7 @@ export async function POST(request: Request) {
       storage_location: storageLocation || null,
       notes: notes || null,
     }).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "equipment.POST" });
     return NextResponse.json({ item: data }, { status: 201 });
   }
 
@@ -126,73 +120,21 @@ export async function POST(request: Request) {
     }, { status: 201 });
   }
 
-  if (action === "return") {
-    const { assignmentId, condition } = body;
-    const { data: a } = await supabase
-      .from("sports_equipment_assignments")
-      .select("equipment_id")
-      .eq("id", assignmentId)
-      .single();
-
-    if (!a) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
-
-    const { error } = await supabase
-      .from("sports_equipment_assignments")
-      .update({
-        returned_at: new Date().toISOString(),
-        condition: condition ?? "good",
-      })
-      .eq("id", assignmentId);
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-    const { data: equip } = await supabase
-      .from("sports_equipment")
-      .select("quantity_available")
-      .eq("id", a.equipment_id)
-      .single();
-
-    if (equip) {
-      await supabase
-        .from("sports_equipment")
-        .update({ quantity_available: Number(equip.quantity_available) + 1 })
-        .eq("id", a.equipment_id);
-    }
-
-    return NextResponse.json({ success: true });
-  }
-
-  if (action === "return_bulk") {
-    const { assignmentIds } = body;
-    if (!Array.isArray(assignmentIds)) {
-      return NextResponse.json({ error: "assignmentIds required" }, { status: 400 });
-    }
-    let count = 0;
-    for (const assignmentId of assignmentIds) {
-      const { data: a } = await supabase
-        .from("sports_equipment_assignments")
-        .select("equipment_id")
-        .eq("id", assignmentId)
-        .maybeSingle();
-      if (!a) continue;
-      await supabase
-        .from("sports_equipment_assignments")
-        .update({ returned_at: new Date().toISOString(), condition: "good" })
-        .eq("id", assignmentId);
-      const { data: equip } = await supabase
-        .from("sports_equipment")
-        .select("quantity_available")
-        .eq("id", a.equipment_id)
-        .single();
-      if (equip) {
-        await supabase
-          .from("sports_equipment")
-          .update({ quantity_available: Number(equip.quantity_available) + 1 })
-          .eq("id", a.equipment_id);
-      }
-      count += 1;
-    }
-    return NextResponse.json({ returned: count });
+  if (action === "return" || action === "return_bulk") {
+    const ids = z.array(uuid).max(500).safeParse(action === "return" ? [body.assignmentId] : body.assignmentIds);
+    if (!ids.success) return NextResponse.json({ error: "Pick what was returned, then try again." }, { status: 400 });
+    if (ids.data.length === 0) return NextResponse.json({ returned: 0 });
+    // Marked returned and put back in stock in one locked step, for this team's items only (migration 305).
+    const { data, error } = await supabase.rpc("return_team_equipment", {
+      p_org_id: orgId,
+      p_assignment_ids: ids.data,
+      p_condition: action === "return" ? body.condition ?? "good" : "good",
+    });
+    if (error) return dbError(error, { where: "equipment.return", fallback: NOT_RETURNED });
+    const { found, returned } = data as { found: number; returned: number };
+    if (found === 0) return NextResponse.json({ error: "We couldn't find that item in this team's equipment." }, { status: 404 });
+    // Already returned, by an earlier tap or by someone else: that is what was asked for.
+    return NextResponse.json(action === "return" ? { success: true } : { returned });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
@@ -239,7 +181,10 @@ async function issueOne(
     .select("*, member_profiles(full_name), sports_equipment(item_name)")
     .single();
 
-  if (error) return { error: error.message, status: 500 };
+  if (error) {
+    const failed = plainError(error);
+    return { error: failed.message, status: failed.status };
+  }
 
   await supabase
     .from("sports_equipment")
