@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Badge, Button, EmptyState, Section } from "@/components/ui";
 import { NmeProgressBanner } from "@/components/nme/nme-progress-banner";
+import { DuesLink } from "@/components/dashboard/dues-link";
 import { AnnouncementRows, EventRows, type OverviewAnnouncement } from "@/components/dashboard/officer-overview";
 import { formatDateTime } from "@/lib/utils";
 import type { Event, MemberProfile, Task } from "@/types";
@@ -52,9 +53,7 @@ export function MemberSnapshot({ profile, events, myTasks, announcements }: Memb
               {paymentOk ? (
                 <Badge label="Paid" color="green" />
               ) : (
-                <Button asChild variant="accent" size="sm">
-                  <Link href="/payments">Pay dues</Link>
-                </Button>
+                <DuesLink orgId={profile.org_id} payLabel="Pay dues" size="sm" />
               )}
             </li>
             {!formsOk && (
