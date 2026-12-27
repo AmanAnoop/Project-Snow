@@ -29,7 +29,7 @@ export function RecruitmentAnalyticsPanel({ orgId }: { orgId: string | null }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Total PNMs" value={data.total} icon={<BarChart2 size={16} />} />
+        <StatCard title="Total recruits" value={data.total} icon={<BarChart2 size={16} />} />
         <StatCard title="Profiles enriched" value={data.enriched} icon={<BarChart2 size={16} />} />
         <StatCard title="SMS consented" value={data.consented} icon={<BarChart2 size={16} />} />
         <StatCard title="Instagram leads" value={data.instagramLeads ?? 0} icon={<BarChart2 size={16} />} />

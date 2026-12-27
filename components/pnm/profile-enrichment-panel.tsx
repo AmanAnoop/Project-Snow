@@ -22,7 +22,7 @@ export function ProfileEnrichmentPanel({ orgId, pnm, onEnriched }: ProfileEnrich
   if (!pnm) {
     return (
       <Card>
-        <p className="text-sm text-muted-foreground">Select a PNM from the list to enrich their profile.</p>
+        <p className="text-sm text-muted-foreground">Select a recruit from the list to enrich their profile.</p>
       </Card>
     );
   }
@@ -77,7 +77,7 @@ export function ProfileEnrichmentPanel({ orgId, pnm, onEnriched }: ProfileEnrich
       <Alert
         type="info"
         title="How this works"
-        description="Open the PNM's public Instagram in your browser, copy their bio, and paste it below. AI extracts hobbies and interests to match with brothers. Meta's terms prohibit unauthorized scraping; TouseOS never logs into Instagram or scrapes profiles automatically."
+        description="Open the recruit's public Instagram in your browser, copy their bio, and paste it below. AI extracts hobbies and interests to match with brothers. Meta's terms prohibit unauthorized scraping; TouseOS never logs into Instagram or scrapes profiles automatically."
       />
 
       <div className="flex flex-wrap gap-2 items-end">
@@ -116,7 +116,7 @@ export function ProfileEnrichmentPanel({ orgId, pnm, onEnriched }: ProfileEnrich
           onChange={(e) => setConsent(e.target.checked)}
         />
         <span className="text-sm text-muted-foreground">
-          I confirm this PNM was informed that their <strong>public</strong> profile information may be used
+          I confirm this recruit was informed that their <strong>public</strong> profile information may be used
           only for chapter rush matching, and the bio text above was provided voluntarily or with their permission.
         </span>
       </label>

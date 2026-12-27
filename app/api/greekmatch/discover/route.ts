@@ -1,26 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
-import { photoDisplayUrl } from "@/lib/photo-access";
+import { signPhotos } from "@/app/api/greekmatch/photo-files";
 import { rankGreekMatchCandidates } from "@/lib/greekmatch-scorer";
-
-async function resolvePhotos(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  photos: unknown,
-): Promise<string[]> {
-  if (!Array.isArray(photos)) return [];
-  const out: string[] = [];
-  for (const p of photos) {
-    const s = String(p);
-    if (s.startsWith("http")) {
-      out.push(s);
-      continue;
-    }
-    const url = await photoDisplayUrl(supabase, { storage_path: s });
-    if (url) out.push(url);
-  }
-  return out;
-}
+import { dbError } from "@/lib/api/errors";
+import { isTodayInZone, resolveTimeZone } from "@/lib/datetime";
 
 export async function GET() {
   const supabase = await createClient();
@@ -45,81 +29,56 @@ export async function GET() {
     return NextResponse.json({ myProfile: null, candidates: [], seenCount: 0, profileSuspended: false });
   }
 
-  const profileSuspended = Boolean(mine.paused || !mine.is_active || mine.suspended_at);
+  const profileSuspended = Boolean(mine.suspended_at);
+  // A person's own pause is not a suspension, and is said so.
+  const paused = Boolean(mine.paused || !mine.is_active);
 
-  if (profileSuspended) {
+  if (profileSuspended || paused) {
     return NextResponse.json({
       myProfile: mine,
       candidates: [],
       seenCount: 0,
-      profileSuspended: true,
+      profileSuspended,
+      paused,
     });
   }
 
+  // People are matched within a campus, so a chapter with none set sees nobody.
+  const { data: chapter } = await supabase.from("organizations").select("campus, timezone").eq("id", mine.org_id).maybeSingle();
+  const noCampus = Boolean(chapter) && !String(chapter?.campus ?? "").trim();
+
+  const zone = resolveTimeZone(chapter?.timezone);
   const { data: seen } = await supabase
     .from("greekmatch_interactions")
-    .select("target_id")
+    .select("target_id, created_at")
     .eq("actor_id", user.id);
 
-  const seenIds = new Set((seen ?? []).map((s) => String(s.target_id)));
-
-  const { data: blocks } = await supabase
-    .from("greekmatch_blocks")
-    .select("blocked_id, blocker_id")
-    .or(`blocker_id.eq.${user.id},blocked_id.eq.${user.id}`);
-
-  const blockedIds = new Set<string>();
-  for (const b of blocks ?? []) {
-    if (b.blocker_id === user.id) blockedIds.add(String(b.blocked_id));
-    if (b.blocked_id === user.id) blockedIds.add(String(b.blocker_id));
-  }
-
-  const { data: profiles, error } = await supabase
-    .from("greekmatch_profiles")
-    .select("*, organizations(name)")
-    .eq("is_active", true)
-    .eq("paused", false)
-    .is("suspended_at", null)
-    .neq("user_id", user.id)
-    .limit(40);
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const filtered = (profiles ?? [])
-    .filter((p) => {
-      const uid = String(p.user_id);
-      if (seenIds.has(uid) || blockedIds.has(uid)) return false;
-      if (!mine.same_org_ok && String(p.org_id) === String(mine.org_id)) return false;
-      return true;
-    })
-    .map((p) => {
-      const org = p.organizations as { name?: string } | null;
-      return {
-        ...p,
-        organizations: undefined,
-        org_name: org?.name,
-      };
-    });
+  // The database leaves out answered and blocked people before cutting the
+  // page, and sends a card: nothing private comes with it.
+  const { data: cards, error } = await supabase.rpc("greekmatch_cards", { p_ids: null, p_limit: 40 });
+  if (error) return dbError(error, { where: "greekmatch.discover", fallback: "Couldn't load people. Try again." });
 
   const ranked = rankGreekMatchCandidates(
     mine as Parameters<typeof rankGreekMatchCandidates>[0],
-    filtered as Parameters<typeof rankGreekMatchCandidates>[1],
+    (cards ?? []) as Parameters<typeof rankGreekMatchCandidates>[1],
   );
 
+  // Signed here, for the people the database has just returned as visible.
   const candidatesWithPhotos = await Promise.all(
-    ranked.map(async (c) => ({
-      ...c,
-      photos: await resolvePhotos(supabase, (c as { photos?: unknown }).photos),
-    })),
+    ranked.map(async (c) => {
+      const card = c as typeof c & { user_id: string; photos?: unknown };
+      return { ...card, photos: (await signPhotos(card.user_id, card.photos)).filter(Boolean) };
+    }),
   );
 
   return NextResponse.json({
     myProfile: {
       ...mine,
-      photos: await resolvePhotos(supabase, mine.photos),
+      photos: await signPhotos(user.id, mine.photos),
     },
     candidates: candidatesWithPhotos,
-    seenCount: seenIds.size,
+    seenCount: (seen ?? []).filter((s) => s.created_at && isTodayInZone(String(s.created_at), zone)).length,
     profileSuspended: false,
+    noCampus,
   });
 }

@@ -54,8 +54,12 @@ export function GreekMatchPhotos({ photos, onChange }: { photos: string[]; onCha
         <div className="grid grid-cols-3 gap-2">
           {photos.map((src, i) => (
             <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-border bg-surface-1">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt="" className="w-full h-full object-cover" />
+              {src ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={src} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <p className="flex h-full items-center justify-center p-2 text-center text-xs text-muted-foreground">Not shown. Remove it and add it again.</p>
+              )}
               <button aria-label="Remove photo" type="button" className="absolute top-1 right-1 p-1 rounded bg-black/50 text-white" onClick={() => remove(i)}>
                 <Trash2 size={12} />
               </button>

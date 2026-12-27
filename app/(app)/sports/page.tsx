@@ -84,7 +84,7 @@ export default async function SportsPage() {
                 return (
                   <div key={type} className="flex items-center justify-between gap-2 text-sm">
                     <span className="text-muted-foreground">{waiverTypeLabel(type)}</span>
-                    <Badge label={done ? "Complete" : "Needed"} color={done ? "green" : "yellow"} />
+                    <Badge label={done ? "Complete" : row?.status === "expired" ? "Expired" : "Needed"} color={done ? "green" : row?.status === "expired" ? "red" : "yellow"} />
                   </div>
                 );
               })}
@@ -165,7 +165,7 @@ export default async function SportsPage() {
   const totalCollected = payments.reduce((s, p) => s + Number(p.paid_amount), 0);
   const collectionRate = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
   const completedWaivers = waivers.filter((w) => w.status === "completed").length;
-  const missingWaivers = waivers.filter((w) => w.status === "missing").length;
+  const missingWaivers = waivers.filter((w) => w.status !== "completed").length;
   const waiverRate = waivers.length > 0 ? Math.round((completedWaivers / waivers.length) * 100) : 0;
 
   const campusNote = university
@@ -198,7 +198,7 @@ export default async function SportsPage() {
       {(missingWaivers > 0 || unavailablePlayers.length > 0) && (
         <div className="space-y-2">
           {missingWaivers > 0 && (
-            <Alert type="warning" title={`${missingWaivers} waivers missing`} description={`${missingWaivers} players haven't completed required waivers.`} />
+            <Alert type="warning" title={`${missingWaivers} waivers missing or expired`} description={`${missingWaivers} players haven't completed required waivers.`} />
           )}
           {unavailablePlayers.length > 0 && (
             <Alert type="error" title={`${unavailablePlayers.length} player${unavailablePlayers.length > 1 ? "s" : ""} unavailable`} />

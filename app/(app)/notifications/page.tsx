@@ -6,7 +6,7 @@ import { Bell, Check, CheckCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeToChanges } from "@/lib/realtime";
-import { Button, EmptyState, PageHeader, Tabs } from "@/components/ui";
+import { Button, EmptyState, ErrorState, PageHeader, Tabs } from "@/components/ui";
 import { timeAgo } from "@/lib/utils";
 import type { Notification } from "@/types";
 import { PushSettingsPanel } from "@/components/notifications/push-settings-panel";
@@ -40,6 +40,7 @@ export default function NotificationsPage() {
   const supabase = createClient();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [tab, setTab] = useState("unread");
@@ -48,13 +49,14 @@ export default function NotificationsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch("/api/notifications?limit=50");
-    if (!res.ok) {
-      setLoading(false);
-      return;
+    setFailed(false);
+    try {
+      const res = await fetch("/api/notifications?limit=50");
+      if (!res.ok) throw new Error(String(res.status));
+      setNotifications(((await res.json()) ?? []) as Notification[]);
+    } catch {
+      setFailed(true);
     }
-    const data = await res.json();
-    setNotifications((data ?? []) as Notification[]);
     setLoading(false);
   }, []);
 
@@ -178,6 +180,8 @@ export default function NotificationsPage() {
         <div className="space-y-2">
           {[1, 2, 3, 4].map((i) => <div key={i} className="h-16 bg-surface-2 rounded-xl animate-pulse" />)}
         </div>
+      ) : failed && notifications.length === 0 ? (
+        <ErrorState title="Your notifications didn't load" onRetry={() => { void (load()); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Bell size={24} />}
