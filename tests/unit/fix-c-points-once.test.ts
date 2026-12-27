@@ -11,7 +11,11 @@ const decision = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "officer" } } }) },
-    rpc: async (name: string, args: unknown) => { decision.calls.push([name, args]); return decision.result; },
+    rpc: async (name: string, args: unknown) => {
+      // The access check has its own tests (02-route-checks-6).
+      if (name === "has_permission") return { data: true, error: null };
+      decision.calls.push([name, args]); return decision.result;
+    },
     from() {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq"]) q[m] = () => q;

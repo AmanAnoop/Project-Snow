@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { houseBuilderEnabled } from "@/lib/board/access";
 import { HOUSE_TEMPLATES, placementProblem, shapeProblem, type HouseShape, type RoomBox } from "@/lib/board/house-layout";
-import { canManageHousing } from "@/lib/housing-access";
+import { requirePermission } from "@/lib/api-org-role";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -39,11 +39,13 @@ async function snapshot(supabase: SupabaseClient, orgId: string) {
 
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid }) },
-  async ({ supabase, orgId, role }) => {
+  async ({ supabase, orgId }) => {
     if (!(await switchOn(orgId))) return jsonError(OFF, 404);
+    const denied = await requirePermission(supabase, orgId, "manage_housing");
+    if (denied && denied.status !== 403) return denied;
     const snap = await snapshot(supabase, orgId);
     if (!snap) return jsonError("Couldn't load the house. Try again.", 500);
-    return NextResponse.json({ ...snap, canEdit: canManageHousing(role) });
+    return NextResponse.json({ ...snap, canEdit: !denied });
   },
 );
 
@@ -60,9 +62,9 @@ export const PUT = orgRoute(
       rows: cells,
       expectedRevision: z.number().int().min(0).optional(),
     }),
+    permission: "manage_housing",
   },
-  async ({ supabase, orgId, role, body }) => {
-    if (!canManageHousing(role)) return jsonError("Only housing officers can change the house.", 403);
+  async ({ supabase, orgId, body }) => {
     if (!(await switchOn(orgId))) return jsonError(OFF, 404);
     const problem = shapeProblem(body);
     if (problem) return jsonError(problem, 400);
@@ -102,9 +104,9 @@ export const POST = orgRoute(
       expectedRevision: z.number().int().min(0),
       box: z.object({ floor: cells, x: cells, y: cells, w: cells, h: cells }).nullable(),
     }),
+    permission: "manage_housing",
   },
-  async ({ supabase, orgId, role, body }) => {
-    if (!canManageHousing(role)) return jsonError("Only housing officers can move rooms.", 403);
+  async ({ supabase, orgId, body }) => {
     if (!(await switchOn(orgId))) return jsonError(OFF, 404);
 
     const current = await snapshot(supabase, orgId);

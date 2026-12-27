@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { canManageHousing } from "@/lib/housing-access";
+import { requirePermission } from "@/lib/api-org-role";
 import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import {
@@ -80,21 +80,9 @@ async function findOrCreateRentItem(supabase: SupabaseClient, orgId: string): Pr
   return String(created.id);
 }
 
-/** A current member whose role may post rent. */
-async function mayPostRent(supabase: SupabaseClient, orgId: string, userId: string): Promise<boolean> {
-  const { data } = await supabase
-    .from("org_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", userId)
-    .not("status", "in", "(removed,pending_invite,suspended)")
-    .maybeSingle();
-  return Boolean(data?.role) && canManageHousing(String(data?.role));
-}
-
 /**
  * `supabase` is the caller's own session, or the service client for the
- * scheduled run. With an `actorId` the person's role is checked here and the
+ * scheduled run. With an `actorId` the signed-in person's permission is checked here and the
  * charges are then written by the server, because only finance officers may
  * write charges from their own session (migration 096).
  */
@@ -105,8 +93,9 @@ export async function createHousingRentCharges(
 ): Promise<RentChargeResult> {
   const { term } = options;
   const empty = { created: 0, skipped: 0, failed: 0, planned: [], notCharged: [] };
-  if (options.actorId && !(await mayPostRent(supabase, orgId, options.actorId))) {
-    return { ...empty, failed: 1, message: "Only housing and finance officers can post rent." };
+  if (options.actorId) {
+    const denied = await requirePermission(supabase, orgId, "manage_payments");
+    if (denied) return { ...empty, failed: 1, message: denied.status === 403 ? "Only housing and finance officers can post rent." : "Couldn't check your access. Try again." };
   }
   const charges: SupabaseClient = options.actorId ? await createServiceClient() : supabase;
 

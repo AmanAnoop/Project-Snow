@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageStudyHours } from "@/lib/travel-access";
+import { requirePermission } from "@/lib/api-org-role";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import { currentWeekStart, summarizeWeek, weekEndKey, weekStartKey, weeklyProgress } from "@/lib/study-hours";
@@ -12,8 +12,11 @@ import { currentWeekStart, summarizeWeek, weekEndKey, weekStartKey, weeklyProgre
  */
 export const GET = orgRoute(
   { query: z.object({ org_id: uuid, week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }) },
-  async ({ supabase, user, orgId, role, query }) => {
-    const officer = canManageStudyHours(role);
+  async ({ supabase, user, orgId, query }) => {
+    const denied = await requirePermission(supabase, orgId, "manage_study_hours");
+    // Couldn't check: say so, rather than show an officer only their own row.
+    if (denied && denied.status !== 403) return denied;
+    const officer = !denied;
     const timeZone = await loadOrgTimeZone(supabase, orgId);
     const weekStart = query.week ? weekStartKey(query.week) : currentWeekStart(timeZone);
     const weekEnd = weekEndKey(weekStart);

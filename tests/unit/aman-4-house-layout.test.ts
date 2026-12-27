@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { can, type Permission, type RoleName } from "@/lib/permissions";
 import {
   TEMPLATE_SHAPES,
   firstOpenSpot,
@@ -20,10 +21,16 @@ let rpcCalls: Row[];
 let rpcResult: { data: unknown; error: { code: string; message: string } | null };
 let writes: Array<{ table: string; op: string; values: Row }>;
 
+/** has_permission() as the database answers it for this person: their role, and only while active. */
+const hasPermission = (args: Row) => {
+  const me = (tables.org_members ?? []).find((m) => m.org_id === args.p_org_id && m.user_id === signedIn && !["removed", "pending_invite", "suspended"].includes(String(m.status)));
+  return { data: Boolean(me) && can(String(me!.role) as RoleName, args.p_permission as Permission), error: null };
+};
+
 function fakeSupabase() {
   return {
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: signedIn } : null } }) },
-    rpc: async (fn: string, args: Row) => { rpcCalls.push({ fn, ...args }); return rpcResult; },
+    rpc: async (fn: string, args: Row) => { if (fn === "has_permission") return hasPermission(args); rpcCalls.push({ fn, ...args }); return rpcResult; },
     from(table: string) {
       const tests: Array<(r: Row) => boolean> = [];
       let op = "select";

@@ -2,9 +2,21 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { dbError, logError } from "@/lib/api/errors";
-import { cleanImage, MAX_PHOTO_BYTES, ownPhotoPaths, signPhotos } from "@/app/api/greekmatch/photo-files";
+import { MAX_PHOTO_BYTES, ownPhotoPaths, reencodePhoto, signPhotos } from "@/app/api/greekmatch/photo-files";
 
 const MAX = 6;
+
+/** Deletes one of the person's own files and its record. False when the file is still there. */
+async function discard(service: Awaited<ReturnType<typeof createServiceClient>>, path: string): Promise<boolean> {
+  const { error } = await service.storage.from("photos").remove([path]);
+  if (error) {
+    logError("greekmatch.photos.delete", error);
+    return false;
+  }
+  const record = await service.from("greekmatch_photo_files").delete().eq("path", path);
+  if (record.error) logError("greekmatch.photos.record", record.error);
+  return true;
+}
 
 /** Resolve display URLs for profile photo editor */
 export async function GET() {
@@ -40,8 +52,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "That photo is over 4 MB. Choose a smaller one." }, { status: 413 });
   }
   // The contents say what it is, not the name or type the browser sent.
-  const clean = cleanImage(Buffer.from(await file.arrayBuffer()));
-  if (!clean) return NextResponse.json({ error: "Use a JPEG, PNG or WebP photo." }, { status: 400 });
+  const picture = await reencodePhoto(Buffer.from(await file.arrayBuffer()));
+  if (!picture) return NextResponse.json({ error: "Use a JPEG, PNG or WebP photo." }, { status: 400 });
+  if (picture === "unavailable") {
+    return NextResponse.json({ error: "Photos can't be added right now. Try again later." }, { status: 503 });
+  }
 
   const { data: profile, error: readError } = await supabase
     .from("greekmatch_profiles")
@@ -57,11 +72,14 @@ export async function POST(request: Request) {
   }
 
   // Only the server can put a file here (migration 324), under a name it chose.
-  const path = `greekmatch/${user.id}/${randomUUID()}.${clean.ext}`;
+  const path = `greekmatch/${user.id}/${randomUUID()}.jpg`;
   const service = await createServiceClient();
-  const { error: upErr } = await service.storage.from("photos").upload(path, clean.bytes, { contentType: clean.mime });
-  if (upErr) {
-    logError("greekmatch.photos.upload", upErr);
+  const { error: upErr } = await service.storage.from("photos").upload(path, picture, { contentType: "image/jpeg" });
+  // Only a recorded file is ever linked to (migration 324).
+  const failed = upErr ?? (await service.from("greekmatch_photo_files").insert({ path })).error;
+  if (failed) {
+    logError("greekmatch.photos.upload", failed);
+    if (!upErr) await discard(service, path);
     return NextResponse.json({ error: "Couldn't upload that photo. Try again." }, { status: 502 });
   }
 
@@ -73,7 +91,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    await service.storage.from("photos").remove([path]);
+    await discard(service, path);
     return dbError(error, { where: "greekmatch.photos.save" });
   }
 
@@ -87,7 +105,8 @@ export async function DELETE(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const index = parseInt(new URL(request.url).searchParams.get("index") ?? "-1", 10);
+  const asked = new URL(request.url).searchParams.get("index") ?? "";
+  const index = /^\d{1,2}$/.test(asked) ? Number(asked) : -1;
   const { data: profile } = await supabase
     .from("greekmatch_profiles")
     .select("photos")
@@ -100,6 +119,10 @@ export async function DELETE(request: Request) {
   }
   const [removed] = paths.splice(index, 1);
 
+  // The file goes first: if it can't be removed, it stays listed and can be tried again.
+  const gone = await discard(await createServiceClient(), removed);
+  if (!gone) return NextResponse.json({ error: "Couldn't remove that photo. Try again." }, { status: 502 });
+
   const { data, error } = await supabase
     .from("greekmatch_profiles")
     .update({ photos: paths })
@@ -108,10 +131,6 @@ export async function DELETE(request: Request) {
     .single();
 
   if (error) return dbError(error, { where: "greekmatch.photos.remove" });
-
-  // The file goes too, not only the listing.
-  const { error: gone } = await supabase.storage.from("photos").remove([removed]);
-  if (gone) logError("greekmatch.photos.delete", gone);
 
   return NextResponse.json({ photos: await signPhotos(user.id, data?.photos ?? paths) });
 }
