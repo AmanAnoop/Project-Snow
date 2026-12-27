@@ -106,6 +106,10 @@ export default function ReimbursementsPage() {
   });
   const [formLines, setFormLines] = useState<LineOption[]>([]);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  // One key per request, the same on every try, so sending it again never makes a second one.
+  const formKey = useRef<string | null>(null);
+  // The receipt already uploaded for this form, so another try sends the same one.
+  const formReceipt = useRef<{ file: File; path: string } | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; title: string }>>([]);
   const [budgetSummary, setBudgetSummary] = useState<{ remaining: number; budgeted: number; spent: number } | null>(null);
 
@@ -218,14 +222,18 @@ export default function ReimbursementsPage() {
 
     let receiptUrl = form.receiptUrl;
     if (receiptFile) {
-      const uploaded = await uploadReceipt(receiptFile);
-      if (!uploaded) { setUploading(false); return; }
-      receiptUrl = uploaded;
+      if (formReceipt.current?.file !== receiptFile) {
+        const uploaded = await uploadReceipt(receiptFile);
+        if (!uploaded) { setUploading(false); return; }
+        formReceipt.current = { file: receiptFile, path: uploaded };
+      }
+      receiptUrl = formReceipt.current.path;
     }
 
     const r = await mutate("/api/reimbursements", {
       body: {
         orgId,
+        client_key: (formKey.current ??= crypto.randomUUID()),
         amount: form.amount,
         category: form.category,
         description: form.description,
@@ -235,7 +243,11 @@ export default function ReimbursementsPage() {
       },
     }, { success: "Reimbursement submitted", failure: "Failed to submit" });
     setUploading(false);
-    if (!r.ok) return;
+    // 409: an earlier try was saved, then this one was changed. Show the one that was saved.
+    if (!r.ok && r.status !== 409) return;
+    formKey.current = null;
+    formReceipt.current = null;
+    setTab("pending");
     setSubmitOpen(false);
     setForm({ amount: "", category: "Food & catering", description: "", eventId: "", receiptUrl: "", budgetLineId: "" });
     setReceiptFile(null);
@@ -675,6 +687,11 @@ export default function ReimbursementsPage() {
           events={events}
           mileageRate={mileageRate}
           onUnclear={() => load(orgId)}
+          onAlreadySent={(message) => {
+            toast.error(message);
+            setTab("pending");
+            load(orgId);
+          }}
           onShowRequests={() => {
             setQuickOpen(false);
             setTab("pending");

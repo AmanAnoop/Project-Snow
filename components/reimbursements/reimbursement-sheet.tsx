@@ -154,6 +154,8 @@ export interface ReimbursementSheetProps {
   onMore?: (values: ReimbursementValues) => void;
   /** After an unclear send: close this sheet and show the person's newest requests, fetched again. */
   onShowRequests?: () => void;
+  /** An earlier try was saved before the last change: this sheet closes, and the page says so and shows it. */
+  onAlreadySent?: (message: string) => void;
 }
 
 function useObjectUrl(file: File | null) {
@@ -179,7 +181,7 @@ function ReceiptPreview({ file }: { file: File }) {
   );
 }
 
-export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], mileageRate = null, onSent, onUnclear, onMore, onShowRequests }: ReimbursementSheetProps) {
+export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], mileageRate = null, onSent, onUnclear, onMore, onShowRequests, onAlreadySent }: ReimbursementSheetProps) {
   const rate = mileageRate && mileageRate > 0 ? mileageRate : null;
   const byMiles = (v: ReimbursementValues) => rate !== null && v.byMiles;
   /** The amount that will be sent, as text, or null when it isn't valid yet. */
@@ -424,7 +426,7 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
       description: finalDescription(values),
       eventId: values.eventId || null,
       receiptUrl,
-      // The same on every try of this request, so the server can save it once (#211).
+      // The same on every try of this request, so the database saves it once (migration 301).
       client_key: clientKey,
     };
     const unclear = () => {
@@ -445,6 +447,11 @@ export function ReimbursementSheet({ open, onClose, orgId, upload, events = [], 
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
       if (res.status === 401) return "You've been signed out. Sign in again, then send it.";
       if (res.status === 403) return "You can't ask for money back in this chapter.";
+      if (res.status === 409 && data?.error && onAlreadySent) {
+        saved.current = null;
+        onAlreadySent(data.error);
+        return undefined;
+      }
       if (res.status < 500) return data?.error ?? "The request wasn't sent. Check it and try again.";
       // Only the app's own error means nothing was saved; a timeout further along may have saved it.
       if (data?.error) return "The request wasn't sent. Try again.";

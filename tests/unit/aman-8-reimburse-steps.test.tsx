@@ -342,6 +342,23 @@ describe("asking for money back in three steps (#294)", () => {
     expect(onSent).not.toHaveBeenCalled();
   });
 
+  it("closes and hands over the reason when an earlier try was saved before the last change", async () => {
+    reply = () => new Response(JSON.stringify({ error: "This was already sent for $24.50." }), { status: 409 });
+    const onAlreadySent = vi.fn();
+    const onSent = vi.fn();
+    const onClose = vi.fn();
+    render(<ReimbursementSheet open onClose={onClose} orgId={ORG} upload={upload} onSent={onSent} onAlreadySent={onAlreadySent} />);
+    pick(photo());
+    tap("Next");
+    type("Amount", "30");
+    type("What was it for?", "Pizza");
+    tap("Next");
+    tap("Send request");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onAlreadySent).toHaveBeenCalledWith("This was already sent for $24.50.");
+    expect(onSent).not.toHaveBeenCalled();
+  });
+
   it("when a timeout leaves it unclear, says so and reloads the list to check", async () => {
     reply = () => new Response("<html>Gateway timeout</html>", { status: 504 });
     const onUnclear = vi.fn();
