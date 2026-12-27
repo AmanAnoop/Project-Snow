@@ -519,6 +519,16 @@ export function HousingClient() {
           orgId={orgId}
           rooms={rooms.map((r) => ({ id: r.id, room_number: r.room_number, capacity: r.capacity }))}
           onRoomsChanged={() => load(orgId)}
+          people={canManageHousing ? {
+            living: assignments
+              .filter((a) => isActiveOn(a, today))
+              .map((a) => ({ roomId: a.room_id, memberId: a.member_id, name: a.member_profiles?.full_name ?? memberName.get(a.member_id) ?? "" })),
+            upcoming: assignments
+              .filter((a) => a.move_in != null && a.move_in > today)
+              .map((a) => ({ roomId: a.room_id, memberId: a.member_id, name: a.member_profiles?.full_name ?? memberName.get(a.member_id) ?? "", moveIn: fmt(a.move_in) })),
+            waiting: occupancy.membersWithoutRoom.map((id) => ({ memberId: id, name: memberName.get(id) ?? "" })),
+            today,
+          } : undefined}
         />
       )}
 
