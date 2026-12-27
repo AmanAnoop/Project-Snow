@@ -37,7 +37,8 @@ function reset(): FakeDb {
 beforeEach(() => { reset(); });
 
 const rosterEditors: RoleName[] = ["owner", "president", "vice_president", "secretary", "captain", "co_captain", "coach"];
-const medical: RoleName[] = ["owner", "president", "advisor", "captain", "co_captain", "coach", "safety_officer"];
+/** The roles the database has always let write a report. */
+const medical: RoleName[] = ["owner", "president", "captain", "coach", "safety_officer"];
 const membersOnly: RoleName[] = ["general_member", "alumni", "parent", "player"];
 /** Changed by this task: tryout coordinators run tryouts, as decided on the release plan. */
 const tryoutOfficers: RoleName[] = [...rosterEditors, "tryout_coordinator"];
@@ -48,11 +49,11 @@ const routes: RouteAccess[] = [
     call: () => waivers.GET(request("GET", undefined, `?org_id=${ORG}`)),
   },
   {
-    name: "report an injury", roles: medical, seats: ["view_injuries", "manage_injuries"], writes: ["sports_injuries"],
+    name: "report an injury", roles: medical, seats: ["manage_injuries"], writes: ["sports_injuries"],
     call: () => injuries.POST(request("POST", { orgId: ORG, memberId: "theirs", incidentDate: "2026-12-01", bodyArea: "knee", severity: "minor" })),
   },
   {
-    name: "update an injury", roles: medical, seats: ["view_injuries", "manage_injuries"], writes: ["sports_injuries"],
+    name: "update an injury", roles: medical, seats: ["manage_injuries"], writes: ["sports_injuries"],
     call: () => injuries.PATCH(request("PATCH", { id: "inj1", actionTaken: "Ice" })),
   },
   {

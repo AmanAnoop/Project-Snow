@@ -10,7 +10,7 @@ import {
 import { formatDate } from "@/lib/utils";
 import { INJURY_TYPES, INJURY_SEVERITY, guidanceForInjuryType } from "@/lib/injury-guidance";
 import { useOrg } from "@/hooks/use-org";
-import type { RoleName } from "@/lib/permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 
 interface Injury {
   id: string;
@@ -24,15 +24,14 @@ interface Injury {
   member_profiles: { full_name: string } | null;
 }
 
-const INJURY_OFFICER_ROLES: RoleName[] = [
-  "captain", "co_captain", "coach", "safety_officer", "owner", "president", "advisor",
-];
-
 export function InjuriesClient() {
-  const { orgId, role } = useOrg();
+  const { orgId } = useOrg();
+  const { can, loading: permLoading } = usePermissions();
+  const canManage = can("manage_injuries");
+  const seesAll = canManage || can("view_injuries");
   const [injuries, setInjuries] = useState<Injury[]>([]);
   const [members, setMembers] = useState<Array<{ id: string; full_name: string }>>([]);
-  const [allowed, setAllowed] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     memberId: "", incidentDate: new Date().toISOString().slice(0, 10),
@@ -46,19 +45,15 @@ export function InjuriesClient() {
       supabase.from("sports_injuries").select("*, member_profiles(full_name)").eq("org_id", oid).order("incident_date", { ascending: false }),
       supabase.from("member_profiles").select("id, full_name").eq("org_id", oid).in("membership_status", ["active", "new_member"]).order("full_name"),
     ]);
+    setFailed(Boolean(injRes.error));
     setInjuries((injRes.data ?? []) as Injury[]);
     setMembers((memRes.data ?? []) as Array<{ id: string; full_name: string }>);
   }, []);
 
   useEffect(() => {
     if (!orgId) return;
-    if (!INJURY_OFFICER_ROLES.includes(role)) {
-      setAllowed(false);
-      return;
-    }
-    setAllowed(true);
     load(orgId);
-  }, [orgId, role, load]);
+  }, [orgId, load]);
 
   async function fileReport() {
     if (!orgId || !form.memberId || !form.bodyArea) return;
@@ -90,15 +85,6 @@ export function InjuriesClient() {
     }
   }
 
-  if (!allowed) {
-    return (
-      <div className="space-y-5">
-        <PageHeader title="Injury Reports" />
-        <Alert type="warning" title="Access restricted" description="Only captains, coaches, safety officers, and advisors can view injury data." />
-      </div>
-    );
-  }
-
   const active = injuries.filter((i) => !i.is_cleared);
   const cleared = injuries.filter((i) => i.is_cleared);
   const SEVERITY_COLOR: Record<string, "green" | "yellow" | "orange" | "red" | "gray"> = {
@@ -110,15 +96,16 @@ export function InjuriesClient() {
     <div className="space-y-5">
       <PageHeader
         title="Injury Reports"
-        description="Confidential — restricted roles only"
-        action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setOpen(true)}>File report</Button>}
+        description={seesAll ? "Confidential: only the people who handle injuries see these" : "Your own reports. Teammates only see that you're unavailable, never why."}
+        action={canManage ? <Button size="sm" icon={<Plus size={14} />} onClick={() => setOpen(true)}>File report</Button> : undefined}
       />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {failed && <Alert type="error" title="Couldn't load the reports" description="Refresh the page to try again." />}
+      {seesAll && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Active" value={active.length} icon={<AlertTriangle size={18} />} />
         <StatCard title="Cleared" value={cleared.length} icon={<CheckCircle2 size={18} />} />
         <StatCard title="Total" value={injuries.length} icon={<AlertTriangle size={18} />} />
         <StatCard title="Severe+" value={injuries.filter((i) => ["severe", "critical"].includes(i.severity)).length} icon={<AlertTriangle size={18} />} />
-      </div>
+      </div>}
 
       {active.map((injury) => (
         <Card key={injury.id}>
@@ -130,14 +117,14 @@ export function InjuriesClient() {
             </div>
             <div className="flex flex-col gap-2 items-end">
               <Badge label={injury.severity} color={SEVERITY_COLOR[injury.severity] ?? "gray"} />
-              <Button size="sm" variant="secondary" onClick={() => markCleared(injury.id)}>Mark cleared</Button>
+              {canManage && <Button size="sm" variant="secondary" onClick={() => markCleared(injury.id)}>Mark cleared</Button>}
             </div>
           </div>
         </Card>
       ))}
 
-      {injuries.length === 0 && (
-        <EmptyState icon={<CheckCircle2 size={24} />} title="No injuries on file" action={<Button size="sm" onClick={() => setOpen(true)}>File report</Button>} />
+      {!failed && !permLoading && injuries.length === 0 && (
+        <EmptyState icon={<CheckCircle2 size={24} />} title="No injuries on file" action={canManage ? <Button size="sm" onClick={() => setOpen(true)}>File report</Button> : undefined} />
       )}
 
       <Modal open={open} onClose={() => setOpen(false)} title="File injury report" footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={fileReport}>Submit</Button></>}>
