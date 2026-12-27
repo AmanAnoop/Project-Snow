@@ -43,13 +43,19 @@ CREATE FUNCTION pg_temp.sql_decide(r int, approve boolean) RETURNS text LANGUAGE
 $$;
 
 -- ── Who may decide ───────────────────────────────────────────
-SELECT pg_temp.sign_in('c298_two', n) IS NOT NULL, throws_ok(
-  format('SELECT * FROM extensions.dblink(%L, %L) AS t(r text)', 'c298_two', pg_temp.sql_decide(1, true)), '42501', NULL, who)
-FROM (VALUES (2, 'a member cannot'), (3, 'nor a suspended president'), (4, 'nor another chapter''s owner')) AS p(n, who);
+-- One line of output per check, which is all the test runner reads.
+CREATE FUNCTION pg_temp.refused(n int, who text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.sign_in('c298_two', n);
+  RETURN NEXT throws_ok(format('SELECT * FROM extensions.dblink(%L, %L) AS t(r text)', 'c298_two', pg_temp.sql_decide(1, true)), '42501', NULL, who);
+END;
+$$;
+SELECT pg_temp.refused(2, 'a member cannot');
+SELECT pg_temp.refused(3, 'nor a suspended president');
+SELECT pg_temp.refused(4, 'nor another chapter''s owner');
 
 -- ── Approval and denial at the same moment ───────────────────
-SELECT pg_temp.sign_in('c298_one', 1);
-SELECT pg_temp.sign_in('c298_two', 1);
+DO $$ BEGIN PERFORM pg_temp.sign_in('c298_one', 1); PERFORM pg_temp.sign_in('c298_two', 1); END $$;
 SELECT extensions.dblink_exec('c298_one', 'BEGIN');
 SELECT is((SELECT r FROM extensions.dblink('c298_one', pg_temp.sql_decide(1, true)) AS t(r text)), 'approved', 'the first review approves');
 SELECT extensions.dblink_send_query('c298_two', pg_temp.sql_decide(1, false));
