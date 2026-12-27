@@ -19,14 +19,17 @@ export default function PublicDonatePage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   /** Null until the server says whether this chapter takes card gifts. */
-  const [cardsOn, setCardsOn] = useState<boolean | null>(null);
+  const [cards, setCards] = useState<{ slug: string; on: boolean } | null>(null);
+  // Only an answer for this campaign counts.
+  const cardsOn = cards?.slug === slug ? cards.on : null;
 
   useEffect(() => {
     let current = true;
+    setCards(null);
     fetch(`/donate/${encodeURIComponent(slug)}/card-status`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((status) => { if (current) setCardsOn(status?.canPay === true); })
-      .catch(() => { if (current) setCardsOn(false); });
+      .then((status) => { if (current) setCards({ slug, on: status?.canPay === true }); })
+      .catch(() => { if (current) setCards({ slug, on: false }); });
     return () => { current = false; };
   }, [slug]);
 
