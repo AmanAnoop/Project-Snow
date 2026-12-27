@@ -48,10 +48,10 @@ CREATE FUNCTION pg_temp.waiver(p_type text, p_status text, p_expires date) RETUR
   INSERT INTO public.sports_waivers (org_id, member_id, waiver_type, status, signed_at, expires_at) VALUES ('a329aaaa-0000-0000-0000-000000000000', 'a3291000-0000-0000-0000-000000000002', p_type, p_status::public.waiver_status, CASE p_status WHEN 'completed' THEN now() END, p_expires);
 $$;
 -- The team's forms, and what a player signs.
-INSERT INTO forms (id, org_id, title, type, fields, is_active) VALUES
-  ('a3293000-0000-0000-0000-000000000001', 'a329aaaa-0000-0000-0000-000000000000', 'Travel', 'travel_authorization', '[]', true),
-  ('a3293000-0000-0000-0000-000000000002', 'a329aaaa-0000-0000-0000-000000000000', 'Liability', 'liability', '[]', true),
-  ('a3293000-0000-0000-0000-000000000003', 'a329bbbb-0000-0000-0000-000000000000', 'Their travel', 'travel_authorization', '[]', true);
+INSERT INTO forms (id, org_id, title, type, fields) VALUES
+  ('a3293000-0000-0000-0000-000000000001', 'a329aaaa-0000-0000-0000-000000000000', 'Travel', 'travel_authorization', '[]'),
+  ('a3293000-0000-0000-0000-000000000002', 'a329aaaa-0000-0000-0000-000000000000', 'Liability', 'liability', '[]'),
+  ('a3293000-0000-0000-0000-000000000003', 'a329bbbb-0000-0000-0000-000000000000', 'Their travel', 'travel_authorization', '[]');
 CREATE FUNCTION pg_temp.signs(p_form int, p_signature text) RETURNS void LANGUAGE sql AS $$
   DELETE FROM public.form_responses WHERE member_id = 'a3291000-0000-0000-0000-000000000002';
   INSERT INTO public.form_responses (form_id, member_id, responses, signature) VALUES (('a3293000-0000-0000-0000-00000000000' || p_form)::uuid, 'a3291000-0000-0000-0000-000000000002', '{}', p_signature);
