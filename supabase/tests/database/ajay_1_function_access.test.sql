@@ -17,6 +17,7 @@ INSERT INTO open_to_visitors VALUES
   ('join_link_preview', 'join link page, before signing in'),
   ('officer_invite_preview', 'officer invite page, before signing in'),
   ('has_permission', 'access rules; false for visitors'),
+  ('my_orgs_with', 'access rules; empty for visitors'),
   ('is_org_member', 'access rules; false for visitors'),
   ('is_org_officer', 'access rules; false for visitors'),
   ('is_org_admin', 'access rules; false for visitors'),

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { chaptersWithSharedEvents, ownChapterOff } from "@/app/api/interchapter/module-off";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
 import { GREEK_LETTER_ORGS, type GreekOrgKind } from "@/lib/greek-letter-orgs";
 
 /** National Greek org directory with platform chapter listings. */
@@ -16,6 +18,8 @@ export async function GET(request: Request) {
   const q = params.get("q")?.trim().toLowerCase() ?? "";
   const kind = params.get("kind") as GreekOrgKind | "all" | null;
   const excludeOrgId = params.get("exclude_org_id");
+  const off = await ownChapterOff(auth, user.id, excludeOrgId);
+  if (off) return off;
 
   let orgQuery = supabase
     .from("organizations")
@@ -30,11 +34,13 @@ export async function GET(request: Request) {
   }
 
   const { data: platformOrgs, error } = await orgQuery;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "interchapter.directory", fallback: "Couldn't load chapters. Try again." });
+  const open = await chaptersWithSharedEvents(platformOrgs ?? []);
+  if (open.off) return open.off;
 
   const chaptersByAffiliation = new Map<string, Array<{ id: string; name: string; campus: string | null; type: string }>>();
 
-  for (const org of platformOrgs ?? []) {
+  for (const org of open.chapters) {
     const settings = (org.settings ?? {}) as Record<string, unknown>;
     const affiliationId =
       typeof settings.greek_affiliation_id === "string"

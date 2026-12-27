@@ -20,7 +20,7 @@ export interface TravelReadinessInput {
     membership_status: string;
     payment_status: string;
     attendance_rate: number;
-    is_injured?: boolean;
+    is_unavailable?: boolean;
     completedWaiverTypes: string[];
     pointsTotal?: number;
   }>;
@@ -41,7 +41,7 @@ export function computeTravelReadiness(input: TravelReadinessInput): TravelReadi
           membershipStatus: m.membership_status,
           paymentStatus: m.payment_status,
           attendanceRate: Number(m.attendance_rate ?? 0),
-          isInjured: m.is_injured,
+          isUnavailable: m.is_unavailable,
           completedWaiverTypes: m.completedWaiverTypes,
           pointsTotal: m.pointsTotal,
           pointsMin: input.pointsMin,

@@ -5,7 +5,6 @@ import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { todayInZone } from "@/lib/datetime";
 import { confirmsChange, rentChangeForMove, sameTerms, stayMovedFrom, staysOverlap, validateMoveDates, type RentChange } from "@/lib/housing-charges";
-import { canManageHousing } from "@/lib/housing-access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -147,9 +146,9 @@ export const POST = orgRoute(
       depositPaid: z.boolean().optional(),
       confirmedRent,
     }),
+    permission: "manage_housing",
   },
-  async ({ supabase, orgId, role, body }) => {
-    if (!canManageHousing(role)) return jsonError("Forbidden", 403);
+  async ({ supabase, orgId, body }) => {
     const moveIn = body.moveIn ?? todayInZone(await loadOrgTimeZone(supabase, orgId));
     const moveOut = body.moveOut ?? null;
     const invalid = validateMoveDates(moveIn, moveOut);
@@ -190,9 +189,9 @@ export const PATCH = orgRoute(
       depositPaid: z.boolean().optional(),
       confirmedRent,
     }),
+    permission: "manage_housing",
   },
-  async ({ supabase, orgId, role, body }) => {
-    if (!canManageHousing(role)) return jsonError("Forbidden", 403);
+  async ({ supabase, orgId, body }) => {
     const { data: current } = await supabase
       .from("housing_assignments")
       .select("id, room_id, member_id, move_in, move_out, rent_amount, rent_period, housing_rooms!inner(org_id)")
@@ -266,9 +265,8 @@ export const PATCH = orgRoute(
 
 /** Move out: sets the move-out date (today in the chapter's time zone unless given). */
 export const DELETE = orgRoute(
-  { query: z.object({ org_id: uuid, id: uuid, move_out: dateKey.optional() }) },
-  async ({ supabase, orgId, role, query }) => {
-    if (!canManageHousing(role)) return jsonError("Forbidden", 403);
+  { query: z.object({ org_id: uuid, id: uuid, move_out: dateKey.optional() }), permission: "manage_housing" },
+  async ({ supabase, orgId, query }) => {
     const { data: current } = await supabase
       .from("housing_assignments")
       .select("id, move_in, housing_rooms!inner(org_id)")

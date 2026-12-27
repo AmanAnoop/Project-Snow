@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getUniversityAdminCampuses, isUniversityAdminUser } from "@/lib/university-admin";
 
@@ -22,7 +23,7 @@ export async function GET() {
   query = query.in("campus", campuses);
 
   const { data: orgs, error } = await query.limit(500);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "university-admin.orgs.GET" });
 
   const orgIds = (orgs ?? []).map((o) => o.id);
   const memberCounts: Record<string, number> = {};
