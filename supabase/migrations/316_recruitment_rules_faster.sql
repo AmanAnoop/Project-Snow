@@ -1,4 +1,4 @@
--- 314: the recruitment rules ask for a person's chapters once per query.
+-- 316: the recruitment rules ask for a person's chapters once per query.
 --
 -- 299 asks has_permission(chapter, ...) for every row, which is slow on a long
 -- list of recruits. my_orgs_with() (307) gives the same answer once for the

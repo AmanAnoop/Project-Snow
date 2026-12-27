@@ -1,4 +1,4 @@
--- The recruitment rules ask once per query (migration 314). Run with: supabase test db
+-- The recruitment rules ask once per query (migration 316). Run with: supabase test db
 -- Who may do what is tested in ajay_1_recruitment_permissions and ajay_1_recruit_evaluations_active, which run with this migration in place.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
