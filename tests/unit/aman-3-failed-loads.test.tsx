@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { existsSync } from "node:fs";
 import type { ComponentType } from "react";
+import { ConfirmProvider } from "@/components/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
@@ -50,7 +51,7 @@ describe.each(SCREENS)("%s", (name, api, title, nothing, page) => {
   it.each([["the server fails", broken], ["there is no connection", offline]])("when %s, says so and never that there is nothing", async (_what, bad) => {
     reply = only(api, bad);
     const { default: Page } = await page();
-    render(<Page />);
+    render(<ConfirmProvider><Page /></ConfirmProvider>);
     expect(await screen.findByText(title)).toBeTruthy();
     expect(screen.queryByText(nothing)).toBeNull();
     // Trying again asks again, and an honest empty list then says there is nothing.
@@ -66,7 +67,7 @@ describe.each(SCREENS)("%s", (name, api, title, nothing, page) => {
 it("someone who may not read incidents sees an empty list, not an error", async () => {
   reply = only("/api/incidents", () => Response.json({ error: "no" }, { status: 403 }));
   const { default: Page } = await import("@/app/(app)/risk/page");
-  render(<Page />);
+  render(<ConfirmProvider><Page /></ConfirmProvider>);
   expect(await screen.findByText(/^No incidents filed/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
