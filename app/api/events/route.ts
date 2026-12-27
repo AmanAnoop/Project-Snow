@@ -80,7 +80,7 @@ export async function POST(request: Request) {
   }
   const price = parseSuggestedPrice(suggestedPrice);
   if (!price.ok) return NextResponse.json({ error: price.error }, { status: 400 });
-  const coHosts = await readCoHosts(createServiceClient, orgId, coHostOrgIds);
+  const coHosts = await readCoHosts(() => createServiceClient(), orgId, coHostOrgIds);
   if (!coHosts.ok) return NextResponse.json({ error: coHosts.error }, { status: coHosts.status });
   // Weekly repeats: the number of weeks including the first (2 to 26).
   const weeks = Number.isInteger(repeatWeeks) && repeatWeeks >= 2
