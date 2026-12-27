@@ -1,4 +1,4 @@
--- Who answers a shared event proposal (migration 335). 1 is A's social chair, 2 is B's.
+-- Who answers a shared event proposal (migration 340). 1 is A's social chair, 2 is B's.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();

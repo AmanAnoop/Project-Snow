@@ -1,4 +1,4 @@
-/** Which answers a chapter may give a shared event proposal. The database holds the same rule (migration 335). */
+/** Which answers a chapter may give a shared event proposal. The database holds the same rule (migration 340). */
 export const PROPOSAL_ANSWERS = ["accepted", "declined", "counter_proposed", "cancelled"] as const;
 export type ProposalAnswer = (typeof PROPOSAL_ANSWERS)[number];
 
