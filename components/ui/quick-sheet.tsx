@@ -185,7 +185,7 @@ export function QuickSheet<T extends object>({ open, onClose, title, initial, st
               {step.content({ values, set, next: () => void advance(index) })}
             </div>
           </div>
-          <div className="flex flex-col gap-2 px-6 pt-3" style={{ paddingBottom: "calc(20px + env(safe-area-inset-bottom, 0px))" }}>
+          <div className="flex flex-col gap-2 px-6 pb-5 pt-3">
             {error && <p id={errorId} role="alert" className="text-[13px] text-error">{error}</p>}
             <Button type="submit" size="lg" loading={saving} className="w-full">{last ? submitLabel : "Next"}</Button>
           </div>

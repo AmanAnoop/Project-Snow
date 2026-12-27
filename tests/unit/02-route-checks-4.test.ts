@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleName } from "@/lib/permissions";
 import { createFakeDb, fakeClient, writesTo, type FakeDb } from "./02-fake-db";
-import { ALL_ROLES, checkRouteAccess, ORG, request, signInAs, type RouteAccess } from "./02-route-access";
+import { ALL_ROLES, checkRouteAccess, ORG, OTHER_ORG, request, signInAs, type RouteAccess } from "./02-route-access";
 
 let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({
@@ -15,6 +15,9 @@ import * as tryouts from "@/app/api/sports/tryouts/route";
 import * as waivers from "@/app/api/waivers/route";
 
 const TEAM = { type: "club_sports" };
+/** Something signed out, and something the other team has signed out. */
+const OUT = "44444444-4444-4444-8444-444444444441";
+const THEIRS = "44444444-4444-4444-8444-444444444442";
 
 function reset(): FakeDb {
   db = createFakeDb();
@@ -24,7 +27,7 @@ function reset(): FakeDb {
       { id: "theirs", org_id: ORG, user_id: "u2", full_name: "Test Player" },
     ],
     sports_equipment: [{ id: "eq1", org_id: ORG, quantity_available: 0 }],
-    sports_equipment_assignments: [{ id: "as1", equipment_id: "eq1", member_id: "theirs", returned_at: null }],
+    sports_equipment_assignments: [{ id: OUT, equipment_id: "eq1", member_id: "theirs", returned_at: null }],
     sports_injuries: [{ id: "inj1", org_id: ORG, member_id: "theirs", is_cleared: false }],
     sports_tryouts: [{ id: "try1", org_id: ORG, candidate_name: "Test Candidate" }],
     sports_waivers: [{ id: "w1", org_id: ORG, member_id: "theirs", waiver_type: "liability" }],
@@ -111,23 +114,47 @@ describe("recording someone else's waiver", () => {
   });
 });
 
-describe("when the database turns a seat holder's change down", () => {
-  const inStock = () => db.tables.sports_equipment[0].quantity_available;
+describe("returning equipment", () => {
+  const inStock = (n = 0) => db.tables.sports_equipment[n].quantity_available;
   beforeEach(() => {
     signInAs(db, "player", "active", ORG, TEAM);
     db.seats = ["manage_equipment"];
+    db.tables.sports_equipment.push({ id: "eq2", org_id: OTHER_ORG, quantity_available: 0 });
+    db.tables.sports_equipment_assignments.push({ id: THEIRS, equipment_id: "eq2", member_id: "x", returned_at: null });
   });
+  const ways: Array<[string, (id: string) => object]> = [
+    ["one item", (id) => ({ action: "return", assignmentId: id })],
+    ["several items", (id) => ({ action: "return_bulk", assignmentIds: [id, id] })],
+  ];
+  describe.each(ways)("%s", (_name, body) => {
+    const send = (id = OUT) => equipment.POST(request("POST", { orgId: ORG, ...body(id) }));
 
-  it.each([
-    ["returning one item", { action: "return", assignmentId: "as1" }],
-    ["returning several items", { action: "return_bulk", assignmentIds: ["as1"] }],
-  ])("%s says it is still signed out and leaves the count alone", async (_name, body) => {
-    const send = () => equipment.POST(request("POST", { orgId: ORG, ...body }));
-    db.readOnly = ["sports_equipment_assignments"];
-    expect((await send()).status).toBeGreaterThanOrEqual(400);
-    expect(inStock()).toBe(0);
-    db.readOnly = [];
-    expect((await send()).status).toBe(200);
-    expect(inStock()).toBe(1);
+    it("counts once, however often it is sent", async () => {
+      expect((await send()).status).toBe(200);
+      expect(inStock()).toBe(1);
+      expect((await send()).status).toBe(200);
+      expect(inStock()).toBe(1);
+    });
+
+    it("says it is still signed out when the stock can't be saved, and changes nothing", async () => {
+      db.failOn.add("rpc.return_team_equipment");
+      const res = await send();
+      expect(res.status).toBe(500);
+      expect((await res.json()).error).toBe("We couldn't mark that as returned. It is still signed out.");
+      expect(inStock()).toBe(0);
+      expect(db.writes).toEqual([]);
+    });
+
+    it("finds only the chosen team's items", async () => {
+      expect((await send(THEIRS)).status).toBe(404);
+      expect(inStock(1)).toBe(0);
+    });
+
+    it("needs a real item, and permission", async () => {
+      expect((await send("not-an-id")).status).toBe(400);
+      db.seats = [];
+      expect((await send()).status).toBe(403);
+      expect(db.writes).toEqual([]);
+    });
   });
 });

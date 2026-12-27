@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { dbError } from "@/lib/api/errors";
+import { uuid } from "@/lib/api/org-route";
 import { plainError } from "@/lib/api/plain-error";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
@@ -118,78 +120,21 @@ export async function POST(request: Request) {
     }, { status: 201 });
   }
 
-  if (action === "return") {
-    const { assignmentId, condition } = body;
-    const { data: a } = await supabase
-      .from("sports_equipment_assignments")
-      .select("equipment_id")
-      .eq("id", assignmentId)
-      .single();
-
-    if (!a) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
-
-    const { data: returned, error } = await supabase
-      .from("sports_equipment_assignments")
-      .update({
-        returned_at: new Date().toISOString(),
-        condition: condition ?? "good",
-      })
-      .eq("id", assignmentId)
-      .select("id");
-
-    if (error) return dbError(error, { where: "equipment.POST" });
-    if (!returned?.length) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
-
-    const { data: equip } = await supabase
-      .from("sports_equipment")
-      .select("quantity_available")
-      .eq("id", a.equipment_id)
-      .single();
-
-    if (equip) {
-      await supabase
-        .from("sports_equipment")
-        .update({ quantity_available: Number(equip.quantity_available) + 1 })
-        .eq("id", a.equipment_id);
-    }
-
-    return NextResponse.json({ success: true });
-  }
-
-  if (action === "return_bulk") {
-    const { assignmentIds } = body;
-    if (!Array.isArray(assignmentIds)) {
-      return NextResponse.json({ error: "assignmentIds required" }, { status: 400 });
-    }
-    let count = 0;
-    for (const assignmentId of assignmentIds) {
-      const { data: a } = await supabase
-        .from("sports_equipment_assignments")
-        .select("equipment_id")
-        .eq("id", assignmentId)
-        .maybeSingle();
-      if (!a) continue;
-      const { data: returned } = await supabase
-        .from("sports_equipment_assignments")
-        .update({ returned_at: new Date().toISOString(), condition: "good" })
-        .eq("id", assignmentId)
-        .select("id");
-      if (!returned?.length) continue;
-      const { data: equip } = await supabase
-        .from("sports_equipment")
-        .select("quantity_available")
-        .eq("id", a.equipment_id)
-        .single();
-      if (equip) {
-        await supabase
-          .from("sports_equipment")
-          .update({ quantity_available: Number(equip.quantity_available) + 1 })
-          .eq("id", a.equipment_id);
-      }
-      count += 1;
-    }
-    if (assignmentIds.length > 0 && count === 0) return NextResponse.json({ error: NOT_RETURNED }, { status: 403 });
-    return NextResponse.json({ returned: count });
+  if (action === "return" || action === "return_bulk") {
+    const ids = z.array(uuid).max(500).safeParse(action === "return" ? [body.assignmentId] : body.assignmentIds);
+    if (!ids.success) return NextResponse.json({ error: "Pick what was returned, then try again." }, { status: 400 });
+    if (ids.data.length === 0) return NextResponse.json({ returned: 0 });
+    // Marked returned and put back in stock in one locked step, for this team's items only (migration 305).
+    const { data, error } = await supabase.rpc("return_team_equipment", {
+      p_org_id: orgId,
+      p_assignment_ids: ids.data,
+      p_condition: action === "return" ? body.condition ?? "good" : "good",
+    });
+    if (error) return dbError(error, { where: "equipment.return", fallback: NOT_RETURNED });
+    const { found, returned } = data as { found: number; returned: number };
+    if (found === 0) return NextResponse.json({ error: "We couldn't find that item in this team's equipment." }, { status: 404 });
+    // Already returned, by an earlier tap or by someone else: that is what was asked for.
+    return NextResponse.json(action === "return" ? { success: true } : { returned });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
