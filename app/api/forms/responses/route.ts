@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
 import { requireAnyPermission } from "@/lib/api-org-role";
-import { dbError } from "@/lib/api/errors";
+import { dbError, logError } from "@/lib/api/errors";
 import { hiddenAnswer } from "@/lib/api/hidden-rows";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import { csvRow } from "@/lib/csv";
@@ -136,7 +136,38 @@ export async function POST(request: Request) {
     .eq("member_id", member.id)
     .maybeSingle();
 
+  const waiverType = form.type && isSportsWaiverType(form.type) ? form.type : null;
+  const saveWaiver = async () => (await supabase.from("sports_waivers").upsert(
+    {
+      org_id: form.org_id,
+      member_id: member.id,
+      waiver_type: waiverType,
+      status: "completed",
+      signed_at: new Date().toISOString(),
+      document_url: `/forms/${formId}/fill`,
+    },
+    { onConflict: "org_id,member_id,waiver_type" },
+  )).error;
+  const countForm = async () => {
+    // forms_completed is protected from member sessions by a database trigger.
+    const service = await createServiceClient();
+    await service.from("member_profiles").update({ forms_completed: (member.forms_completed ?? 0) + 1 }).eq("id", member.id);
+  };
+  const waiverFailed = (error: unknown) => dbError(error, { where: "forms.responses.waiver", fallback: "Your signature wasn't saved. Try again." });
+
   if (existing) {
+    if (waiverType) {
+      // Signed before, but the waiver never got recorded: finish it. One an officer took back is still there, as missing.
+      const { data: waiver, error: waiverError } = await supabase.from("sports_waivers").select("id")
+        .eq("org_id", form.org_id).eq("member_id", member.id).eq("waiver_type", waiverType).maybeSingle();
+      if (waiverError) return waiverFailed(waiverError);
+      if (!waiver) {
+        const error = await saveWaiver();
+        if (error) return waiverFailed(error);
+        await countForm();
+        return NextResponse.json(existing);
+      }
+    }
     return NextResponse.json({ error: "You already submitted this form" }, { status: 409 });
   }
 
@@ -153,27 +184,17 @@ export async function POST(request: Request) {
 
   if (error) return dbError(error, { where: "forms.responses.POST", fallback: "Your answers weren't saved. Try again." });
 
-  const completed = (member.forms_completed ?? 0) + 1;
-  // forms_completed is protected from member sessions by a database trigger.
-  const service = await createServiceClient();
-  await service
-    .from("member_profiles")
-    .update({ forms_completed: completed })
-    .eq("id", member.id);
-
-  if (form.type && isSportsWaiverType(form.type)) {
-    await supabase.from("sports_waivers").upsert(
-      {
-        org_id: form.org_id,
-        member_id: member.id,
-        waiver_type: form.type,
-        status: "completed",
-        signed_at: new Date().toISOString(),
-        document_url: `/forms/${formId}/fill`,
-      },
-      { onConflict: "org_id,member_id,waiver_type" },
-    );
+  if (waiverType) {
+    const waiverError = await saveWaiver();
+    if (waiverError) {
+      // Take the answers back, so signing again starts clean. If that fails too, signing again finishes the waiver.
+      const service = await createServiceClient();
+      const { error: undoError } = await service.from("form_responses").delete().eq("id", row.id);
+      if (undoError) logError("forms.responses.undo", undoError);
+      return waiverFailed(waiverError);
+    }
   }
+  await countForm();
 
   return NextResponse.json(row, { status: 201 });
 }

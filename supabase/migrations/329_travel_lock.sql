@@ -1,10 +1,43 @@
 -- 329: a player is confirmed for a team trip only with a travel authorization
 -- and an emergency contact.
 --
--- The travel authorization is the sports waiver of that name, signed and still
--- valid on the day the team returns. The emergency contact needs a name and a
--- phone number. The answer says which one is missing, not what is on file.
--- Everyone already confirmed stays confirmed. Additive, safe to run twice.
+-- The travel authorization is the sports waiver of that name, completed, with a
+-- signing date, and valid through the day the team returns. A signature has to
+-- stand behind it: the player's own on the team's travel authorization form, or
+-- a paper copy an officer recorded (330). "Completed" by itself is not enough.
+-- The emergency contact needs a name and a phone number. The answer says which one is missing, not what is on file.
+-- Everyone already confirmed stays confirmed. When a player's own waiver ends
+-- is for someone else on the team to set. Additive, safe to run twice.
+
+CREATE OR REPLACE FUNCTION public.has_signed_travel_authorization(p_org_id uuid, p_member_id uuid, p_through date)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.sports_waivers w
+    WHERE w.org_id = p_org_id AND w.member_id = p_member_id AND w.waiver_type = 'travel_authorization'
+      AND w.status = 'completed' AND w.signed_at IS NOT NULL
+      AND (w.expires_at IS NULL OR w.expires_at::date >= p_through)
+      -- Read by name, because migrations 330 and 331 add these columns.
+      AND (to_jsonb(w) ->> 'source' = 'paper' OR EXISTS (
+        SELECT 1 FROM public.form_responses r JOIN public.forms f ON f.id = r.form_id
+        WHERE f.org_id = p_org_id AND f.type = 'travel_authorization' AND r.member_id = p_member_id
+          AND btrim(coalesce(r.signature, '')) <> '' AND to_jsonb(r) ->> 'superseded_at' IS NULL)));
+$$;
+REVOKE ALL ON FUNCTION public.has_signed_travel_authorization(uuid, uuid, date) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.sports_waivers_own_end_date()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF (SELECT auth.uid()) IS NOT NULL AND public.is_own_member_profile(NEW.member_id, NEW.org_id) THEN
+    NEW.expires_at := CASE WHEN TG_OP = 'UPDATE' THEN OLD.expires_at END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.sports_waivers_own_end_date() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS sports_waivers_own_end_date ON public.sports_waivers;
+CREATE TRIGGER sports_waivers_own_end_date BEFORE INSERT OR UPDATE ON public.sports_waivers
+  FOR EACH ROW EXECUTE FUNCTION public.sports_waivers_own_end_date();
+
 CREATE OR REPLACE FUNCTION public.sports_travel_roster_confirm_guard()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -22,10 +55,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'This player isn''t on the team''s roster.' USING ERRCODE = '23514';
   END IF;
-  v_waiver := EXISTS (
-    SELECT 1 FROM public.sports_waivers w
-    WHERE w.org_id = v_trip.org_id AND w.member_id = NEW.member_id AND w.waiver_type = 'travel_authorization' AND w.status = 'completed'
-      AND (w.expires_at IS NULL OR w.expires_at::date >= v_trip.return_date));
+  v_waiver := public.has_signed_travel_authorization(v_trip.org_id, NEW.member_id, v_trip.return_date);
 
   IF NOT v_waiver AND NOT v_contact THEN
     RAISE EXCEPTION 'This player needs a signed travel authorization and an emergency contact before they can be confirmed.' USING ERRCODE = '23514';

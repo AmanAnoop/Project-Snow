@@ -45,7 +45,16 @@ CREATE FUNCTION pg_temp.contact(p_name text, p_phone text) RETURNS void LANGUAGE
 $$;
 CREATE FUNCTION pg_temp.waiver(p_type text, p_status text, p_expires date) RETURNS void LANGUAGE sql AS $$
   DELETE FROM public.sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002';
-  INSERT INTO public.sports_waivers (org_id, member_id, waiver_type, status, expires_at) VALUES ('a329aaaa-0000-0000-0000-000000000000', 'a3291000-0000-0000-0000-000000000002', p_type, p_status::public.waiver_status, p_expires);
+  INSERT INTO public.sports_waivers (org_id, member_id, waiver_type, status, signed_at, expires_at) VALUES ('a329aaaa-0000-0000-0000-000000000000', 'a3291000-0000-0000-0000-000000000002', p_type, p_status::public.waiver_status, CASE p_status WHEN 'completed' THEN now() END, p_expires);
+$$;
+-- The team's forms, and what a player signs.
+INSERT INTO forms (id, org_id, title, type, fields, is_active) VALUES
+  ('a3293000-0000-0000-0000-000000000001', 'a329aaaa-0000-0000-0000-000000000000', 'Travel', 'travel_authorization', '[]', true),
+  ('a3293000-0000-0000-0000-000000000002', 'a329aaaa-0000-0000-0000-000000000000', 'Liability', 'liability', '[]', true),
+  ('a3293000-0000-0000-0000-000000000003', 'a329bbbb-0000-0000-0000-000000000000', 'Their travel', 'travel_authorization', '[]', true);
+CREATE FUNCTION pg_temp.signs(p_form int, p_signature text) RETURNS void LANGUAGE sql AS $$
+  DELETE FROM public.form_responses WHERE member_id = 'a3291000-0000-0000-0000-000000000002';
+  INSERT INTO public.form_responses (form_id, member_id, responses, signature) VALUES (('a3293000-0000-0000-0000-00000000000' || p_form)::uuid, 'a3291000-0000-0000-0000-000000000002', '{}', p_signature);
 $$;
 
 SELECT is(pg_temp.confirm(1), 'This player needs a signed travel authorization and an emergency contact before they can be confirmed.', 'neither: both are named');
@@ -55,6 +64,28 @@ SELECT pg_temp.waiver('liability', 'completed', NULL);
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'another kind of waiver doesn''t count');
 SELECT pg_temp.waiver('travel_authorization', 'missing', NULL);
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor one that isn''t signed');
+SELECT pg_temp.waiver('travel_authorization', 'completed', NULL);
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor one marked complete with no signature behind it');
+SELECT pg_temp.signs(1, NULL);
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor answers without a signature');
+SELECT pg_temp.signs(1, '  ');
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'or a blank one');
+SELECT pg_temp.signs(2, 'data:image/png;base64,x');
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor a signature on another form');
+SELECT pg_temp.signs(3, 'data:image/png;base64,x');
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor on another team''s');
+SELECT pg_temp.signs(1, 'data:image/png;base64,x');
+DELETE FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002';
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor a signature whose waiver wasn''t recorded');
+
+-- What the player changes on their own waiver never makes it cover more.
+SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-06');
+SELECT is(pg_temp.act(2, $$UPDATE sports_waivers SET expires_at = '2030-01-01', status = 'completed', signed_at = now() WHERE waiver_type = 'travel_authorization'$$), '1', 'a player changes their own waiver');
+SELECT is((SELECT expires_at::date::text FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002'), '2027-03-06', 'but not when it ends');
+SELECT is(pg_temp.act(2, $$UPDATE sports_waivers SET expires_at = NULL WHERE waiver_type = 'travel_authorization'$$), '1', 'taking the end date off');
+SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'has no effect either');
+SELECT is(pg_temp.act(5, $$UPDATE sports_waivers SET expires_at = '2027-03-07' WHERE waiver_type = 'travel_authorization'$$), '1', 'an officer sets it');
+SELECT is((SELECT expires_at::date::text FROM sports_waivers WHERE member_id = 'a3291000-0000-0000-0000-000000000002'), '2027-03-07', 'and it is kept');
 SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-06');
 SELECT is(left(pg_temp.confirm(1), 43), 'This player needs a signed travel authoriza', 'nor one that ends before the team is back');
 SELECT pg_temp.waiver('travel_authorization', 'completed', '2027-03-07');
