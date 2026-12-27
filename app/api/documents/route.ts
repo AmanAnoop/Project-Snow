@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
+import { dbError } from "@/lib/api/errors";
 import { outsideLinkOf } from "@/lib/document-file";
+import { removeFilesNow } from "@/lib/removed-files";
 import { privatePathOf } from "@/lib/supabase/private-files";
 
 async function attachUploaderNames(
@@ -152,16 +154,13 @@ export async function DELETE(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  const storagePath = searchParams.get("storage_path");
+  const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-  if (storagePath) {
-    await supabase.storage.from("documents").remove([storagePath]);
-  }
-
-  const { error } = await supabase.from("documents").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const { data, error } = await supabase.from("documents").delete().eq("id", id).select("id");
+  if (error) return dbError(error, { where: "documents.DELETE", fallback: "The document wasn't deleted. Try again." });
+  if (!data?.length) return NextResponse.json({ error: "We couldn't find that document, or you can't delete it." }, { status: 404 });
+  // Its file and every older version are on the clean-up list now.
+  await removeFilesNow();
   return NextResponse.json({ success: true });
 }

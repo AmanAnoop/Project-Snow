@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { logActivity } from "@/lib/activity";
+import { removeFilesNow } from "@/lib/removed-files";
 import { privatePathOf } from "@/lib/supabase/private-files";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -380,6 +381,7 @@ export async function PATCH(request: Request) {
 
   const { data, error } = await updateTaskRow(supabase, id, updates);
   if (error) return dbError(error, { where: "tasks.PATCH" });
+  if (updates.attachment_urls !== undefined) await removeFilesNow();
 
   if (status && status !== existing.status && orgId) {
     await logActivity(supabase, {
@@ -441,5 +443,6 @@ export async function DELETE(request: Request) {
 
   const { error } = await supabase.from("tasks").delete().eq("id", id);
   if (error) return dbError(error, { where: "tasks.DELETE" });
+  await removeFilesNow();
   return NextResponse.json({ success: true });
 }
