@@ -48,6 +48,8 @@ export function FinanceForecastsSection({
     if (paymentsRes.ok) {
       const raw = (await paymentsRes.json()) as Array<{
         id: string;
+        member_id: string | null;
+        created_at?: string | null;
         amount: number;
         paid_amount: number;
         status: string;
@@ -58,6 +60,8 @@ export function FinanceForecastsSection({
         const item = Array.isArray(p.payment_items) ? p.payment_items[0] : p.payment_items;
         return {
           id: p.id,
+          member_id: p.member_id,
+          created_at: p.created_at,
           amount: p.amount,
           paid_amount: p.paid_amount,
           status: p.status,

@@ -25,7 +25,7 @@ import { GET as summary } from "@/app/api/finance/summary/route";
 import { GET as rewind } from "@/app/api/reports/semester-rewind/route";
 import { buildAiOrgContext } from "@/lib/ai-org-context";
 import { computeDuesForecast, type PaymentSummary } from "@/lib/dues-forecast";
-import { loadDuesTotals, loadDuesTotalsIfAllowed, loadMemberDues, loadMoneyLedger, loadOneMemberDues } from "@/lib/finance-totals";
+import { loadDuesTotals, loadDuesTotalsIfAllowed, loadMemberDues, loadMoneyLedger, loadOneMemberDues, loadVisibleMemberDues } from "@/lib/finance-totals";
 import { computePerMemberCost } from "@/lib/per-member-cost";
 import type { MemberProfile } from "@/types";
 
@@ -89,6 +89,18 @@ describe("part of a total is never shown as the total", () => {
     expect([res.summary.unpaidBalances, res.summary.totalRevenue]).toEqual([null, null]);
     expect(res.recommendations.join()).not.toMatch(/dues/i);
     expect(await buildAiOrgContext(client(), ORG)).not.toMatch(/balances/i);
+  });
+  it("a member's page never shows $0 because the charges were hidden or couldn't be read", async () => {
+    const [first] = bigChapter();
+    expect(await loadVisibleMemberDues(client(), ORG, first.id, false)).toMatchObject({ state: "shown", dues: { outstanding: 339.9 } });
+    maySee = false;
+    expect(await loadVisibleMemberDues(client(), ORG, first.id, false)).toEqual({ state: "hidden" });
+    expect(await loadVisibleMemberDues(client(), ORG, first.id, true)).toMatchObject({ state: "shown", dues: { outstanding: 339.9 } });
+    maySee = "broken";
+    expect(await loadVisibleMemberDues(client(), ORG, first.id, false)).toEqual({ state: "failed" });
+    maySee = true;
+    db.failOn.add("payments.select");
+    expect(await loadVisibleMemberDues(client(), ORG, first.id, false)).toEqual({ state: "failed" });
   });
   it("a read that fails gives nothing, and the report says it couldn't load", async () => {
     bigChapter();

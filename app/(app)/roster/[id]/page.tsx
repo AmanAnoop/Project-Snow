@@ -1,4 +1,4 @@
-import { loadOneMemberDues } from "@/lib/finance-totals";
+import { loadVisibleMemberDues } from "@/lib/finance-totals";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -39,9 +39,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   // Phone, birthday, emergency contacts and notes come from
   // member_private_details: the member themselves and officers only
   // (migration 210).
-  const [memberRes, money, rsvpsRes, privateRes, officerRes] = await Promise.all([
+  const [memberRes, rsvpsRes, privateRes, officerRes] = await Promise.all([
     supabase.from("member_profiles").select(MEMBER_PUBLIC_COLUMNS).eq("id", id).maybeSingle(),
-    canSeeSensitive ? loadOneMemberDues(supabase, viewerMembership.orgId, id).then((dues) => ({ dues, failed: false }), () => ({ dues: null, failed: true })) : { dues: null, failed: false },
     supabase.from("event_rsvps").select("id, status, checked_in, events(title, starts_at, type)").eq("member_id", id).order("created_at", { ascending: false }).limit(10),
     supabase.rpc("member_private_details", { p_org_id: viewerMembership.orgId, p_member_ids: [id] }),
     supabase.rpc("is_org_officer", { p_org_id: viewerMembership.orgId }),
@@ -60,8 +59,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   };
   const rsvps = (rsvpsRes.data ?? []) as Array<Record<string, unknown>>;
 
-  const paid = money.dues?.paid ?? 0;
-  const outstanding = money.dues?.outstanding ?? 0;
+  const money = canSeeSensitive ? await loadVisibleMemberDues(supabase, viewerMembership.orgId, id, row.user_id === user.id) : { state: "hidden" as const };
+  const dues = money.state === "shown" ? { paid: money.dues?.paid ?? 0, outstanding: money.dues?.outstanding ?? 0 } : null;
   const attendanceCount = rsvps.filter((r) => r.checked_in).length;
   const rsvpCount = rsvps.filter((r) => r.status === "going").length;
 
@@ -178,10 +177,10 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader title="Payment summary" icon={<Shield size={16} />} />
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Paid</p><p className="text-sm font-bold text-green-600">{money.failed ? "—" : formatCurrency(paid)}</p></div>
-                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Outstanding</p><p className={`text-sm font-bold ${outstanding > 0 ? "text-red-500" : "text-muted-foreground"}`}>{money.failed ? "—" : formatCurrency(outstanding)}</p></div>
-              </div>
+              {money.state !== "hidden" && <div className="grid grid-cols-2 gap-2">
+                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Paid</p><p className="text-sm font-bold text-green-600">{dues ? formatCurrency(dues.paid) : "—"}</p></div>
+                <div className="p-2 bg-surface-1 rounded"><p className="text-xs text-muted-foreground">Outstanding</p><p className={`text-sm font-bold ${dues && dues.outstanding > 0 ? "text-red-500" : "text-muted-foreground"}`}>{dues ? formatCurrency(dues.outstanding) : "—"}</p></div>
+              </div>}
               <Badge label={member.payment_status} color={member.payment_status === "current" ? "green" : "red"} />
             </div>
           </Card>
