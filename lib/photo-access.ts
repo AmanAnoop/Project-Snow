@@ -1,5 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+/** Statuses a photo may have and still be offered for a post. */
+export const OFFERED_FOR_POSTS = ["approved", "pending", "chapter_only"];
+
+/**
+ * A photo nobody may post: an officer marked it, or someone in it asked not to
+ * be posted (the database moves those to do_not_post, migration 333).
+ */
+export function isHeldBack(photo: { status?: string | null; do_not_post?: boolean | null }): boolean {
+  return photo.do_not_post === true || photo.status === "do_not_post" || photo.status === "removed";
+}
+
 const PHOTO_BUCKET = "photos";
 const DEFAULT_TTL = 3600;
 
