@@ -5,7 +5,6 @@
  * made only for recorded files, only for a person the database has let the
  * viewer see, and only for a short time.
  */
-import sharp from "sharp"; // Installed with Next, which also uses it for images.
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/api/errors";
 
@@ -28,8 +27,19 @@ export async function takeAway(service: Awaited<ReturnType<typeof createServiceC
   return null;
 }
 
-/** The picture redrawn, or null when it isn't a whole JPEG, PNG or WebP. */
-export async function reencodePhoto(file: Buffer): Promise<Buffer | null> {
+/**
+ * The picture redrawn, null when it isn't a whole JPEG, PNG or WebP, or
+ * "unavailable" where the image library is missing: then nothing is stored.
+ */
+export async function reencodePhoto(file: Buffer): Promise<Buffer | null | "unavailable"> {
+  let sharp: typeof import("sharp").default;
+  try {
+    // Loaded here: it is installed with Next as an optional part, so it can be absent.
+    sharp = (await import("sharp")).default;
+  } catch (error) {
+    logError("greekmatch.photos.library", error);
+    return "unavailable";
+  }
   try {
     const image = sharp(file, { limitInputPixels: 40_000_000 });
     const { format } = await image.metadata();

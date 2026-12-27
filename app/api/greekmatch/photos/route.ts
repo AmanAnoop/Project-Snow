@@ -54,6 +54,9 @@ export async function POST(request: Request) {
   // The contents say what it is, not the name or type the browser sent.
   const picture = await reencodePhoto(Buffer.from(await file.arrayBuffer()));
   if (!picture) return NextResponse.json({ error: "Use a JPEG, PNG or WebP photo." }, { status: 400 });
+  if (picture === "unavailable") {
+    return NextResponse.json({ error: "Photos can't be added right now. Try again later." }, { status: 503 });
+  }
 
   const { data: profile, error: readError } = await supabase
     .from("greekmatch_profiles")
