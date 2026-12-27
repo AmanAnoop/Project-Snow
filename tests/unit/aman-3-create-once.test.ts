@@ -30,7 +30,7 @@ it("the same task sent twice is one task, and one notification", async () => {
   expect(told).toHaveBeenCalledTimes(1);
 });
 it("a second try finishes a task that stopped before its people were saved", async () => {
-  db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ" }];
+  db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: "Ben Cole", assigned_to: "u2" }];
   expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] })).status).toBe(201);
   expect(db.tables.tasks).toHaveLength(1);
   expect(db.tables.task_assignees).toHaveLength(1);
@@ -52,4 +52,32 @@ it("the same poll sent twice is one poll", async () => {
   expect((await post(startPoll, { ...poll, clientKey: KEY })).status).toBe(200);
   expect((await post(startPoll, { ...poll, clientKey: OTHER })).status).toBe(201);
   expect(db.tables.event_polls).toHaveLength(2);
+});
+
+it("a retry with another person is told what was saved, and nobody new is notified", async () => {
+  db.tables.member_profiles.push({ id: "m3", org_id: ORG, user_id: "u3", full_name: "Cy Park", membership_status: "active" });
+  const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"], dueDate: "2027-01-10" };
+  await post(addTask, task);
+  for (const change of [{ assigneeMemberIds: ["m3"] }, { assigneeMemberIds: ["m2", "m3"] }, { assigneeMemberIds: [] }, { dueDate: "2027-01-11" }, { title: "Book a band" }]) {
+    const res = await post(addTask, { ...task, ...change });
+    expect([change, res.status, await res.json()]).toEqual([change, 409, { error: expect.any(String), already: true, saved: { id: KEY, title: "Book the DJ", dueDate: "2027-01-10", who: ["Ben Cole"] } }]);
+  }
+  expect(db.tables.tasks).toHaveLength(1);
+  expect(db.tables.task_assignees).toHaveLength(1);
+  expect(told).toHaveBeenCalledTimes(1);
+});
+it("a try that stopped halfway isn't finished with someone else's name", async () => {
+  db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: "Ana Reyes", assigned_to: "u1" }];
+  expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] })).status).toBe(409);
+  expect(db.tables.task_assignees ?? []).toEqual([]);
+});
+it("a retried poll with other choices, another question or another event is told what was saved", async () => {
+  db.tables.events.push({ id: "e2", org_id: ORG });
+  const poll = { orgId: ORG, eventId: "e1", question: "Which theme?", options: ["Neon", "Beach"], clientKey: KEY };
+  await post(startPoll, poll);
+  for (const change of [{ options: ["Neon", "Beach", "Disco"] }, { options: ["Beach", "Neon"] }, { question: "Which color?" }, { eventId: "e2" }]) {
+    const res = await post(startPoll, { ...poll, ...change });
+    expect([change, res.status, await res.json()]).toEqual([change, 409, { error: expect.any(String), already: true, saved: { id: KEY, eventId: "e1", question: "Which theme?", options: ["Neon", "Beach"] } }]);
+  }
+  expect(db.tables.event_polls).toHaveLength(1);
 });

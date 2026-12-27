@@ -93,8 +93,17 @@ export async function POST(request: Request) {
     .single();
 
   if (error && clientKey && error.code === "23505") {
-    const { data: made } = await supabase.from("event_polls").select("*").eq("id", clientKey).eq("event_id", eventId).maybeSingle();
-    if (made) return NextResponse.json(made);
+    // Read as this person, so a poll they can't see is never shown.
+    const { data: made } = await supabase.from("event_polls").select("*").eq("id", clientKey).maybeSingle();
+    if (made) {
+      const same = made.event_id === eventId && made.question === payload.question && JSON.stringify(made.options) === JSON.stringify(opts);
+      if (same) return NextResponse.json(made);
+      // An earlier try was saved with other choices. Never call that a success: say what is there.
+      return NextResponse.json({
+        error: "This poll was already started, with other details.", already: true,
+        saved: { id: made.id, eventId: made.event_id, question: made.question, options: Array.isArray(made.options) ? made.options : [] },
+      }, { status: 409 });
+    }
   }
   if (error) return dbError(error, { where: "events.polls.create", fallback: "The poll wasn't started. Try again." });
   return NextResponse.json(data, { status: 201 });

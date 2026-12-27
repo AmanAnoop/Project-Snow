@@ -19,6 +19,8 @@ import { insertTaskRow, updateTaskRow } from "@/lib/tasks-db";
 import { loadPositionTitles, resolvePositionAssignee } from "@/lib/positions-db";
 import { positionTitleForKey } from "@/lib/positions";
 
+const sameSet = (a: unknown[], b: unknown[]) => a.length === b.length && new Set([...a, ...b].map(String)).size === new Set(a.map(String)).size;
+
 function parsePositionKey(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null || value === "") return null;
@@ -217,8 +219,19 @@ export async function POST(request: Request) {
     const { data: made } = await supabase.from("tasks").select("*").eq("id", clientKey).eq("org_id", orgId).eq("created_by", user.id).maybeSingle();
     if (made) {
       const { data: has } = await supabase.from("task_assignees").select("task_id, user_id, assignee_name, member_id").eq("task_id", clientKey);
+      const people = has ?? [];
+      const details = ["title", "description", "due_date", "assignee_name", "assigned_to"] as const;
+      const same = details.every((field) => (made[field] ?? null) === (insertPayload[field] ?? null))
+        && (people.length === 0 || sameSet(people.map((p) => p.member_id), resolved.map((r) => r.memberId)));
+      // An earlier try was saved with other details. Never call that a success: say what is there.
+      if (!same) {
+        return NextResponse.json({
+          error: "This task was already added, with other details.", already: true,
+          saved: { id: made.id, title: made.title, dueDate: made.due_date ?? null, who: people.length ? people.map((p) => String(p.assignee_name ?? "Someone")) : made.assignee_name ? [String(made.assignee_name)] : [] },
+        }, { status: 409 });
+      }
       // The first try finished. Without its people it stopped halfway, so this one goes on from there.
-      if (has?.length || !resolved.length) return NextResponse.json({ ...made, assignees: has ?? [] });
+      if (people.length || !resolved.length) return NextResponse.json({ ...made, assignees: people });
       data = made;
       error = null;
     }

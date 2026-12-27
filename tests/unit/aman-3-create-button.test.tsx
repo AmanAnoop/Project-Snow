@@ -180,4 +180,32 @@ describe("a task and a poll, made right where you are", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/events/e1"));
     expect(sent[0]).toEqual({ url: "/api/events/polls", body: { orgId: "o1", clientKey: expect.any(String), eventId: "e1", question: "Which theme?", options: ["Neon", "Beach"] } });
   });
+
+  it("after a lost answer and a change, shows what was saved instead of a success", async () => {
+    let first = true;
+    const before = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return before(url, init);
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      if (first) { first = false; throw new TypeError("Failed to fetch"); }
+      return Response.json({ error: "This task was already added, with other details.", already: true, saved: { id: "t9", title: "Book the DJ", dueDate: null, who: ["Ana Reyes"] } }, { status: 409 });
+    });
+    bar();
+    await openSheet();
+    fireEvent.click(screen.getByRole("button", { name: /^Task/ }));
+    fireEvent.change(await screen.findByLabelText("Task"), { target: { value: "Book the DJ" } });
+    await tap("Next");
+    await tap("Next");
+    await tap("Add task");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't reach the server");
+    await tap(/^Tomorrow/);
+    await tap("Add task");
+    expect(await screen.findByText("Your first try was saved")).toBeTruthy();
+    expect(screen.getByText("For Ana Reyes")).toBeTruthy();
+    expect(screen.getByText("No date")).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open the task" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/tasks?task=t9"));
+    expect(sent[1].body.clientKey).toBe(sent[0].body.clientKey);
+  });
 });

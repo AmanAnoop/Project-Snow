@@ -4,14 +4,49 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/field";
 import { PeoplePicker, type PickerPerson } from "@/components/ui/people-picker";
 import { QuickChoices, QuickSheet } from "@/components/ui/quick-sheet";
 import { useOrg } from "@/hooks/use-org";
-import { mutate } from "@/lib/client/mutate";
 import { addDaysToKey, formatInZone, todayInZone } from "@/lib/datetime";
 
 interface SheetProps { open: boolean; onClose: () => void }
+
+/** What an earlier try saved, when it isn't what is on the screen now. */
+interface Earlier { title: string; lines: string[]; href: string }
+type Sent = { ok: true } | { ok: false; error: string; saved?: Record<string, unknown> };
+
+async function send(url: string, body: object, failure: string): Promise<Sent> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!res) return { ok: false, error: "Couldn't reach the server. Check your connection and try again." };
+  if (res.ok) return { ok: true };
+  const answer = (await res.json().catch(() => null)) as { error?: unknown; already?: unknown; saved?: Record<string, unknown> } | null;
+  return { ok: false, error: typeof answer?.error === "string" ? answer.error : failure, saved: answer?.already === true ? answer.saved : undefined };
+}
+
+/** The first try got through after all, and something was changed since. Shows what is saved, and nothing is made twice. */
+function EarlierTry({ what, earlier, onClose }: { what: string; earlier: Earlier | null; onClose: () => void }) {
+  const router = useRouter();
+  return (
+    <ConfirmDialog
+      open={earlier !== null}
+      onClose={onClose}
+      title={`Your first try was saved`}
+      description={`Your changes after it were not. This is the ${what} as it is now:`}
+      confirmLabel={`Open the ${what}`}
+      cancelLabel="Close"
+      onConfirm={() => { if (earlier) router.push(earlier.href); }}
+    >
+      {earlier && (
+        <div className="text-sm">
+          <p className="font-medium">{earlier.title}</p>
+          {earlier.lines.map((line) => <p key={line} className="text-muted">{line}</p>)}
+        </div>
+      )}
+    </ConfirmDialog>
+  );
+}
 
 /** Reads a list once the sheet is open. `null` while it loads; a failure says so and can be tried again. */
 function useList<T>(open: boolean, url: string | null, read: (rows: unknown[]) => T[]) {
@@ -47,10 +82,13 @@ export function TaskSheet({ open, onClose }: SheetProps) {
   const members = useList(open, orgId ? `/api/members?org_id=${encodeURIComponent(orgId)}&scope=roster` : null, (rows) =>
     (rows as Array<{ id: string; user_id?: string | null; full_name: string; preferred_name?: string | null; profile_photo_url?: string | null }>)
       .map((m): PickerPerson & { me: boolean } => ({ id: m.id, name: m.preferred_name || m.full_name, src: m.profile_photo_url, me: Boolean(userId) && m.user_id === userId })));
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
   const today = todayInZone(orgTimeZone);
   const soon = [{ value: today, label: "Today" }, { value: addDaysToKey(today, 1), label: "Tomorrow" }, { value: addDaysToKey(today, 7), label: "In a week" }].map((o) => ({ ...o, detail: formatInZone(o.value, "dateShort") }));
 
   return (
+    <>
+    <EarlierTry what="task" earlier={earlier} onClose={() => setEarlier(null)} />
     <QuickSheet<TaskDraft>
       open={open}
       onClose={onClose}
@@ -85,12 +123,18 @@ export function TaskSheet({ open, onClose }: SheetProps) {
       ]}
       onSubmit={async (values, { clientKey }) => {
         if (!orgId) return "Pick a chapter first.";
-        const r = await mutate("/api/tasks", { body: { orgId, clientKey, title: values.title.trim(), assigneeMemberIds: values.who, dueDate: values.when || null } }, { silent: true, failure: "The task wasn't added. Try again." });
+        const r = await send("/api/tasks", { orgId, clientKey, title: values.title.trim(), assigneeMemberIds: values.who, dueDate: values.when || null }, "The task wasn't added. Try again.");
+        if (!r.ok && r.saved) {
+          const { id, title, dueDate, who } = r.saved as { id: string; title: string; dueDate: string | null; who: string[] };
+          setEarlier({ title, href: `/tasks?task=${id}`, lines: [who.length ? `For ${who.join(", ")}` : "Nobody has it yet", dueDate ? `By ${formatInZone(dueDate, "dateShort")}` : "No date"] });
+          return;
+        }
         if (!r.ok) return r.error;
         toast.success("Task added");
         router.push("/tasks");
       }}
     />
+    </>
   );
 }
 
@@ -108,7 +152,10 @@ export function PollSheet({ open, onClose }: SheetProps) {
       .slice(0, 8)
       .map((e) => ({ value: e.id, label: e.title, detail: formatInZone(e.starts_at, "dateShort", orgTimeZone) })));
 
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
   return (
+    <>
+    <EarlierTry what="poll" earlier={earlier} onClose={() => setEarlier(null)} />
     <QuickSheet<PollDraft>
       open={open}
       onClose={onClose}
@@ -152,11 +199,17 @@ export function PollSheet({ open, onClose }: SheetProps) {
         },
       ]}
       onSubmit={async (values, { clientKey }) => {
-        const r = await mutate("/api/events/polls", { body: { orgId, clientKey, eventId: values.eventId, question: values.question.trim(), options: values.options.map((o) => o.trim()).filter(Boolean) } }, { silent: true, failure: "The poll wasn't started. Try again." });
+        const r = await send("/api/events/polls", { orgId, clientKey, eventId: values.eventId, question: values.question.trim(), options: values.options.map((o) => o.trim()).filter(Boolean) }, "The poll wasn't started. Try again.");
+        if (!r.ok && r.saved) {
+          const { eventId, question, options } = r.saved as { eventId: string; question: string; options: string[] };
+          setEarlier({ title: question, href: `/events/${eventId}`, lines: [options.join(", ")] });
+          return;
+        }
         if (!r.ok) return r.error;
         toast.success("Poll started");
         router.push(`/events/${values.eventId}`);
       }}
     />
+    </>
   );
 }
