@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { todayInZone } from "@/lib/datetime";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole, requirePermission } from "@/lib/api-org-role";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
@@ -251,7 +253,7 @@ export async function PATCH(request: Request) {
         const schedule = buildInstallmentSchedule(
           remaining,
           clampInstallments(existing.plan_installments ?? 3),
-          charge.due_date ? String(charge.due_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          charge.due_date ? String(charge.due_date).slice(0, 10) : todayInZone(await loadOrgTimeZone(supabase, orgId)),
         );
         const { data: plan, error: planErr } = await supabase
           .from("payment_plans")

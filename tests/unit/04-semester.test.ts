@@ -17,6 +17,7 @@ import { GET as billAgain } from "@/app/api/cron/recurring-dues/route";
 import { POST as createCharge } from "@/app/api/payments/route";
 import { POST as logByHand } from "@/app/api/payments/manual/route";
 import { loadFinanceSnapshot } from "@/lib/metrics/finance";
+import { scheduledJobs } from "@/lib/launch-env";
 import { computeCheckoutAmount, type PaymentCheckoutRow } from "@/lib/payment-checkout";
 
 const post = (body: object) => new Request("https://t.test/api", { method: "POST", body: JSON.stringify({ orgId: ORG, ...body }) });
@@ -24,7 +25,7 @@ const nightly = () => new Request("https://t.test/cron", { headers: { authorizat
 const at = (day: string) => vi.setSystemTime(new Date(`${day}T14:00:00Z`));
 const charges = (member: string) => rows(db, "payments").filter((p) => p.member_id === member);
 const postedOn = (member: string) => charges(member).map((p) => String(p.created_at).slice(0, 10));
-const owedNow = (p: Record<string, unknown>) => computeCheckoutAmount(p as unknown as PaymentCheckoutRow);
+const owedNow = (p: Record<string, unknown>) => computeCheckoutAmount(p as unknown as PaymentCheckoutRow, "America/Chicago");
 
 /** Both nightly jobs, once a day, first and last day included. */
 async function run(from: string, to: string) {
@@ -70,6 +71,28 @@ describe("a full semester, August to December", () => {
     expect(owedNow(b)).toBe(0);
     expect(charges("a")).toHaveLength(1);
     expect((await loadFinanceSnapshot(moneyClient(db) as never, ORG)).summary).toMatchObject({ charged: 400, collected: 200, outstanding: 200, overdueCharges: 1 });
+  });
+
+  it("one night's run marks each chapter by its own day", async () => {
+    const chapters = { east: "America/New_York", west: "America/Los_Angeles" };
+    for (const [id, timezone] of Object.entries(chapters)) {
+      rows(db, "organizations").push({ id, name: id, timezone, settings: {} });
+      rows(db, "payments").push({ id, org_id: id, member_id: null, amount: 50, paid_amount: 0, status: "pending", due_date: "2026-09-15" });
+    }
+    const status = () => ["east", "west"].map((id) => rows(db, "payments").find((p) => p.id === id)!.status);
+    // 1 am in New York, still 10 pm on the due date in Los Angeles.
+    vi.setSystemTime(new Date("2026-09-16T05:00:00Z"));
+    expect((await markOverdue(nightly())).status).toBe(200);
+    expect(status()).toEqual(["overdue", "pending"]);
+    vi.setSystemTime(new Date("2026-09-16T12:00:00Z"));
+    expect((await markOverdue(nightly())).status).toBe(200);
+    expect(status()).toEqual(["overdue", "overdue"]);
+  });
+
+  it("the nightly run comes after the day has ended everywhere in the United States", () => {
+    const [minute, hour] = scheduledJobs.find((j) => j.path.endsWith("/overdue-dues"))!.schedule.split(" ").map(Number);
+    // Honolulu is the last, at 10:00 UTC.
+    expect(hour * 60 + minute).toBeGreaterThanOrEqual(10 * 60);
   });
 
   it("an overdue notice goes once to each person who still belongs to the chapter", async () => {

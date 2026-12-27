@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isPastDateKey } from "@/lib/datetime";
+import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import {
   applyProfileVisibility,
   filterPendingInvites,
@@ -88,10 +90,13 @@ export async function GET(request: Request) {
   }
 
   if (includePayments && members.length > 0) {
-    const { data: payments } = await supabase
-      .from("payments")
-      .select("member_id, amount, paid_amount, status, due_date")
-      .eq("org_id", orgId);
+    const [{ data: payments }, timeZone] = await Promise.all([
+      supabase
+        .from("payments")
+        .select("member_id, amount, paid_amount, status, due_date")
+        .eq("org_id", orgId),
+      loadOrgTimeZone(supabase, orgId),
+    ]);
 
     const byMember = new Map<string, {
       amountDue: number;
@@ -109,7 +114,7 @@ export async function GET(request: Request) {
       prev.amountDue += amount;
       prev.amountPaid += paid;
       prev.balance += Math.max(0, amount - paid);
-      if (p.status === "overdue" || (p.status === "pending" && p.due_date && new Date(String(p.due_date)) < new Date())) {
+      if (p.status === "overdue" || (p.status === "pending" && isPastDateKey(p.due_date as string | null, timeZone))) {
         prev.overdue = true;
       }
       byMember.set(mid, prev);
