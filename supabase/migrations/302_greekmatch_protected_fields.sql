@@ -55,17 +55,32 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   );
 $$;
 
-DROP POLICY IF EXISTS "gm_profiles_discover" ON public.greekmatch_profiles;
-CREATE POLICY "gm_profiles_discover" ON public.greekmatch_profiles FOR SELECT
+-- Reading: your own profile, or someone else's that may be shown. Migration 084
+-- merged the two rules of 071 under another name, so every read rule is
+-- replaced rather than one by name. Permissive rules add up: a leftover one
+-- would still show what this one hides.
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN SELECT policyname FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'greekmatch_profiles' AND cmd = 'SELECT' AND permissive = 'PERMISSIVE'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.greekmatch_profiles', pol.policyname);
+  END LOOP;
+END;
+$$;
+CREATE POLICY "gm_profiles_read" ON public.greekmatch_profiles FOR SELECT
   USING (
-    is_active AND NOT paused AND suspended_at IS NULL
-    AND user_id <> auth.uid()
-    AND public.greekmatch_enabled_for(auth.uid())
-    AND public.greekmatch_has_active_profile(auth.uid())
-    AND NOT EXISTS (
-      SELECT 1 FROM public.greekmatch_blocks b
-      WHERE (b.blocker_id = auth.uid() AND b.blocked_id = greekmatch_profiles.user_id)
-         OR (b.blocker_id = greekmatch_profiles.user_id AND b.blocked_id = auth.uid())
+    user_id = (SELECT auth.uid())
+    OR (
+      is_active AND NOT paused AND suspended_at IS NULL
+      AND public.greekmatch_enabled_for((SELECT auth.uid()))
+      AND public.greekmatch_has_active_profile((SELECT auth.uid()))
+      AND NOT EXISTS (
+        SELECT 1 FROM public.greekmatch_blocks b
+        WHERE (b.blocker_id = (SELECT auth.uid()) AND b.blocked_id = greekmatch_profiles.user_id)
+           OR (b.blocker_id = greekmatch_profiles.user_id AND b.blocked_id = (SELECT auth.uid()))
+      )
     )
   );
 

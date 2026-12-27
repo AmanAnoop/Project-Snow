@@ -51,6 +51,7 @@ SELECT throws_ok($$INSERT INTO greekmatch_profiles (user_id, org_id, display_nam
 
 -- ── Moving chapters ──────────────────────────────────────────
 RESET ROLE;
+UPDATE organizations SET settings = '{"platform_modules":{"greekmatch":true}}' WHERE id = 'c301bbbb-0000-0000-0000-000000000000';
 UPDATE org_members SET status = 'removed' WHERE user_id = 'c3010000-0000-0000-0000-000000000002';
 INSERT INTO org_members (org_id, user_id, role, status)
 VALUES ('c301bbbb-0000-0000-0000-000000000000', 'c3010000-0000-0000-0000-000000000002', 'general_member', 'active');
