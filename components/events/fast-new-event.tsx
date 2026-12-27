@@ -13,6 +13,8 @@ import { eventTemplatesForOrgType } from "@/lib/event-templates";
 
 /** What the server sends to start from (GET /api/events/fast). */
 export interface FastStart {
+  /** Whether this chapter can name co-hosts: the server checks its kind and the shared events module. */
+  coHosts?: boolean;
   usualPlace: string | null;
   last: {
     title: string;
@@ -77,9 +79,9 @@ export function FastNewEvent({ orgId, orgType, timeZone, start }: { orgId: strin
   const [offCampus, setOffCampus] = useState<boolean | null>(null);
   const [people, setPeople] = useState("");
   const [extras, setExtras] = useState<Partial<Record<Extra, string>>>({});
-  // Null until the "+ Co-host" chip is tapped. Chapters only: teams and clubs aren't in the directory.
+  // Null until the "+ Co-host" chip is tapped.
   const [coHosts, setCoHosts] = useState<CoHost[] | null>(null);
-  const canCoHost = orgType === "fraternity" || orgType === "sorority";
+  const canCoHost = start.coHosts === true;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Published | null>(null);

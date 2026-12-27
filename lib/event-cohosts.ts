@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { getStoredFeatureFlags, resolveOrgFeatureFlags } from "@/lib/platform-feature-flags";
 
 /**
  * Co-hosts of an event: other chapters on TouseOS, kept in
@@ -12,6 +13,20 @@ const CAN_CO_HOST = ["fraternity", "sorority"];
 
 const ids = z.array(z.string().uuid()).max(MAX_CO_HOSTS);
 
+/**
+ * Whether this chapter can name co-hosts: a fraternity or sorority with the
+ * shared events module (`interchapter`) on, which is what the directory is
+ * part of. Null when that can't be read.
+ */
+export async function coHostsOn(service: SupabaseClient, orgId: string): Promise<boolean | null> {
+  const [flags, org] = await Promise.all([
+    getStoredFeatureFlags(service),
+    service.from("organizations").select("type, settings").eq("id", orgId).maybeSingle(),
+  ]);
+  if (org.error) return null;
+  return Boolean(org.data) && CAN_CO_HOST.includes(String(org.data!.type)) && resolveOrgFeatureFlags(flags, [org.data!.settings]).interchapter === true;
+}
+
 /** Names of the co-hosts, in the order they were picked. Ids that aren't listed chapters are left out. */
 export async function coHostsOf(service: SupabaseClient, value: unknown): Promise<Array<{ id: string; name: string }> | null> {
   const wanted = Array.isArray(value) ? [...new Set(value.map(String))].slice(0, MAX_CO_HOSTS) : [];
@@ -22,7 +37,7 @@ export async function coHostsOf(service: SupabaseClient, value: unknown): Promis
   return wanted.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id)! }));
 }
 
-/** Checks the co-hosts sent with a new event. Only real chapters, never your own. */
+/** Checks the co-hosts sent with a new event, from either form. Only real chapters, never your own, and only where co-hosts are on. */
 export async function readCoHosts(
   service: () => Promise<SupabaseClient>,
   orgId: string,
@@ -34,8 +49,10 @@ export async function readCoHosts(
   const wanted = [...new Set(parsed.data)];
   if (wanted.length === 0) return { ok: true, ids: [] };
   if (wanted.includes(orgId)) return { ok: false, error: "Your own chapter is already the host.", status: 400 };
-  const found = await coHostsOf(await service(), wanted);
-  if (!found) return { ok: false, error: "Couldn't check the co-host. Try again.", status: 503 };
+  const db = await service();
+  const [on, found] = await Promise.all([coHostsOn(db, orgId), coHostsOf(db, wanted)]);
+  if (on === null || !found) return { ok: false, error: "Couldn't check the co-host. Try again.", status: 503 };
+  if (!on) return { ok: false, error: "Co-hosts aren't turned on for this chapter. Remove them, then publish.", status: 403 };
   if (found.length < wanted.length) return { ok: false, error: "That co-host isn't on TouseOS any more. Pick another chapter.", status: 400 };
   return { ok: true, ids: wanted };
 }

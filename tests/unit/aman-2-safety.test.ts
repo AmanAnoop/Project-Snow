@@ -74,7 +74,7 @@ function table(name: string) {
     single: async () => result,
     maybeSingle: async () => {
       if (name === "platform_settings") return { data: { value: state.platform }, error: null };
-      if (name === "organizations") return { data: { settings: state.chapter }, error: null };
+      if (name === "organizations") return { data: { type: "fraternity", settings: state.chapter }, error: null };
       return claim ?? { data: state.existing, error: null };
     },
     then: (done: (value: unknown) => unknown) => Promise.resolve(
@@ -120,6 +120,18 @@ beforeEach(() => {
   });
   told.length = 0;
   blueprint.mockClear();
+});
+
+describe("co-hosts, from either form", () => {
+  const PHI = "77777777-7777-4777-8777-777777777777";
+  it.each([["the fast page", {}], ["the full form", { flow: undefined }]])("%s refuses them with shared events off, and saves the event without them", async (_form, form) => {
+    const refused = await publish({ ...form, coHostOrgIds: [PHI] });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toContain("Co-hosts aren't turned on");
+    expect(state.inserted).toEqual([]);
+    expect((await publish(form)).status).toBe(201);
+    expect("co_host_org_ids" in state.inserted[0]).toBe(false);
+  });
 });
 
 describe("the safety questions", () => {

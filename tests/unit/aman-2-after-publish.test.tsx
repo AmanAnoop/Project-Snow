@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const page = (orgType = "fraternity") => render(<FastNewEvent orgId={ORG} orgType={orgType} timeZone="America/Chicago" start={{ usualPlace: "The house", last: null }} />);
+const page = (coHosts = true) => render(<FastNewEvent orgId={ORG} orgType="fraternity" timeZone="America/Chicago" start={{ usualPlace: "The house", last: null, coHosts }} />);
 async function publishMeeting() {
   page();
   tap("Chapter meeting");
@@ -105,12 +105,18 @@ describe("the co-host chip (#226)", () => {
     expect(sent[0].body.coHostOrgIds).toEqual([PHI]);
   });
 
-  it("sends nothing about co-hosts when none is picked, and isn't offered to a team", async () => {
+  it("sends nothing about co-hosts when none is picked", async () => {
     await publishMeeting();
     expect("coHostOrgIds" in sent[0].body).toBe(false);
-    cleanup();
-    page("club_sports");
+  });
+
+  it("isn't offered with shared events off, and publishing still works", async () => {
+    page(false);
     expect(screen.queryByRole("button", { name: "Co-host" })).toBeNull();
+    tap("Chapter meeting");
+    tap("Publish event");
+    expect(await screen.findByRole("button", { name: /Copy link/ })).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining("/api/interchapter"));
   });
 
   it("says when the chapters don't load, and tries again", async () => {
@@ -125,10 +131,19 @@ describe("the co-host chip (#226)", () => {
 });
 
 describe("checking co-hosts on the server", () => {
-  const service = (rows: Array<{ id: string; name: string }>, error: unknown = null) => {
-    const query = { select: () => query, in: () => query, then: (done: (r: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(done) };
-    return { from: () => query } as unknown as SupabaseClient;
-  };
+  let host: { type: string; on: boolean; platform: boolean };
+  beforeEach(() => { host = { type: "fraternity", on: true, platform: true }; });
+  const service = (rows: Array<{ id: string; name: string }>, error: unknown = null) => ({
+    from: (table: string) => {
+      const one = table === "platform_settings" ? { value: { interchapter: host.platform } } : { type: host.type, settings: { platform_modules: { interchapter: host.on } } };
+      const query = {
+        select: () => query, in: () => query, eq: () => query,
+        maybeSingle: async () => ({ data: error ? null : one, error }),
+        then: (done: (r: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(done),
+      };
+      return query;
+    },
+  }) as unknown as SupabaseClient;
   const phi = [{ id: PHI, name: "Alpha Phi" }];
   const read = (value: unknown, rows = phi, error: unknown = null) => readCoHosts(async () => service(rows, error), ORG, value);
 
@@ -145,6 +160,17 @@ describe("checking co-hosts on the server", () => {
     ["a chapter that isn't listed", [PHI, CHI], 400],
   ])("refuses %s", async (_what, value, status) => {
     expect(await read(value)).toMatchObject({ ok: false, status });
+  });
+
+  it.each([
+    ["a chapter with shared events off", { on: false }],
+    ["shared events off for everyone", { platform: false }],
+    ["a team", { type: "club_sports" }],
+  ])("refuses a co-host from %s, and lets the event through without one", async (_who, change) => {
+    Object.assign(host, change);
+    expect(await read([PHI])).toMatchObject({ ok: false, status: 403 });
+    expect(await read(undefined)).toEqual({ ok: true, ids: [] });
+    expect(await read([])).toEqual({ ok: true, ids: [] });
   });
 
   it("doesn't save a co-host it couldn't check", async () => {
