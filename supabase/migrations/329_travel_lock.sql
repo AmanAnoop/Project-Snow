@@ -86,6 +86,9 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  IF TG_OP = 'UPDATE' AND OLD.status = 'expired' AND NEW.status = 'completed' THEN
+    RAISE EXCEPTION 'This waiver expired. Open its form and sign it again.' USING ERRCODE = '42501';
+  END IF;
   IF NEW.status = 'completed' AND NEW.waiver_type = 'travel_authorization' AND (TG_OP = 'INSERT' OR OLD.status <> 'completed') THEN
     RAISE EXCEPTION 'Open the travel authorization form and sign it.' USING ERRCODE = '42501';
   END IF;
