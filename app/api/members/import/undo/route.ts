@@ -20,7 +20,9 @@ export async function POST(request: Request) {
           ? "Only officers who manage the roster can undo an import."
           : "Could not undo the import. Nothing was changed. Try again.";
     if (!["42501", "22023"].includes(String(error.code))) console.error("[roster import undo] failed", error.message);
-    return NextResponse.json({ error: message }, { status: error.code === "42501" ? 403 : 400 });
+    // Already undone, or past 7 days: asking again can never work, so say so (gone).
+    const gone = error.message.includes("already undone") || error.message.includes("7 days");
+    return NextResponse.json({ error: message, ...(gone ? { gone: true } : {}) }, { status: error.code === "42501" ? 403 : gone ? 409 : 400 });
   }
 
   return NextResponse.json(data);

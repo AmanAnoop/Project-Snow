@@ -42,6 +42,18 @@ export async function requirePermission(
   return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 }
 
+/** Like requirePermission, for work that more than one permission covers: any one of them is enough. */
+export async function requireAnyPermission(
+  supabase: SupabaseClient,
+  orgId: string,
+  permissions: readonly [Permission, ...Permission[]],
+): Promise<NextResponse | null> {
+  const answers = await Promise.all(permissions.map((p) => requirePermission(supabase, orgId, p)));
+  if (answers.includes(null)) return null;
+  // "Couldn't check" comes before "not allowed": one of the checks may have been the yes.
+  return answers.find((a) => a?.status === 503) ?? answers[0];
+}
+
 export async function requireEventPermission(
   supabase: SupabaseClient,
   eventId: string,
