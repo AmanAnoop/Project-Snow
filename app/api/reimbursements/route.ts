@@ -7,6 +7,7 @@ import { requireAnyPermission } from "@/lib/finance-permissions";
 import type { Permission } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { dbError as readError } from "@/lib/api/errors";
+import { uuid } from "@/lib/api/org-route";
 import { receiptPathInOrg } from "@/lib/receipt-access";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import {
@@ -24,6 +25,26 @@ const REVIEW: Permission[] = ["manage_payments", "manage_budget"];
 type Row = Record<string, unknown>;
 const newestFirst = (rows: Row[]) => rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 const BAD_RECEIPT = "That receipt could not be used. Upload the file again.";
+const NOT_SENT = "The request wasn't sent. Try again.";
+
+/**
+ * The request already saved with this key, answered as if it had just been
+ * sent. If it was changed between tries, the first one stands and the person
+ * is told, so nothing they typed is dropped without a word.
+ */
+async function alreadySent(supabase: Awaited<ReturnType<typeof createClient>>, wanted: Row): Promise<Response | null> {
+  const { data, error } = await supabase.from("reimbursements").select("*")
+    .eq("org_id", wanted.org_id).eq("submitted_by", wanted.submitted_by).eq("client_key", wanted.client_key).maybeSingle();
+  if (error) return readError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
+  if (!data) return null;
+  const same = Number(data.amount).toFixed(2) === Number(wanted.amount).toFixed(2)
+    // The screens reuse the first upload for an unchanged receipt, so another path is another receipt.
+    && ["category", "description", "event_id", "budget_line_id", "receipt_url"].every((field) => (data[field] ?? null) === (wanted[field] ?? null));
+  if (same) return NextResponse.json(data, { status: 200 });
+  return NextResponse.json({
+    error: `This was already sent for $${Number(data.amount).toFixed(2)}, before your last change. Check it in your requests.`,
+  }, { status: 409 });
+}
 
 /** Who approved (names) and which budget line, for showing on each row. */
 async function decorate(supabase: Awaited<ReturnType<typeof createClient>>, rows: Row[]): Promise<Row[]> {
@@ -80,6 +101,9 @@ export async function POST(request: Request) {
 
   const body = await request.json();
   const { orgId, amount, category, description, eventId, receiptUrl, budgetLineId } = body;
+  // The same on every try of one request. Older screens don't send it.
+  const key = body.client_key == null ? null : uuid.safeParse(body.client_key);
+  if (key && !key.success) return NextResponse.json({ error: NOT_SENT }, { status: 400 });
   if (!orgId || amount == null || !category || !description) {
     return NextResponse.json({ error: "orgId, amount, category, and description required" }, { status: 400 });
   }
@@ -102,7 +126,7 @@ export async function POST(request: Request) {
     lineId = String(budgetLineId);
   }
 
-  const { data, error } = await supabase.from("reimbursements").insert({
+  const newRequest = {
     org_id: orgId,
     submitted_by: user.id,
     submitted_by_name: profile?.full_name ?? null,
@@ -113,9 +137,15 @@ export async function POST(request: Request) {
     description,
     receipt_url: receiptPath,
     status: "submitted",
-  }).select().single();
+    ...(key ? { client_key: key.data } : {}),
+  };
+  const { data, error } = await supabase.from("reimbursements").insert(newRequest).select().single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // The database keeps one request per key (migration 301), so an earlier try got there first.
+    const sent = key && error.code === "23505" ? await alreadySent(supabase, newRequest) : null;
+    return sent ?? readError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
+  }
 
   await supabase.from("audit_logs").insert({
     org_id: orgId,

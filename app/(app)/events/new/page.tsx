@@ -16,6 +16,9 @@ import { eventTemplatesForOrgType, getEventTemplateById } from "@/lib/event-temp
 import { formatCurrency } from "@/lib/utils";
 import { FastNewEvent, type FastStart } from "@/components/events/fast-new-event";
 
+/** How long /events/new waits to hear which form to show. */
+const FAST_CHECK_MS = 2500;
+
 function FullNewEventPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -505,7 +508,9 @@ function FullNewEventPage() {
 /**
  * /events/new: the fast page when this chapter has `fast_events` and the
  * person can manage events (the server decides), otherwise the full form.
- * "?full=1" always opens the full form.
+ * "?full=1" always opens the full form, and so does a switch check that takes
+ * longer than FAST_CHECK_MS. An answer after that is ignored, so the form never
+ * changes under someone who has started typing.
  */
 export default function NewEventPage() {
   const searchParams = useSearchParams();
@@ -517,13 +522,18 @@ export default function NewEventPage() {
   useEffect(() => {
     if (wantsFull || !orgId) return;
     let current = true;
+    const stalled = setTimeout(() => {
+      if (current) setFast({ orgId, start: null });
+      current = false;
+    }, FAST_CHECK_MS);
     fetch(`/api/events/fast?org_id=${encodeURIComponent(orgId)}`)
       .then((res) => (res.ok ? res.json() : { enabled: false }))
       .then((data: { enabled?: boolean } & Partial<FastStart>) => {
         if (current) setFast({ orgId, start: data.enabled ? { usualPlace: data.usualPlace ?? null, last: data.last ?? null } : null });
       })
-      .catch(() => { if (current) setFast({ orgId, start: null }); });
-    return () => { current = false; };
+      .catch(() => { if (current) setFast({ orgId, start: null }); })
+      .finally(() => clearTimeout(stalled));
+    return () => { current = false; clearTimeout(stalled); };
   }, [orgId, wantsFull]);
 
   if (wantsFull || (!loading && !orgId)) return <FullNewEventPage />;
