@@ -3,9 +3,9 @@ import { collectPages, notifyOnce } from "@/lib/cron-auth";
 import { stageOf } from "@/lib/recruitment";
 
 /**
- * Reminders to follow up with a recruit who has gone quiet: a week with nothing
- * on their timeline, while they have no bid or outcome, then once for each
- * further week. They go to the member assigned as follow-up owner, or, if there
+ * Reminders to follow up with a recruit who has gone quiet: a week since the
+ * latest thing on their timeline or change of stage, while they have no bid or
+ * outcome, then once for each further week. Archived recruits are left out. They go to the member assigned as follow-up owner, or, if there
  * is none who is active, to the recruitment chair (then the president or owner).
  *
  * For a daily scheduled job, run with the service key.
@@ -32,7 +32,7 @@ export async function sendFollowUpReminders(service: SupabaseClient, now = new D
   const leads = (await collectPages<Lead>((first, last) => service
     .from("pnm_leads")
     .select("id, org_id, full_name, stage, status, created_at, stage_changed_at")
-    .lt("created_at", cutoff).order("id").range(first, last))).filter((l) => WAITING.has(stageOf(l)));
+    .lt("created_at", cutoff).is("archived_at", null).order("id").range(first, last))).filter((l) => WAITING.has(stageOf(l)));
 
   let notified = 0;
   for (const orgId of [...new Set(leads.map((l) => l.org_id))]) {
@@ -48,9 +48,10 @@ export async function sendFollowUpReminders(service: SupabaseClient, now = new D
       const ids = batch.map((l) => l.id);
       const events = await collectPages<{ entity_id: string; created_at: string }>((first, last) => service
         .from("activity_events").select("entity_id, created_at")
-        .eq("org_id", orgId).eq("entity_type", "pnm").in("entity_id", ids).gte("created_at", cutoff)
+        .eq("org_id", orgId).eq("entity_type", "pnm").in("entity_id", ids)
         .order("id").range(first, last));
-      const busy = new Set(events.map((e) => e.entity_id));
+      const latest = new Map<string, number>();
+      for (const e of events) latest.set(e.entity_id, Math.max(latest.get(e.entity_id) ?? 0, Date.parse(e.created_at)));
 
       const owners = await collectPages<{ pnm_id: string; member_id: string }>((first, last) => service
         .from("pnm_relationships").select("pnm_id, member_id")
@@ -62,8 +63,7 @@ export async function sendFollowUpReminders(service: SupabaseClient, now = new D
         : [];
 
       for (const lead of batch) {
-        if (busy.has(lead.id)) continue;
-        const since = Math.max(Date.parse(lead.created_at), Date.parse(lead.stage_changed_at ?? lead.created_at));
+        const since = Math.max(Date.parse(lead.created_at), Date.parse(lead.stage_changed_at ?? lead.created_at), latest.get(lead.id) ?? 0);
         const weeks = Math.floor((now.getTime() - since) / (QUIET_DAYS * DAY));
         if (weeks < 1) continue;
         const assigned = profiles.find((p) => p.id === owners.find((o) => o.pnm_id === lead.id)?.member_id)?.user_id;

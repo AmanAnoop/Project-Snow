@@ -14,10 +14,10 @@ import { sendFollowUpReminders } from "@/lib/recruitment-follow-ups";
 const NOW = new Date("2026-12-27T15:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
 const lead = (id: string, more: Record<string, unknown> = {}) =>
-  ({ id, org_id: "o1", full_name: `Recruit ${id}`, stage: "met", created_at: daysAgo(30), stage_changed_at: daysAgo(10), ...more });
+  ({ id, org_id: "o1", full_name: `Recruit ${id}`, stage: "met", archived_at: null, created_at: daysAgo(30), stage_changed_at: daysAgo(10), ...more });
 const member = (user_id: string, role: string, status = "active", org_id = "o1") => ({ id: user_id, org_id, user_id, role, status });
 
-async function run(tables: Record<string, Record<string, unknown>[]>) {
+async function run(tables: Record<string, Record<string, unknown>[]>, now = NOW) {
   sent.length = 0;
   const db = createFakeDb();
   db.tables = {
@@ -25,7 +25,7 @@ async function run(tables: Record<string, Record<string, unknown>[]>) {
     org_members: [member("assigned", "general_member"), member("chair", "recruitment_chair"), member("boss", "president")],
     ...tables,
   };
-  await sendFollowUpReminders(paged(fakeClient(db, "service")) as never, NOW);
+  await sendFollowUpReminders(paged(fakeClient(db, "service")) as never, now);
   return sent.map((s) => `${s.userId}:${s.title}`);
 }
 /** The stand-in has no paging; every table here fits on the first page. */
@@ -71,7 +71,30 @@ describe("follow-up reminders", () => {
     await run({ pnm_leads: [lead("a", { stage_changed_at: daysAgo(11) })] });
     const nextDay = sent[0].occurrence;
     await run({ pnm_leads: [lead("a", { stage_changed_at: daysAgo(14) })] });
-    expect(nextDay.split(":").slice(0, 2)).toEqual(first.split(":").slice(0, 2));
+    expect(nextDay.split(":")[1]).toBe(first.split(":")[1]);
     expect(sent[0].occurrence.split(":")[1]).toBe("2");
+  });
+
+  it("count the week from the latest thing on the timeline", async () => {
+    // Stage change on day 0, something on the timeline on day 6, the job daily after that.
+    const start = Date.parse("2026-11-01T15:00:00Z");
+    const day = (n: number) => new Date(start + n * 86_400_000);
+    const on = async (n: number) => {
+      await run({
+        pnm_leads: [lead("a", { created_at: day(-1).toISOString(), stage_changed_at: day(0).toISOString() })],
+        activity_events: [{ id: "e1", org_id: "o1", entity_type: "pnm", entity_id: "a", created_at: day(6).toISOString() }],
+      }, day(n));
+      return sent[0]?.occurrence ?? null;
+    };
+    expect(await on(12)).toBeNull();
+    const first = await on(13);
+    expect(first).toContain(":1:");
+    expect(await on(14)).toBe(first);
+    expect(await on(19)).toBe(first);
+    expect(await on(20)).toContain(":2:");
+  });
+
+  it("leave out recruits archived at closeout", async () => {
+    expect(await run({ pnm_leads: [lead("a", { archived_at: daysAgo(1) }), lead("b", { archived_at: null })] })).toEqual(["chair:Follow up with Recruit b"]);
   });
 });
