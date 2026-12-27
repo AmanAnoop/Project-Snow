@@ -23,7 +23,7 @@ DECLARE v_org uuid; v_id uuid;
 BEGIN
   SELECT v.org_id INTO v_org FROM public.ride_events v WHERE v.event_id = p_event_id FOR UPDATE;
   IF v_org IS NULL OR NOT public.ride_is_open(p_event_id) OR NOT EXISTS (
-    SELECT 1 WHERE (SELECT auth.uid()) IS NOT NULL AND public.ride_may_drive(v_org, (SELECT auth.uid()))) THEN
+    SELECT 1 WHERE (SELECT auth.uid()) IS NOT NULL AND public.ride_may_drive(v_org, (SELECT auth.uid()), NULL)) THEN
     RAISE EXCEPTION 'You can''t drive for this event.' USING ERRCODE = '42501';
   END IF;
   IF p_confirmed IS NOT TRUE THEN
@@ -143,7 +143,7 @@ BEGIN
   UPDATE public.ride_events v SET match_after = now() + interval '20 seconds'
   WHERE v.event_id = p_event_id AND coalesce(v.match_after, now()) <= now() AND public.ride_switch_on(v.org_id)
     AND EXISTS (SELECT 1 FROM public.ride_requests r WHERE r.event_id = v.event_id AND r.status = 'waiting')
-    AND EXISTS (SELECT 1 FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id)
+    AND EXISTS (SELECT 1 FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id, d.token_hash)
       AND NOT EXISTS (SELECT 1 FROM public.ride_runs n WHERE n.driver_id = d.id AND n.finished_at IS NULL));
   RETURN FOUND;
 END;
