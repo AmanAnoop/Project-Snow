@@ -8,6 +8,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => moneyClient(db),
   createServiceClient: async () => moneyClient(db),
 }));
+// The job makes its own connection.
+vi.mock("@supabase/supabase-js", () => ({ createClient: () => moneyClient(db) }));
 vi.mock("@/lib/notifications", () => ({ createNotification: async () => ({ error: null }) }));
 vi.mock("@/lib/budget-auto-sync", () => ({ triggerBudgetSyncForOrg: async () => {} }));
 vi.mock("@/lib/payments/provider", () => ({ getPaymentProvider: () => provider, loadPaymentProvider: async () => provider }));
@@ -16,7 +18,8 @@ import { openDuesCheckout } from "@/lib/payments/checkout";
 import { comparePayments } from "@/lib/payments/compare";
 import { PretendProvider } from "@/lib/payments/pretend";
 import { settleCheckout } from "@/lib/payments/settle";
-import { GET } from "@/app/api/webhooks/payments-nightly/route";
+import { GET } from "@/app/api/cron/payments-nightly/route";
+import { scheduledJobs } from "@/lib/launch-env";
 
 const service = () => moneyClient(db) as unknown as SupabaseClient;
 /** Late enough that everything made in the test counts as settled. */
@@ -89,20 +92,47 @@ describe("the nightly comparison", () => {
   });
 });
 
-describe("the nightly route", () => {
-  const call = (secret?: string) => GET(new Request("https://t.test/api/webhooks/payments-nightly", { headers: secret ? { authorization: `Bearer ${secret}` } : {} }));
-
-  it("needs the schedule's secret", async () => {
+describe("the nightly job", () => {
+  const call = (secret?: string) => GET(new Request("https://t.test/api/cron/payments-nightly", { headers: secret ? { authorization: `Bearer ${secret}` } : {} }));
+  const runs = () => rows(db, "scheduled_job_runs");
+  const strayPayment = () => provider.addUnknown({ id: "cs_stray", metadata: { orgId: ORG }, createdAt: new Date(Date.now() - 5 * 3600_000).toISOString() });
+  beforeEach(() => {
     vi.stubEnv("CRON_SECRET", "s3cret");
-    expect((await call()).status).toBe(401);
-    expect((await call("wrong")).status).toBe(401);
-    expect((await call("s3cret")).status).toBe(200);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "placeholder");
   });
 
-  it("answers with a failure when a difference could not be written down", async () => {
-    vi.stubEnv("CRON_SECRET", "s3cret");
-    provider.addUnknown({ id: "cs_stray", metadata: { orgId: ORG }, createdAt: new Date(Date.now() - 5 * 3600_000).toISOString() });
+  it("isn't on the schedule yet", () => {
+    expect(scheduledJobs.map((j) => j.path)).not.toContain("/api/cron/payments-nightly");
+  });
+
+  it("needs the schedule's secret, and records nothing without it", async () => {
+    expect((await call()).status).toBe(401);
+    expect((await call("wrong")).status).toBe(401);
+    expect(runs()).toHaveLength(0);
+  });
+
+  it("records each run, makes one task for a difference, and none the second night", async () => {
+    strayPayment();
+    const money = structuredClone(rows(db, "payments"));
+    expect((await call("s3cret")).status).toBe(200);
+    expect(rows(db, "tasks")).toHaveLength(1);
+    expect((await call("s3cret")).status).toBe(200);
+    expect(rows(db, "tasks")).toHaveLength(1);
+    expect(runs().map((r) => [r.job, r.outcome, (r.counts as { found: number }).found])).toEqual([["payments-nightly", "completed", 1], ["payments-nightly", "completed", 1]]);
+    expect(rows(db, "payments")).toEqual(money);
+  });
+
+  it("is a failed run when a difference could not be written down", async () => {
+    strayPayment();
     db.failOn.add("rpc.report_payment_mismatch");
     expect((await call("s3cret")).status).toBe(500);
+    expect(runs()).toMatchObject([{ outcome: "failed", error: "1 of 1 differences could not be written down" }]);
+  });
+
+  it("does nothing while card payments are not set up", async () => {
+    provider = null as never;
+    expect(await (await call("s3cret")).json()).toEqual({ skipped: "Card payments are not set up." });
+    expect(rows(db, "tasks")).toHaveLength(0);
   });
 });
