@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
@@ -33,7 +34,8 @@ export async function POST(
   if (denied) return denied;
 
   if (action === "remove") {
-    await supabase.from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId);
+    const { error } = await supabase.from("sports_travel_roster").delete().eq("trip_id", tripId).eq("member_id", memberId);
+    if (error) return dbError(error, { where: "sports.travel.roster.remove" });
     return NextResponse.json({ ok: true });
   }
 
@@ -47,7 +49,7 @@ export async function POST(
       }, { onConflict: "trip_id,member_id" })
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "sports.travel.roster.add" });
     return NextResponse.json(data);
   }
 
@@ -64,6 +66,7 @@ export async function POST(
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Confirming needs a travel authorization and an emergency contact. The database checks both (migration 329) and says which is missing.
+  if (error) return dbError(error, { where: "sports.travel.roster.update", fallback: "The roster wasn't saved. Try again." });
   return NextResponse.json(data);
 }

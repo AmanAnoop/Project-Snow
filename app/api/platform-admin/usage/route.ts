@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { dbError } from "@/lib/api/errors";
+import { loadPlatformMoney } from "@/lib/finance-totals";
 import { requirePlatformAdmin } from "@/lib/platform-admin-auth";
 
 export async function GET() {
@@ -15,7 +17,7 @@ export async function GET() {
   const [
     orgsRes,
     smsLogsRes,
-    paymentsRes,
+    money,
     photosRes,
     reportsRes,
     suspendedOrgsRes,
@@ -27,7 +29,7 @@ export async function GET() {
       .or("action.eq.sms_sent,action.eq.comms_sms_sent,action.ilike.%twilio%")
       .gte("created_at", sinceIso)
       .limit(500),
-    service.from("payments").select("amount, status, paid_amount").eq("status", "paid"),
+    loadPlatformMoney(service).catch((error: unknown) => ({ error })),
     service.from("photos").select("id", { count: "exact", head: true }),
     service
       .from("audit_logs")
@@ -36,11 +38,9 @@ export async function GET() {
     service.from("organizations").select("id, name, settings"),
   ]);
 
+  if ("error" in money) return dbError(money.error, { where: "platform-admin.usage.money" });
+
   const smsCount = smsLogsRes.data?.length ?? 0;
-  const paymentsVolume = (paymentsRes.data ?? []).reduce(
-    (s, p) => s + Number(p.paid_amount ?? p.amount ?? 0),
-    0,
-  );
 
   const orgs = orgsRes.data ?? [];
   const suspended = (suspendedOrgsRes.data ?? []).filter((o) => {
@@ -57,7 +57,7 @@ export async function GET() {
   return NextResponse.json({
     periodDays: 30,
     smsMessagesLast30Days: smsCount,
-    paymentsVolumeAllTime: paymentsVolume,
+    paymentsVolumeAllTime: money.paymentsReceived,
     photoCount: photosRes.count ?? 0,
     greekmatchReports: reportsRes.count ?? 0,
     organizationsByType: byOrgType,
