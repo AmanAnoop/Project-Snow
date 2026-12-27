@@ -134,7 +134,8 @@ CREATE TABLE IF NOT EXISTS public.ride_requests (
   address text CHECK (char_length(address) <= 300),
   lat double precision CHECK (lat BETWEEN -90 AND 90),
   lng double precision CHECK (lng BETWEEN -180 AND 180),
-  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'assigned', 'arrived', 'picked_up', 'dropped_off', 'cancelled', 'no_show')),
+  -- unfinished: the night ended and nobody ever said how this ride did. It never counts as home.
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'assigned', 'arrived', 'picked_up', 'dropped_off', 'cancelled', 'no_show', 'unfinished')),
   times_passed smallint NOT NULL DEFAULT 0 CHECK (times_passed >= 0),
   front_at timestamptz,
   front_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -150,7 +151,7 @@ CREATE TABLE IF NOT EXISTS public.ride_requests (
   FOREIGN KEY (event_id, run_id) REFERENCES public.ride_runs(event_id, id),
   -- With the map down a typed address has no point yet, and still gets a ride.
   CHECK (num_nonnulls(lat, lng) IN (0, 2) AND (lat IS NULL OR address IS NOT NULL)),
-  CHECK (status IN ('waiting', 'cancelled', 'no_show') OR (run_id IS NOT NULL AND drop_order IS NOT NULL)),
+  CHECK (status IN ('waiting', 'cancelled', 'no_show', 'unfinished') OR (run_id IS NOT NULL AND drop_order IS NOT NULL)),
   CHECK (status <> 'waiting' OR (run_id IS NULL AND address IS NOT NULL)),
   UNIQUE (run_id, drop_order)
 );
@@ -159,9 +160,10 @@ CREATE INDEX IF NOT EXISTS idx_ride_requests_run ON public.ride_requests(event_i
 CREATE INDEX IF NOT EXISTS idx_ride_requests_link ON public.ride_requests(link_id);
 CREATE INDEX IF NOT EXISTS idx_ride_requests_user ON public.ride_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_ride_requests_front_by ON public.ride_requests(front_by);
--- One open ride for each phone. A helper can ask for several people with theirs.
+-- One open ride for each phone in an event, also when a helper asked with it. Someone without a phone of their own is
+-- asked for without a number, so a helper is never held to one.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ride_requests_open_phone ON public.ride_requests(event_id, phone)
-  WHERE status IN ('waiting', 'assigned', 'arrived', 'picked_up') AND NOT for_someone_else;
+  WHERE phone IS NOT NULL AND status IN ('waiting', 'assigned', 'arrived', 'picked_up');
 
 DO $$
 DECLARE t text;
@@ -177,7 +179,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.ride_requests_forget_address()
 RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
-  IF NEW.status IN ('dropped_off', 'cancelled') THEN
+  IF NEW.status IN ('dropped_off', 'cancelled', 'unfinished') THEN
     NEW.address := NULL; NEW.lat := NULL; NEW.lng := NULL;
     NEW.ended_at := coalesce(NEW.ended_at, now());
   END IF;
@@ -193,6 +195,20 @@ CREATE OR REPLACE FUNCTION public.ride_switch_on(p_org_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.platform_settings s WHERE s.key = 'feature_flags' AND s.value -> 'safe_rides' = 'true'::jsonb)
     AND EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = p_org_id AND o.settings #> '{platform_modules,safe_rides}' = 'true'::jsonb);
+$$;
+
+-- A member may drive while they are on the roster and in good standing with it. An outside driver goes by the officer's
+-- yes alone. Asked again each time a car is chosen, because someone can leave the roster during the night.
+-- This is about driving only: who may ride is never looked at.
+CREATE OR REPLACE FUNCTION public.ride_may_drive(p_org_id uuid, p_user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT p_user_id IS NULL OR EXISTS (SELECT 1 FROM public.org_members m WHERE m.org_id = p_org_id AND m.user_id = p_user_id AND public.is_seat_eligible_status(m.status::text));
+$$;
+
+-- How many wrong codes came from one place in this window (counted by take_rate_limit, 321). Looking adds none.
+CREATE OR REPLACE FUNCTION public.ride_wrong_codes(p_key text)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce((SELECT r.hits FROM public.rate_limits r WHERE r.key = p_key AND r.resets_at > clock_timestamp()), 0);
 $$;
 
 CREATE OR REPLACE FUNCTION public.ride_event_ends(p_event_id uuid)
@@ -231,12 +247,29 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     WHERE r.event_id = p_event_id AND m.user_id = p_user_id AND m.status <> 'removed')
   SELECT f.event_id, f.link_id, r.org_id, e.title, r.pickup_address, r.pickup_lat, r.pickup_lng, r.officer_phone,
     r.last_call_at IS NOT NULL OR now() >= public.ride_event_ends(r.event_id) - interval '30 minutes',
-    (SELECT max(d.seats)::integer FROM public.ride_drivers d WHERE d.event_id = r.event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL)
+    (SELECT max(d.seats)::integer FROM public.ride_drivers d WHERE d.event_id = r.event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(r.org_id, d.user_id))
   FROM found f JOIN public.ride_events r ON r.event_id = f.event_id JOIN public.events e ON e.id = r.event_id
   WHERE public.ride_is_open(f.event_id) LIMIT 1;
 $$;
 
 -- The phone makes its own token, so asking again after a lost answer finds the same ride.
+-- The ride this phone's key already asked for, when it is the same in every detail. With other details it is refused with
+-- its own code, so nobody is told that a new address was taken when the first one was.
+CREATE OR REPLACE FUNCTION public.ride_same_request(p_event_id uuid, p_token_hash text, p_name text, p_phone text, p_for_someone_else boolean, p_group_size integer, p_address text, p_lat double precision, p_lng double precision)
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE r public.ride_requests;
+BEGIN
+  SELECT * INTO r FROM public.ride_requests q WHERE q.token_hash = p_token_hash;
+  IF r.id IS NULL THEN RETURN NULL; END IF;
+  -- One that is over only tells how it ended.
+  IF r.status IN ('waiting', 'assigned', 'arrived', 'picked_up', 'no_show') AND (r.event_id, r.rider_name, r.phone, r.for_someone_else, r.group_size::integer, r.address, r.lat, r.lng)
+    IS DISTINCT FROM (p_event_id, btrim(p_name), p_phone, coalesce(p_for_someone_else, false), p_group_size, btrim(p_address), p_lat, p_lng) THEN
+    RAISE EXCEPTION 'You already asked for a ride. Keep it, or cancel it to change it.' USING ERRCODE = 'RD409';
+  END IF;
+  RETURN r.id;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.ride_request(p_event_id uuid, p_link_id uuid, p_user_id uuid, p_token_hash text, p_name text, p_phone text,
   p_for_someone_else boolean, p_group_size integer, p_address text, p_lat double precision, p_lng double precision)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -244,8 +277,11 @@ DECLARE
   v_id uuid;
   v_limit integer;
 BEGIN
-  SELECT r.id INTO v_id FROM public.ride_requests r WHERE r.token_hash = p_token_hash;
+  v_id := public.ride_same_request(p_event_id, p_token_hash, p_name, p_phone, p_for_someone_else, p_group_size, p_address, p_lat, p_lng);
   IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+  IF p_phone IS NULL AND NOT coalesce(p_for_someone_else, false) THEN
+    RAISE EXCEPTION 'Enter a phone number, so we can reach you.' USING ERRCODE = 'P0001';
+  END IF;
   IF NOT public.ride_is_open(p_event_id) THEN
     RAISE EXCEPTION 'Rides are closed for this event. Call the officer or use another way home.' USING ERRCODE = 'P0001';
   END IF;
@@ -262,9 +298,10 @@ BEGIN
   RETURN v_id;
 EXCEPTION WHEN unique_violation THEN
   -- The same request twice at once, or another open ride for this number. Nothing about that ride is said.
-  SELECT r.id INTO v_id FROM public.ride_requests r WHERE r.token_hash = p_token_hash;
+  v_id := public.ride_same_request(p_event_id, p_token_hash, p_name, p_phone, p_for_someone_else, p_group_size, p_address, p_lat, p_lng);
   IF v_id IS NOT NULL THEN RETURN v_id; END IF;
-  RAISE EXCEPTION 'There is already a ride open for this number. Open it on the phone that asked, or ask an officer.' USING ERRCODE = 'P0001';
+  RAISE EXCEPTION '%', CASE WHEN p_for_someone_else THEN 'There is already a ride open for this number. If they have no phone of their own, leave the number empty.'
+    ELSE 'There is already a ride open for this number. Open it on the phone that asked, or ask an officer.' END USING ERRCODE = 'P0001';
 END;
 $$;
 
@@ -272,7 +309,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.ride_status(p_token_hash text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object(
-    'request_id', r.id, 'event_id', r.event_id, 'org_id', v.org_id, 'event_title', e.title, 'status', r.status, 'name', r.rider_name, 'group_size', r.group_size,
+    'request_id', r.id, 'event_id', r.event_id, 'org_id', v.org_id, 'event_title', e.title, 'status', r.status, 'name', r.rider_name, 'group_size', r.group_size, 'address', r.address,
     'requested_at', r.requested_at, 'arrived_at', r.arrived_at, 'pickup_address', v.pickup_address, 'officer_phone', v.officer_phone,
     'last_call', v.last_call_at IS NOT NULL OR now() >= public.ride_event_ends(v.event_id) - interval '30 minutes',
     'driver', CASE WHEN r.status IN ('assigned', 'arrived', 'picked_up') THEN jsonb_build_object('name', d.first_name, 'car', d.car, 'phone', d.phone, 'back_at', d.back_at) END,
@@ -282,7 +319,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       'riders_ahead', (SELECT coalesce(sum(o.group_size), 0) FROM public.ride_requests o WHERE o.event_id = r.event_id AND o.status = 'waiting'
         AND (o.front_at IS NULL, o.requested_at, o.id) < (r.front_at IS NULL, r.requested_at, r.id)),
       'cars', (SELECT coalesce(jsonb_agg(jsonb_build_object('seats', c.seats, 'back_at', c.back_at)), '[]') FROM public.ride_drivers c
-        WHERE c.event_id = r.event_id AND c.approved_at IS NOT NULL AND c.confirmed_at IS NOT NULL AND c.on_duty AND c.ended_at IS NULL)) END)
+        WHERE c.event_id = r.event_id AND c.approved_at IS NOT NULL AND c.confirmed_at IS NOT NULL AND c.on_duty AND c.ended_at IS NULL AND public.ride_may_drive(v.org_id, c.user_id))) END)
   FROM public.ride_requests r JOIN public.ride_events v ON v.event_id = r.event_id JOIN public.events e ON e.id = r.event_id
   LEFT JOIN public.ride_runs n ON n.id = r.run_id LEFT JOIN public.ride_drivers d ON d.id = n.driver_id
   WHERE r.token_hash = p_token_hash AND public.ride_switch_on(v.org_id);
@@ -331,7 +368,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
         'times_passed', r.times_passed, 'front', r.front_at IS NOT NULL) ORDER BY r.requested_at, r.id), '[]')
       FROM public.ride_requests r WHERE r.event_id = v.event_id AND r.status = 'waiting'),
     'cars', (SELECT coalesce(jsonb_agg(jsonb_build_object('driver_id', d.id, 'seats', d.seats, 'back_at', d.back_at) ORDER BY d.back_at NULLS FIRST, d.id), '[]')
-      FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL
+      FROM public.ride_drivers d WHERE d.event_id = v.event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id)
         AND NOT EXISTS (SELECT 1 FROM public.ride_runs n WHERE n.driver_id = d.id AND n.finished_at IS NULL)))
   FROM public.ride_events v WHERE v.event_id = p_event_id AND public.ride_switch_on(v.org_id);
 $$;
@@ -350,7 +387,7 @@ BEGIN
   SELECT v.org_id INTO v_org FROM public.ride_events v WHERE v.event_id = p_event_id FOR UPDATE;
   IF v_org IS NULL OR NOT public.ride_switch_on(v_org) OR coalesce(cardinality(p_requests), 0) = 0 THEN RETURN NULL; END IF;
   SELECT d.seats INTO v_seats FROM public.ride_drivers d
-  WHERE d.id = p_driver_id AND d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL
+  WHERE d.id = p_driver_id AND d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.confirmed_at IS NOT NULL AND d.on_duty AND d.ended_at IS NULL AND public.ride_may_drive(v_org, d.user_id)
     AND NOT EXISTS (SELECT 1 FROM public.ride_runs n WHERE n.driver_id = d.id AND n.finished_at IS NULL)
   FOR UPDATE;
   IF v_seats IS NULL THEN RETURN NULL; END IF;
@@ -374,7 +411,7 @@ RETURNS public.ride_drivers LANGUAGE sql STABLE SECURITY DEFINER SET search_path
   SELECT d.* FROM public.ride_drivers d JOIN public.ride_events v ON v.event_id = d.event_id
   WHERE CASE WHEN p_token_hash IS NOT NULL THEN d.token_hash = p_token_hash
       ELSE d.event_id = p_event_id AND d.user_id = (SELECT auth.uid())
-        AND EXISTS (SELECT 1 FROM public.org_members m WHERE m.org_id = v.org_id AND m.user_id = d.user_id AND public.is_seat_eligible_status(m.status::text)) END
+        AND public.ride_may_drive(v.org_id, d.user_id) END
     AND public.ride_switch_on(v.org_id);
 $$;
 
@@ -563,7 +600,7 @@ BEGIN
   END LOOP;
 END $$;
 -- The server, after it has hashed what the phone sent.
-GRANT EXECUTE ON FUNCTION public.ride_open(text, text, uuid, uuid), public.ride_status(text), public.ride_cancel(text), public.ride_rejoin(text),
+GRANT EXECUTE ON FUNCTION public.ride_open(text, text, uuid, uuid), public.ride_wrong_codes(text), public.ride_status(text), public.ride_cancel(text), public.ride_rejoin(text),
   public.ride_request(uuid, uuid, uuid, text, text, text, boolean, integer, text, double precision, double precision),
   public.ride_dispatch_input(uuid), public.ride_reserve_run(uuid, uuid, uuid[], uuid[]) TO service_role;
 -- A signed-in driver, and the server for an outside driver's phone.

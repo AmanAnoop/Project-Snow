@@ -6,7 +6,7 @@ import type { RiderView } from "@/lib/rides/rider-view";
 
 const TOKEN = "t".repeat(43);
 const OPEN = { eventTitle: "Formal", pickup: "1 Fraternity Row", lat: 30.6, lng: -96.3, officerPhone: "+15550100001", lastCall: false, mostSeats: 4, you: null };
-const RIDE: RiderView = { status: "waiting", eventTitle: "Formal", pickup: "1 Fraternity Row", name: "Sam", groupSize: 1, arrivedAt: null, officerPhone: "+15550100001", lastCall: false, waitMinutes: 20, carFits: true, driver: null, stopsBefore: null };
+const RIDE: RiderView = { status: "waiting", eventTitle: "Formal", pickup: "1 Fraternity Row", name: "Sam", groupSize: 1, address: "200 Main St, Bryan, Texas", arrivedAt: null, officerPhone: "+15550100001", lastCall: false, waitMinutes: 20, carFits: true, driver: null, stopsBefore: null };
 type Answer = { status?: number; body?: unknown };
 let answers: Record<string, (body: Record<string, unknown>) => Answer>;
 let calls: Array<{ path: string; body: Record<string, unknown> }>;
@@ -55,17 +55,14 @@ describe("getting a ride", () => {
     await screen.findByLabelText("Where to?");
     expect(calls.map((c) => c.path)).toEqual(["open"]);
   });
-  it("tapping twice, or again after a lost answer, asks for one ride", async () => {
-    let lost = true;
-    answers.request = () => { if (lost) { lost = false; throw new TypeError("Failed to fetch"); } return { status: 201, body: {} }; };
+  it("tapping twice asks for one ride", async () => {
     render(<RiderApp />);
     await fill();
-    fireEvent.click(screen.getByRole("button", { name: "Get me home" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("connection");
-    fireEvent.click(screen.getByRole("button", { name: "Get me home" }));
+    const button = screen.getByRole("button", { name: "Get me home" });
+    fireEvent.click(button);
+    fireEvent.click(button);
     await screen.findByText("You're in line");
-    const [first, second] = asked("request");
-    expect(second.ride).toBe(first.ride);
+    expect(asked("request")).toHaveLength(1);
   });
   it("takes a typed address when the map is down", async () => {
     answers.places = () => ({ body: { places: [], mapDown: true } });
@@ -124,6 +121,105 @@ describe("getting a ride", () => {
   });
 });
 
+describe("when the answer gets lost", () => {
+  const NONE: Answer = { status: 404, body: { error: "We couldn't find that ride." } };
+  const lose = () => { throw new TypeError("Failed to fetch"); };
+  const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const lostAfterTaken = async () => {
+    answers.request = lose;
+    render(<RiderApp />);
+    await fill();
+    tap("Get me home");
+    await screen.findByText("We have your ride");
+  };
+  it("a ride that was taken is shown with where it goes, before anything can be edited", async () => {
+    await lostAfterTaken();
+    expect(screen.getByText("Going to 200 Main St, Bryan, Texas")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Get me home" })).toBeNull();
+    tap("Keep this ride");
+    expect(await screen.findByText("You're in line")).toBeTruthy();
+    expect(asked("request")).toHaveLength(1);
+  });
+  it("cancelling it first lets them change the address, with a new key", async () => {
+    await lostAfterTaken();
+    tap("Cancel it and change something");
+    const where = await screen.findByLabelText("Where to?") as HTMLInputElement;
+    await waitFor(() => expect(screen.getByRole("button", { name: "Get me home" })).toBeTruthy());
+    expect(where.value).toBe("200 Main St, Bryan, Texas");
+    fireEvent.change(where, { target: { value: "9 Oak Ave" } });
+    answers.request = () => ({ status: 201, body: {} });
+    answers.status = () => ({ body: { ...RIDE, address: "9 Oak Ave" } });
+    tap("Get me home");
+    expect(await screen.findByText("Going to 9 Oak Ave")).toBeTruthy();
+    const [first, second] = asked("request");
+    expect(second).toMatchObject({ address: "9 Oak Ave" });
+    expect(second.ride).not.toBe(first.ride);
+    expect(asked("act")).toEqual([{ ride: first.ride, action: "cancel" }]);
+  });
+  it("one that never arrived goes back to the form, and an edit that finds the first one after all doesn't pass for it", async () => {
+    answers.request = lose;
+    answers.status = () => NONE;
+    render(<RiderApp />);
+    await fill();
+    tap("Get me home");
+    expect(await screen.findByText(/didn't reach us/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Where to?"), { target: { value: "9 Oak Ave" } });
+    // The first one was only slow. The server refuses the edit under the same key.
+    answers.request = () => ({ status: 409, body: { error: "You already asked for a ride.", already: true } });
+    answers.status = () => ({ body: RIDE });
+    tap("Get me home");
+    await screen.findByText("We have your ride");
+    expect(screen.getByText("Going to 200 Main St, Bryan, Texas")).toBeTruthy();
+    expect(asked("request")[1].ride).toBe(asked("request")[0].ride);
+  });
+  it.each([["the page was closed while asking", "200 Main St, Bryan, Texas"], ["the address was typed with the map down", "12 Elm, the blue house"]])("finds the ride again after a reload when %s", async (_what, address) => {
+    answers.places = () => ({ body: { places: [], mapDown: true } });
+    answers.request = lose;
+    answers.status = lose;
+    const { unmount } = render(<RiderApp />);
+    fireEvent.change(await screen.findByLabelText("Where to?"), { target: { value: address } });
+    fireEvent.change(screen.getByLabelText("Your first name"), { target: { value: "Sam" } });
+    fireEvent.change(screen.getByLabelText("Your phone"), { target: { value: "555 010 0010" } });
+    tap("Get me home");
+    await screen.findByText(/No connection yet/);
+    unmount();
+    answers.status = () => ({ body: { ...RIDE, address } });
+    render(<RiderApp />);
+    expect(await screen.findByText(`Going to ${address}`)).toBeTruthy();
+    tap("Keep this ride");
+    expect(await screen.findByText("You're in line")).toBeTruthy();
+    expect(asked("request")).toHaveLength(1);
+    expect(asked("status").every((b) => b.ride === asked("request")[0].ride)).toBe(true);
+  });
+  it("a plain no isn't a lost answer", async () => {
+    answers.request = () => ({ status: 400, body: { error: "Enter a phone number with its area code." } });
+    render(<RiderApp />);
+    await fill();
+    tap("Get me home");
+    expect((await screen.findByRole("alert")).textContent).toContain("area code");
+    expect(asked("status")).toEqual([]);
+    expect(JSON.parse(localStorage.getItem("touse-ride")!).pending).toBeNull();
+  });
+});
+
+describe("a helper with a ride of their own", () => {
+  it("asks for a friend without a phone, and sees both rides", async () => {
+    render(<RiderApp />);
+    await fill();
+    fireEvent.click(screen.getByRole("button", { name: "Get me home" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for someone else too" }));
+    expect((await screen.findByLabelText("Their first name") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Their first name"), { target: { value: "Kim" } });
+    fireEvent.change(screen.getByLabelText("Where to?"), { target: { value: "9 Oak Ave" } });
+    fireEvent.click(screen.getByRole("button", { name: "Get me home" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Kim", pressed: true }));
+    expect(screen.getByRole("button", { name: "Sam", pressed: false })).toBeTruthy();
+    const [mine, theirs] = asked("request");
+    expect(theirs).toMatchObject({ forSomeoneElse: true, name: "Kim", phone: "" });
+    expect(theirs.ride).not.toBe(mine.ride);
+  });
+});
+
 describe("the same phone later", () => {
   it("remembers the person, and forgets them on Not you", async () => {
     const { unmount } = render(<RiderApp />);
@@ -141,7 +237,7 @@ describe("the same phone later", () => {
     expect((screen.getByLabelText("Where to?") as HTMLInputElement).value).toBe("");
   });
   it("comes back to an open ride without a link", async () => {
-    localStorage.setItem("touse-ride", JSON.stringify({ ride: "r".repeat(43) }));
+    localStorage.setItem("touse-ride", JSON.stringify({ rides: [{ ride: "r".repeat(43), name: "Sam" }] }));
     window.history.replaceState(null, "", "/ride");
     render(<RiderApp />);
     expect(await screen.findByText("You're in line")).toBeTruthy();
@@ -150,7 +246,7 @@ describe("the same phone later", () => {
 
 describe("the status screen", () => {
   const show = async (over: Partial<RiderView>) => {
-    localStorage.setItem("touse-ride", JSON.stringify({ ride: "r".repeat(43) }));
+    localStorage.setItem("touse-ride", JSON.stringify({ rides: [{ ride: "r".repeat(43), name: "Sam" }] }));
     answers.status = () => ({ body: { ...RIDE, ...over } });
     render(<RiderApp />);
     await screen.findByRole("status");
