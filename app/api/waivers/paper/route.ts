@@ -20,8 +20,8 @@ export const POST = orgRoute(
     form: z.object({ org_id: uuid, member_id: uuid, waiver_type: z.enum(TYPES), file: z.instanceof(Blob), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
     resolveOrgId: async ({ form }) => form.org_id,
   },
-  async ({ supabase, user, orgId, role, form }) => {
-    const denied = await denyWaiverRecording(supabase, orgId, role);
+  async ({ supabase, user, orgId, form }) => {
+    const denied = await denyWaiverRecording(supabase, orgId);
     if (denied) return denied;
     const ext = EXT[form.file.type];
     if (!ext) return jsonError("Use a photo (JPEG, PNG or WebP) or a PDF.", 400);

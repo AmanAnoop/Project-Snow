@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       .eq("user_id", user.id)
       .maybeSingle();
     if (!isSelf.data) {
-      const denied = await denyWaiverRecording(supabase, orgId, role);
+      const denied = await denyWaiverRecording(supabase, orgId);
       if (denied) return denied;
       // Only the player signs. An officer records a paper copy, with its file, through /api/waivers/paper.
       return NextResponse.json({ error: "Only the player can sign this waiver. To record a paper copy, add a photo or scan of it." }, { status: 400 });

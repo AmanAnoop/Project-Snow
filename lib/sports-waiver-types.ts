@@ -11,9 +11,6 @@ export const SPORTS_WAIVER_TYPES = [
   { key: "university_recreation", label: "University recreation form", required: true },
 ] as const;
 
-/** Roles that record a paper copy for a player, next to anyone with "Manage waivers". */
-export const WAIVER_RECORDING_ROLES = ["owner", "president", "vice_president", "treasurer", "secretary", "risk_manager", "captain", "coach"] as const;
-
 /** How a completed waiver came to be. An older one doesn't say. */
 export function waiverSourceLabel(waiver: { source?: string | null; recorded_by_name?: string | null }): string {
   if (waiver.source === "member") return "Signed by the player";

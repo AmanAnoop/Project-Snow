@@ -13,7 +13,6 @@ import {
 import {
   REQUIRED_SPORTS_WAIVER_KEYS,
   SPORTS_WAIVER_TYPES,
-  WAIVER_RECORDING_ROLES,
   waiverSourceLabel,
   waiverTypeLabel,
 } from "@/lib/sports-waiver-types";
@@ -28,10 +27,10 @@ interface FormRow {
 
 export function WaiversClient() {
   const supabase = createClient();
-  const { orgId, userId, role } = useOrg();
+  const { orgId, userId } = useOrg();
   const { can } = usePermissions();
   const canManageForms = can("manage_documents");
-  const canRecord = (WAIVER_RECORDING_ROLES as readonly string[]).includes(role) || can("manage_waivers");
+  const canRecord = can("record_waivers") || can("manage_waivers");
   const [myMemberId, setMyMemberId] = useState<string | null>(null);
   const [members, setMembers] = useState<Array<Record<string, unknown>>>([]);
   const [waivers, setWaivers] = useState<Array<Record<string, unknown>>>([]);

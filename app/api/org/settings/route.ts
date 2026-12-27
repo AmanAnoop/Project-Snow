@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
+import type { Permission } from "@/lib/permissions";
 import { colorsForOrgStorage } from "@/lib/chapter-theme";
 import { getGreekOrgById } from "@/lib/greek-letter-orgs";
 import { getProductId } from "@/lib/org-product";
@@ -15,12 +16,9 @@ import {
 /**
  * Chapter settings use the shared manage_org_settings permission, the same
  * check as the database policy (migration 105). The invite code and the
- * reimbursement limit keep their own narrower checks below.
+ * reimbursement limit have narrower permissions of their own (migration 372),
+ * and the database holds both lines too (063 and 095).
  */
-/** Roles that may replace the invite code. Matches `is_org_admin`. */
-const INVITE_CODE_ROLES = ["owner", "president", "advisor"];
-/** Roles that may change the reimbursement limit (migration 095). */
-const LIMIT_ROLES = ["owner", "president"];
 const LIMIT_KEY = "reimbursement_exec_threshold";
 
 /** Letters and digits that are hard to mistake for one another. */
@@ -39,6 +37,12 @@ function chapterOwnedSettings(patch: unknown): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(patch).filter(([key]) => !key.startsWith("platform_") && key !== "stripe_connect"),
   );
+}
+
+/** Null when they may. "Couldn't check" is passed on as it is, never as a no. */
+async function refusal(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, permission: Permission, why: string) {
+  const denied = await requirePermission(supabase, orgId, permission);
+  return denied?.status === 403 ? NextResponse.json({ error: why }, { status: 403 }) : denied;
 }
 
 async function membershipRole(
@@ -127,7 +131,6 @@ export async function PATCH(request: Request) {
 
   const denied = await requirePermission(supabase, orgId, "manage_org_settings");
   if (denied) return denied;
-  const role = await membershipRole(supabase, user.id, orgId);
 
   const { data: existing } = await supabase
     .from("organizations")
@@ -142,14 +145,14 @@ export async function PATCH(request: Request) {
   const safePatch = chapterOwnedSettings(settingsPatch);
 
   if (regenerateInviteCode) {
-    if (!INVITE_CODE_ROLES.includes(role)) {
-      return NextResponse.json({ error: "Only the owner, president or advisor can change the invite code." }, { status: 403 });
-    }
+    const refused = await refusal(supabase, orgId, "change_invite_code", "Only the owner, president or advisor can change the invite code.");
+    if (refused) return refused;
     updates.invite_code = newInviteCode();
   }
 
-  if (LIMIT_KEY in safePatch && safePatch[LIMIT_KEY] !== prevSettings[LIMIT_KEY] && !LIMIT_ROLES.includes(role)) {
-    return NextResponse.json({ error: "Only the owner or president can change the reimbursement limit." }, { status: 403 });
+  if (LIMIT_KEY in safePatch && safePatch[LIMIT_KEY] !== prevSettings[LIMIT_KEY]) {
+    const refused = await refusal(supabase, orgId, "change_reimbursement_limit", "Only the owner or president can change the reimbursement limit.");
+    if (refused) return refused;
   }
 
   if (Object.keys(safePatch).length > 0) {
