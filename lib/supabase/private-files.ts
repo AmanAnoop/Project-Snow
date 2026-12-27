@@ -41,10 +41,13 @@ function isCleanPath(path: string): boolean {
   return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-/** The path inside the bucket, from a saved path or an older saved link. Null when it is neither. */
+/** The path inside the bucket, from a saved path or an older saved link. Null when it is neither. Reads what `stored_file_path` in the database (migration 325) reads. */
 export function privateFilePath(bucket: PrivateBucket, stored: string | null | undefined): string | null {
   let path = stored?.trim() ?? "";
   if (/^https?:\/\//i.test(path)) {
+    // An address that climbs or hides a separator is refused before the browser's rules tidy it. The database does the same.
+    const raw = path.split(/[?#]/)[0];
+    if (/[\\\u0000-\u001f]/.test(path) || raw.split("/").some((part) => /^(?:\.|%2e){1,2}$/i.test(part))) return null;
     try {
       const match = new URL(path).pathname.match(/^\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/);
       if (!match || match[1] !== bucket) return null;
@@ -52,7 +55,8 @@ export function privateFilePath(bucket: PrivateBucket, stored: string | null | u
     } catch {
       return null;
     }
-  } else if (path.startsWith(`storage:${bucket}/`)) {
+  } else if (path.startsWith("storage:")) {
+    if (!path.startsWith(`storage:${bucket}/`)) return null;
     path = path.slice(`storage:${bucket}/`.length);
   }
   return path && isCleanPath(path) ? path : null;
@@ -66,6 +70,12 @@ function belongsTo(path: string, bucket: PrivateBucket, owner: FileOwner): boole
   }
   const folder = parts[0] === "travel" || parts[0] === "event-covers" ? 1 : 0;
   return parts.length > folder + 1 && Boolean(owner.orgId) && parts[folder] === owner.orgId;
+}
+
+/** The path of a stored file, when it is this owner's. Null otherwise. Use it to check a path before saving it. */
+export function privatePathOf(bucket: PrivateBucket, stored: string | null | undefined, owner: FileOwner): string | null {
+  const path = privateFilePath(bucket, stored);
+  return path && belongsTo(path, bucket, owner) ? path : null;
 }
 
 type CanView = boolean | (() => boolean | Promise<boolean>);
@@ -93,8 +103,8 @@ export async function createPrivateFileLink(
   options: LinkOptions & { stored: string | null | undefined },
 ): Promise<{ ok: true; url: string } | Failure> {
   if (!(await allowed(options.canView))) return { ok: false, error: "You don't have permission to open this file.", status: 403 };
-  const path = privateFilePath(options.bucket, options.stored);
-  if (!path || !belongsTo(path, options.bucket, options.owner)) return NOT_FOUND;
+  const path = privatePathOf(options.bucket, options.stored, options.owner);
+  if (!path) return NOT_FOUND;
   const { data, error } = await supabase.storage.from(options.bucket).createSignedUrl(path, lifetime(options.expiresInSeconds));
   if (error || !data?.signedUrl) {
     console.error("[files] link failed", options.bucket, error?.message);
@@ -109,10 +119,7 @@ export async function createPrivateFileLinks(
   options: LinkOptions & { stored: Array<string | null | undefined> },
 ): Promise<Array<string | null>> {
   if (!(await allowed(options.canView))) return options.stored.map(() => null);
-  const paths = options.stored.map((stored) => {
-    const path = privateFilePath(options.bucket, stored);
-    return path && belongsTo(path, options.bucket, options.owner) ? path : null;
-  });
+  const paths = options.stored.map((stored) => privatePathOf(options.bucket, stored, options.owner));
   const wanted = [...new Set(paths.filter((p): p is string => p !== null))];
   if (wanted.length === 0) return paths.map(() => null);
   const { data, error } = await supabase.storage.from(options.bucket).createSignedUrls(wanted, lifetime(options.expiresInSeconds));
