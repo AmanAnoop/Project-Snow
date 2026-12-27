@@ -1,8 +1,9 @@
+import { dbError } from "@/lib/api/errors";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAnyPermission, requirePermission } from "@/lib/api-org-role";
 import { getProductId } from "@/lib/org-product";
-import { getPointsEligibilityMin } from "@/lib/attendance-points";
+import { loadTeamEligibility } from "@/lib/sports-eligibility-load";
 import { computeTravelReadiness } from "@/lib/sports-travel-readiness";
 
 export async function GET(
@@ -39,37 +40,17 @@ export async function GET(
 
   if (error || !trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
 
-  const [costsRes, rosterRes, membersRes, waiversRes, pointsRes, pointsMin, tripChargeRes, mineRes] = await Promise.all([
+  const [costsRes, rosterRes, team, tripChargeRes, mineRes] = await Promise.all([
     supabase.from("sports_trip_costs").select("*").eq("trip_id", tripId),
     supabase.from("sports_travel_roster").select("*, member_profiles(id, full_name, membership_status, payment_status, attendance_rate, is_unavailable)").eq("trip_id", tripId),
-    supabase.from("member_profiles").select("id, full_name, membership_status, payment_status, attendance_rate, is_unavailable").eq("org_id", orgId).eq("membership_status", "active"),
-    supabase.from("sports_waivers").select("member_id, waiver_type, status").eq("org_id", orgId).eq("status", "completed"),
-    supabase.from("member_point_entries").select("member_id, points, entry_type").eq("org_id", orgId),
-    getPointsEligibilityMin(supabase, orgId),
+    loadTeamEligibility(supabase, orgId).catch((e: unknown) => ({ failed: e })),
     supabase.from("payment_items").select("id").eq("org_id", orgId).eq("trip_id", tripId).maybeSingle(),
     supabase.from("member_profiles").select("id").eq("org_id", orgId).eq("user_id", user.id).maybeSingle(),
   ]);
   const myMemberId = mineRes.data?.id as string | undefined;
 
-  const pointsByMember = new Map<string, number>();
-  for (const row of pointsRes.data ?? []) {
-    const mid = String(row.member_id);
-    const pts = Number(row.points ?? 0);
-    const delta = row.entry_type === "deduction" ? -pts : pts;
-    pointsByMember.set(mid, (pointsByMember.get(mid) ?? 0) + delta);
-  }
-
-  const waiversByMember = new Map<string, string[]>();
-  for (const w of waiversRes.data ?? []) {
-    const mid = String(w.member_id);
-    if (!waiversByMember.has(mid)) waiversByMember.set(mid, []);
-    waiversByMember.get(mid)!.push(String(w.waiver_type));
-  }
-
-  const members = (membersRes.data ?? []).map((mem) => ({
-    ...mem,
-    completedWaiverTypes: waiversByMember.get(String(mem.id)) ?? [],
-  }));
+  if ("failed" in team) return dbError(team.failed, { where: "travel.eligibility", fallback: "Couldn't load the trip. Try again." });
+  const { players: members, pointsMin } = team;
 
   const roster = rosterRes.data ?? [];
   const rosterPaidCount = roster.filter((r) => String(r.payment_status ?? "") === "paid").length;
@@ -81,16 +62,7 @@ export async function GET(
     hotelAssignedCount: roster.filter((r) => r.hotel_assignment).length,
     rosterPaidCount,
     tripFeesPushed: Boolean(tripChargeRes.data?.id),
-    members: members.map((mem) => ({
-      id: String(mem.id),
-      full_name: String(mem.full_name),
-      membership_status: String(mem.membership_status),
-      payment_status: String(mem.payment_status),
-      attendance_rate: Number(mem.attendance_rate ?? 0),
-      is_unavailable: Boolean(mem.is_unavailable),
-      completedWaiverTypes: waiversByMember.get(String(mem.id)) ?? [],
-      pointsTotal: pointsByMember.get(String(mem.id)) ?? 0,
-    })),
+    members,
     pointsMin,
   });
 
@@ -115,7 +87,7 @@ export async function GET(
     trip,
     costs: costsRes.data ?? [],
     roster,
-    availableMembers: members,
+    availableMembers: members.map(({ eligible: _eligible, issues: _issues, pointsTotal: _points, ...m }) => m),
     readiness,
   });
 }

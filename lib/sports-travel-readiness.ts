@@ -1,6 +1,6 @@
 import { hasItinerary } from "@/lib/itinerary-legs";
 
-import { assessMemberEligibility, type EligibilityIssue } from "@/lib/sports-eligibility";
+import { assessTeamMember, type EligibilityIssue } from "@/lib/sports-eligibility";
 
 export interface TravelReadinessInput {
   trip: {
@@ -36,18 +36,7 @@ export interface TravelReadinessResult {
 export function computeTravelReadiness(input: TravelReadinessInput): TravelReadinessResult {
   const ineligiblePlayers = input.members
     .map((m) => {
-      const { eligible, issues } = assessMemberEligibility(
-        {
-          membershipStatus: m.membership_status,
-          paymentStatus: m.payment_status,
-          attendanceRate: Number(m.attendance_rate ?? 0),
-          isUnavailable: m.is_unavailable,
-          completedWaiverTypes: m.completedWaiverTypes,
-          pointsTotal: m.pointsTotal,
-          pointsMin: input.pointsMin,
-        },
-        { requireTravelWaiver: true, requirePoints: input.pointsMin != null && input.pointsMin > 0 },
-      );
+      const { eligible, issues } = assessTeamMember(m, input.pointsMin);
       return eligible ? null : { memberId: m.id, name: m.full_name, issues };
     })
     .filter(Boolean) as TravelReadinessResult["ineligiblePlayers"];

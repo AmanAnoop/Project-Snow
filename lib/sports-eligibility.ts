@@ -57,6 +57,25 @@ export function assessMemberEligibility(
   return { eligible: issues.length === 0, issues };
 }
 
+/** The team's rule. The roster, travel and lineup screens all go through this. */
+export function assessTeamMember(
+  m: { membership_status: string; payment_status: string; attendance_rate: number; is_unavailable?: boolean; completedWaiverTypes: string[]; pointsTotal?: number },
+  pointsMin?: number,
+): { eligible: boolean; issues: EligibilityIssue[] } {
+  return assessMemberEligibility(
+    {
+      membershipStatus: m.membership_status,
+      paymentStatus: m.payment_status,
+      attendanceRate: Number(m.attendance_rate ?? 0),
+      isUnavailable: m.is_unavailable,
+      completedWaiverTypes: m.completedWaiverTypes,
+      pointsTotal: m.pointsTotal,
+      pointsMin,
+    },
+    { requireTravelWaiver: true, requirePoints: pointsMin != null && pointsMin > 0 },
+  );
+}
+
 export function eligibilityIssueLabel(issue: EligibilityIssue): string {
   const map: Record<EligibilityIssue, string> = {
     unavailable: "Unavailable",
