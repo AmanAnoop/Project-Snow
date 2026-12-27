@@ -22,6 +22,7 @@ import { UploadList } from "@/components/uploads/upload-list";
 import { useOrg } from "@/hooks/use-org";
 import { useUploads } from "@/hooks/use-uploads";
 import { mutate } from "@/lib/client/mutate";
+import { preparePhoto } from "@/lib/client/prepare-photo";
 import { sendWithProgress } from "@/lib/client/upload";
 import { orgTerms } from "@/lib/terminology";
 import { DoNotPostPanel } from "@/components/social/do-not-post-panel";
@@ -54,7 +55,7 @@ function SocialPageContent() {
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [generatedCaption, setGeneratedCaption] = useState("");
   const [generatingCaption, setGeneratingCaption] = useState(false);
-  const uploads = useUploads<{ orgId: string; albumId: string }>({ kind: "photo", send: sendPhoto });
+  const uploads = useUploads<{ orgId: string; albumId: string }>({ kind: "photo", prepare: preparePhoto, send: sendPhoto });
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [peopleOf, setPeopleOf] = useState<Photo | null>(null);
@@ -288,7 +289,7 @@ function SocialPageContent() {
         ref={fileRef}
         type="file"
         multiple
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="hidden"
         onChange={(e) => {
           if (e.target.files?.length) void uploadPhotos(e.target.files);

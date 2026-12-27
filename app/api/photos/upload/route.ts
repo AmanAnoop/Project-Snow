@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
+import { withoutPhotoDetails } from "@/lib/photo-details";
 import { refusalFor, uploadType } from "@/lib/upload-rules";
 import { canUploadPhotos, getOrgPhotoPermissions } from "@/lib/photo-permissions";
 
@@ -43,7 +44,10 @@ export async function POST(request: Request) {
 
   const name = file instanceof File ? file.name : "upload.jpg";
   const path = `${orgId}/${user.id}/${Date.now()}-${name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
+  // Where it was taken stays out of the stored file, whichever app or browser sent it.
+  const clean = withoutPhotoDetails(new Uint8Array(await file.arrayBuffer()));
+  if (!clean) return NextResponse.json({ error: "This photo is damaged. Open it on your device, save a copy and try that one." }, { status: 400 });
+  const buffer = Buffer.from(clean);
 
   const { data: stored, error } = await supabase.storage.from("photos").upload(path, buffer, {
     contentType: mime,
