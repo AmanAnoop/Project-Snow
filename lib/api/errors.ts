@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { plainError } from "@/lib/api/plain-error";
 
 /**
@@ -14,6 +14,15 @@ export function logError(where: string, error: unknown): void {
   console.error(`[api] ${where}`, { code: e.code, message: e.message, hint: e.hint });
 }
 
+/** Once the person has their answer, so nobody waits for it. */
+function tellStaff(where: string, error: unknown): void {
+  try {
+    after(async () => (await import("@/lib/observability/server-errors")).reportServerError(where, error));
+  } catch {
+    // Not inside a request, such as in a test. The log above has it.
+  }
+}
+
 /**
  * The one way a route answers when the database refuses or fails: the detail
  * goes to the log and the person gets a plain sentence.
@@ -27,5 +36,7 @@ export function logError(where: string, error: unknown): void {
 export function dbError(error: unknown, options: { where: string; fallback?: string }): NextResponse {
   logError(options.where, error);
   const { message, status } = plainError(error, options.fallback);
+  // A refusal or a missing field is the person's to fix. Anything else is ours, so staff hear about it.
+  if (status >= 500) tellStaff(options.where, error);
   return NextResponse.json({ error: message }, { status });
 }
