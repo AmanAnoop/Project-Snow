@@ -21,7 +21,7 @@ interface Player {
   position: string | null;
   attendance_rate: number;
   jersey_number: string | null;
-  is_injured: boolean;
+  is_unavailable: boolean;
 }
 
 export default function CoachesPage() {
@@ -132,7 +132,7 @@ export default function CoachesPage() {
 
   const positions = [...new Set(players.map((p) => p.position).filter(Boolean))];
   const avgAttendance = players.length > 0 ? Math.round(players.reduce((s, p) => s + p.attendance_rate, 0) / players.length) : 0;
-  const injured = players.filter((p) => p.is_injured);
+  const unavailable = players.filter((p) => p.is_unavailable);
 
   return (
     <div className="ds-page-stack">
@@ -150,7 +150,7 @@ export default function CoachesPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard title="Active players" value={players.length} icon={<Users size={18} />} />
         <StatCard title="Avg attendance" value={`${avgAttendance}%`} deltaType={avgAttendance >= 80 ? "up" : "down"} icon={<BarChart2 size={18} />} />
-        <StatCard title="Injured" value={injured.length} deltaType={injured.length > 0 ? "down" : "neutral"} icon={<Trophy size={18} />} />
+        <StatCard title="Unavailable" value={unavailable.length} deltaType={unavailable.length > 0 ? "down" : "neutral"} icon={<Trophy size={18} />} />
         <StatCard title="Positions" value={positions.length} icon={<Target size={18} />} />
       </div>
 
@@ -250,7 +250,7 @@ export default function CoachesPage() {
                       <span className={`text-[10px] font-bold ${player.attendance_rate >= 80 ? "text-green-600" : "text-yellow-600"}`}>
                         {player.attendance_rate}%
                       </span>
-                      {player.is_injured && <span className="text-[10px] text-red-500">INJ</span>}
+                      {player.is_unavailable && <span className="text-[10px] text-red-500">Unavailable</span>}
                     </div>
                   ))}
                 </div>

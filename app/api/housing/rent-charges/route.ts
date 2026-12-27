@@ -3,13 +3,13 @@ import { z } from "zod";
 import { orgRoute, uuid, jsonError } from "@/lib/api/org-route";
 import { createHousingRentCharges } from "@/lib/housing-rent";
 import { validateTerm } from "@/lib/housing-charges";
-import { canManageHousing } from "@/lib/housing-access";
 
 const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /**
  * Generate a semester's rent charges from room assignments (one per assignment
  * per month, or one per semester). `preview: true` returns the plan only.
+ * Posting rent charges members, so it takes manage_payments, which no seat can hold.
  */
 export const POST = orgRoute(
   {
@@ -18,9 +18,9 @@ export const POST = orgRoute(
       term: z.object({ start: dateKey, end: dateKey, label: z.string().trim().min(1).max(60) }),
       preview: z.boolean().optional(),
     }),
+    permission: "manage_payments",
   },
-  async ({ supabase, user, orgId, role, body }) => {
-    if (!canManageHousing(role)) return jsonError("Only housing and finance officers can post rent.", 403);
+  async ({ supabase, user, orgId, body }) => {
     const invalid = validateTerm(body.term);
     if (invalid) return jsonError(invalid, 400);
 

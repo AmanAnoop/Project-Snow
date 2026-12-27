@@ -277,7 +277,7 @@ export default function PaymentsPage() {
             }
           >
             {loading ? (
-              <PaymentList payments={[]} loading />
+              <PaymentList payments={[]} loading timeZone={orgTimeZone} />
             ) : (
               <MemberDuesTable
                 rows={buildMemberDuesRows(members, visiblePayments, paymentPlans, orgTimeZone)}
@@ -312,7 +312,7 @@ export default function PaymentsPage() {
               )}
               {outstanding > 0 && nextUnpaid && stripeCheckoutEnabled && (
                 <Button variant="accent" className="mt-4 w-full sm:w-auto" onClick={() => payWithCard(nextUnpaid)}>
-                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)) + lateFeeDue(nextUnpaid))}
+                  Pay {formatCurrency(Math.max(0, Number(nextUnpaid.amount) - Number(nextUnpaid.paid_amount)) + lateFeeDue(nextUnpaid, orgTimeZone))}
                 </Button>
               )}
             </section>
@@ -322,11 +322,12 @@ export default function PaymentsPage() {
 
           <Section title="Charges">
             {loading ? (
-              <PaymentList payments={[]} loading />
+              <PaymentList payments={[]} loading timeZone={orgTimeZone} />
             ) : visiblePayments.length === 0 ? (
               <EmptyState title="You have no charges" description="When your chapter bills you, it shows up here." />
             ) : (
               <PaymentList
+                timeZone={orgTimeZone}
                 ownView
                 payments={visiblePayments}
                 stripeCheckoutEnabled={stripeCheckoutEnabled}
@@ -429,6 +430,7 @@ export default function PaymentsPage() {
 
 
       <PaymentDetailModal
+        timeZone={orgTimeZone}
         cardsOn={cards ? cards.canPay : undefined}
         open={Boolean(selectedPayment)}
         onClose={() => setSelectedPayment(null)}

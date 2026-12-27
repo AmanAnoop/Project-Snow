@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ownChapterOff } from "@/app/api/interchapter/module-off";
 import { createClient } from "@/lib/supabase/server";
 import { interchapterThreadId } from "@/lib/interchapter-thread";
 
@@ -13,18 +14,23 @@ export async function GET(request: Request) {
   if (!orgId || !partnerOrgId) {
     return NextResponse.json({ error: "org_id and partner_org_id required" }, { status: 400 });
   }
+  const off = await ownChapterOff(supabase, user.id, orgId);
+  if (off) return off;
 
   const tid = interchapterThreadId(orgId, partnerOrgId);
 
+  // What either of the two sent; the database decides who may read it.
   const { data, error } = await supabase
     .from("messages")
     .select("*")
     .eq("thread_id", tid)
-    .order("created_at", { ascending: true })
+    .eq("audience", "interchapter")
+    .in("org_id", [orgId, partnerOrgId])
+    .order("created_at", { ascending: false })
     .limit(100);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data ?? []);
+  return NextResponse.json((data ?? []).reverse());
 }
 
 export async function POST(request: Request) {
@@ -36,6 +42,8 @@ export async function POST(request: Request) {
   if (!orgId || !partnerOrgId || !body?.trim()) {
     return NextResponse.json({ error: "orgId, partnerOrgId, and body required" }, { status: 400 });
   }
+  const off = await ownChapterOff(supabase, user.id, orgId);
+  if (off) return off;
 
   const { data: membership } = await supabase
     .from("org_members")

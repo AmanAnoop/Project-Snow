@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { logError } from "@/lib/api/errors";
 import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
-import { canManageStripeConnect } from "@/lib/finance-access";
-import { requires } from "@/lib/finance-permissions";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import {
   createConnectOnboardingLink,
@@ -16,8 +14,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 const NOT_SET_UP = "Card payments are not set up on TouseOS yet. You can still charge dues and log cash or checks.";
 const NO_ANSWER = "Stripe didn't answer. Try again in a minute.";
 
+/** view_payments belongs to the finance officers and the advisor, who set this up, and no seat can hold it. */
 export const GET = orgRoute(
-  { query: z.object({ org_id: uuid }), authorize: (ctx) => canManageStripeConnect(ctx.role) && requires("view_payments")(ctx) },
+  { query: z.object({ org_id: uuid }), permission: "view_payments" },
   async ({ orgId }) => {
     await ensurePlatformSecretsLoaded();
     if (!isStripeConnectEnabled()) return jsonError(NOT_SET_UP, 503, { enabled: false });
@@ -44,7 +43,7 @@ export const GET = orgRoute(
 
 /** Opens Stripe's own form for the chapter's own account, making the account first if there is none. */
 export const POST = orgRoute(
-  { body: z.object({ orgId: uuid }), authorize: (ctx) => canManageStripeConnect(ctx.role) && requires("view_payments")(ctx) },
+  { body: z.object({ orgId: uuid }), permission: "view_payments" },
   async ({ request, user, orgId }) => {
     await ensurePlatformSecretsLoaded();
     if (!isStripeConnectEnabled()) return jsonError(NOT_SET_UP, 503);
