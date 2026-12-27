@@ -16,6 +16,7 @@ import {
   type NotificationPreferences,
 } from "@/lib/notification-preferences";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
+import { useSignOut } from "@/hooks/use-sign-out";
 
 export type AccountSection = "security" | "notifications" | "orgs";
 
@@ -34,6 +35,8 @@ export function AccountSettings({ section }: { section: AccountSection }) {
   const [channels, setChannels] = useState({ email: true, sms: true, push: false });
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const push = usePushNotifications();
+  const signOutHere = useSignOut();
+  const [signingOut, setSigningOut] = useState(false);
 
   const [orgMemberships, setOrgMemberships] = useState<Array<{
     id: string; role: string; status: string; joined_at: string;
@@ -192,10 +195,10 @@ export function AccountSettings({ section }: { section: AccountSection }) {
 
           <Card className="border-red-200 dark:border-red-900">
             <CardHeader title="Security" icon={<Shield size={16} className="text-red-500" />} />
-            <p className="text-sm text-muted-foreground mb-3">Sign out from all devices for extra security.</p>
-            <Button variant="secondary" onClick={async () => {
-              await supabase.auth.signOut({ scope: "global" });
-              window.location.href = "/login";
+            <p className="text-sm text-muted-foreground mb-3">Signs you out and stops alerts on every device, this one included.</p>
+            <Button variant="secondary" loading={signingOut} onClick={async () => {
+              setSigningOut(true);
+              if (!(await signOutHere("/login", { everywhere: true }))) setSigningOut(false);
             }}>Sign out all devices</Button>
           </Card>
         </div>
