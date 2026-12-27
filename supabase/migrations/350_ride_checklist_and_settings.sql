@@ -11,7 +11,7 @@ DECLARE
 BEGIN
   IF public.ride_is_open(p_event_id) AND EXISTS (
     SELECT 1 FROM public.ride_drivers d JOIN public.ride_events v ON v.event_id = d.event_id
-    WHERE d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id)) THEN
+    WHERE d.event_id = p_event_id AND d.approved_at IS NOT NULL AND d.ended_at IS NULL AND public.ride_may_drive(v.org_id, d.user_id, d.token_hash)) THEN
     UPDATE public.risk_checklist_items i SET done = true, proof_note = v_note, completed_by = (SELECT auth.uid()), completed_at = now()
     FROM public.risk_checklists c
     WHERE c.id = i.checklist_id AND c.event_id = p_event_id AND c.template_model AND i.key = 'transportation' AND NOT i.done AND coalesce(btrim(i.proof_note), '') IN ('', v_note);
