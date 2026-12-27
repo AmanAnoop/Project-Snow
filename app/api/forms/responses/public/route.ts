@@ -49,7 +49,7 @@ export const POST = publicRoute(
     const supabase = await createServiceClient();
     const { data: form, error: formError } = await supabase
       .from("forms")
-      .select("id, org_id, fields, due_date, organizations(timezone)")
+      .select("id, org_id, version, fields, due_date, organizations(timezone)")
       .eq("share_token", token)
       .maybeSingle();
     if (formError) throw formError;
@@ -68,6 +68,8 @@ export const POST = publicRoute(
       .from("form_responses")
       .insert({
         form_id: form.id,
+        // The answers were checked against this version's questions.
+        form_version: form.version,
         member_id: null,
         responses: {
           ...checked.answers,
@@ -79,6 +81,7 @@ export const POST = publicRoute(
       })
       .select("id, submitted_at")
       .single();
+    if (error?.code === "PT409") return jsonError("This form just changed. Reload the page to see what is new.", 409);
     if (error) throw error;
 
     // Anonymous submitter: the audit row has no actor, so the server writes it.

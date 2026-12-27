@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ClipboardList } from "lucide-react";
 import toast from "react-hot-toast";
+import { SignedFormView, type SignedForm } from "@/components/forms/signed-form-view";
 import { SignaturePad } from "@/components/forms/signature-pad";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { groupFieldsByPage, isFieldVisible } from "@/lib/form-conditions";
@@ -30,6 +31,7 @@ interface FormTemplate {
   fields: FormField[];
   is_required: boolean;
   due_date?: string | null;
+  version?: number;
 }
 
 export default function FillFormPage() {
@@ -42,6 +44,7 @@ export default function FillFormPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
+  const [signed, setSigned] = useState<SignedForm | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -50,13 +53,14 @@ export default function FillFormPage() {
       setLoading(false);
       return;
     }
-    const { form: f, alreadySubmitted: submitted } = await res.json();
+    const { form: f, alreadySubmitted: submitted, signed: last } = await res.json();
     if (!f) {
       setLoading(false);
       return;
     }
     setForm(f as FormTemplate);
     setAlreadySubmitted(Boolean(submitted));
+    setSigned((last ?? null) as SignedForm | null);
     setLoading(false);
   }, [formId]);
 
@@ -127,6 +131,7 @@ export default function FillFormPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         formId: form.id,
+        formVersion: form.version,
         responses: answers,
         signature,
       }),
@@ -172,6 +177,7 @@ export default function FillFormPage() {
           <p className="font-semibold">Already submitted</p>
           <p className="text-sm text-muted-foreground mt-1">You have already completed &quot;{form.title}&quot;.</p>
         </Card>
+        {signed && <SignedFormView signed={signed} changedSince={form.version !== undefined && signed.version !== form.version} />}
       </div>
     );
   }
@@ -185,6 +191,12 @@ export default function FillFormPage() {
         title={form.title}
         description={form.description ?? "Complete all required fields and submit."}
       />
+      {signed && !signed.current && (
+        <Card className="space-y-3">
+          <p className="text-sm">This form changed after you signed it. Read it again and sign the new version. What you signed before is kept.</p>
+          <details><summary className="text-sm cursor-pointer">See what you signed before</summary><div className="mt-3"><SignedFormView signed={signed} changedSince /></div></details>
+        </Card>
+      )}
       {form.due_date && (
         <p className={`text-sm ${isPastDateKey(form.due_date.slice(0, 10), orgTimeZone) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
           {isPastDateKey(form.due_date.slice(0, 10), orgTimeZone) ? "Overdue — was due " : "Due "}

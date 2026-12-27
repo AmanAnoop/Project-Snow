@@ -8,6 +8,12 @@ import { fetchAllRows } from "@/lib/supabase/paging";
 import { csvRow } from "@/lib/csv";
 import { FORM_MANAGERS, responsesCsvRows } from "@/lib/form-signers";
 
+interface FormVersion {
+  version: number;
+  title: string;
+  fields: Array<{ id: string; label: string; type?: string }>;
+}
+
 interface AnswerRow {
   id: string;
   form_id: string;
@@ -15,6 +21,8 @@ interface AnswerRow {
   responses: Record<string, unknown> | null;
   signature: string | null;
   submitted_at: string | null;
+  form_version: number | null;
+  superseded_at: string | null;
   member_profiles: { full_name?: string; email?: string } | { full_name?: string; email?: string }[] | null;
 }
 
@@ -47,12 +55,17 @@ export async function GET(request: Request) {
 
     const { data, error } = await fetchAllRows<AnswerRow>(() => supabase
       .from("form_responses")
-      .select("id, form_id, member_id, responses, signature, submitted_at, member_profiles(full_name, email)")
+      .select("id, form_id, member_id, responses, signature, submitted_at, form_version, superseded_at, member_profiles(full_name, email)")
       .eq("form_id", formId));
     if (error) return dbError(error, { where: "forms.responses.GET" });
 
+    // Each answer is shown with the questions as they were when it was given.
+    const { data: versions, error: versionsError } = await fetchAllRows<FormVersion>(() => supabase
+      .from("form_versions").select("version, title, fields").eq("form_id", formId), { key: "version" });
+    if (versionsError) return dbError(versionsError, { where: "forms.responses.versions" });
+
     if (!exportCsv) {
-      return NextResponse.json({ responses: data });
+      return NextResponse.json({ responses: data, versions });
     }
 
     // Exports are for officers (members only ever see their own response anyway).
@@ -64,15 +77,17 @@ export async function GET(request: Request) {
     if (all.error) return dbError(all.error, { where: "forms.responses.export", fallback: "Couldn't make the file. Try again." });
     if (data.length < (all.count ?? 0)) return hiddenAnswer();
 
-    const fields = (form.fields as Array<{ id: string; label: string; type?: string }>) ?? [];
     const table = responsesCsvRows({
-      fields,
+      fields: (form.fields as FormVersion["fields"]) ?? [],
+      versions,
       responses: data.map((row) => {
         const mp = [row.member_profiles].flat()[0];
         return {
           responses: row.responses ?? {},
           signature: row.signature,
           submitted_at: row.submitted_at,
+          form_version: row.form_version,
+          superseded_at: row.superseded_at,
           member_name: mp?.full_name ?? "",
           member_email: mp?.email ?? "",
         };
@@ -105,8 +120,10 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { formId, responses, signature } = body as {
+  const { formId, formVersion, responses, signature } = body as {
     formId: string;
+    /** The version on the person's screen. If the form changed since, they are asked to reload. */
+    formVersion?: number;
     responses: Record<string, string | boolean>;
     signature?: string;
   };
@@ -134,6 +151,8 @@ export async function POST(request: Request) {
     .select("id")
     .eq("form_id", formId)
     .eq("member_id", member.id)
+    .is("superseded_at", null)
+    .limit(1)
     .maybeSingle();
 
   if (existing) {
@@ -147,10 +166,12 @@ export async function POST(request: Request) {
       member_id: member.id,
       responses,
       signature: signature ?? null,
+      form_version: Number.isInteger(formVersion) ? formVersion : null,
     })
     .select()
     .single();
 
+  if (error?.code === "PT409") return NextResponse.json({ error: error.message, changed: true }, { status: 409 });
   if (error) return dbError(error, { where: "forms.responses.POST", fallback: "Your answers weren't saved. Try again." });
 
   const completed = (member.forms_completed ?? 0) + 1;

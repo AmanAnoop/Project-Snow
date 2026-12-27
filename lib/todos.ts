@@ -367,7 +367,8 @@ export async function getMemberTodos(
           .from("form_responses")
           .select("form_id")
           .eq("member_id", memberId)
-          .in("form_id", forms.map((f) => f.id));
+          .in("form_id", forms.map((f) => f.id))
+          .is("superseded_at", null);
         const signed = new Set((done ?? []).map((d) => String(d.form_id)));
         input.eventForms = [
           ...(input.eventForms ?? []),
@@ -408,7 +409,8 @@ export async function getMemberTodos(
           .from("form_responses")
           .select("form_id")
           .eq("member_id", memberId)
-          .in("form_id", trips.map((t) => t.waiver_form_id));
+          .in("form_id", trips.map((t) => t.waiver_form_id))
+          .is("superseded_at", null);
         const done = new Set((signed ?? []).map((s) => String(s.form_id)));
         input.eventForms = [
           ...(input.eventForms ?? []),

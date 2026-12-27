@@ -37,7 +37,7 @@ export async function loadFormSigners(
   const [members, responses, going, event] = await Promise.all([
     fetchAllRows<MemberRow>(() => supabase.from("member_profiles").select("id, full_name, user_id, membership_status").eq("org_id", orgId)),
     fetchAllRows<{ id: string; member_id: string | null; submitted_at: string | null }>(() =>
-      service.from("form_responses").select("id, member_id, submitted_at").eq("form_id", formId)),
+      service.from("form_responses").select("id, member_id, submitted_at").eq("form_id", formId).is("superseded_at", null)),
     form.event_id
       ? fetchAllRows<{ id: string; member_id: string | null }>(() =>
         supabase.from("event_rsvps").select("id, member_id").eq("event_id", form.event_id).eq("status", "going"))
