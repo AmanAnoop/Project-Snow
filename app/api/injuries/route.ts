@@ -2,9 +2,8 @@ import { normalizeInjurySeverity } from "@/lib/injury-guidance";
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/api/errors";
 import { createClient } from "@/lib/supabase/server";
-import { requireAnyPermission } from "@/lib/api-org-role";
+import { requirePermission } from "@/lib/api-org-role";
 
-const INJURY_PERMISSIONS = ["view_injuries", "manage_injuries"] as const;
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -17,7 +16,7 @@ export async function POST(request: Request) {
     description, actionTaken, trainerReferred, returnToPlayDate,
   } = body;
 
-  const denied = await requireAnyPermission(supabase, orgId, INJURY_PERMISSIONS);
+  const denied = await requirePermission(supabase, orgId, "manage_injuries");
   if (denied) return denied;
 
   const { data, error } = await supabase.from("sports_injuries").insert({
@@ -38,8 +37,7 @@ export async function POST(request: Request) {
 
   if (error) return dbError(error, { where: "injuries.POST" });
 
-  await supabase.from("member_profiles").update({ is_injured: true }).eq("id", memberId);
-
+  // The roster's "Unavailable" follows the open reports by itself (migration 328).
   return NextResponse.json({ injury: data }, { status: 201 });
 }
 
@@ -58,7 +56,7 @@ export async function PATCH(request: Request) {
 
   if (!injury) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const denied = await requireAnyPermission(supabase, injury.org_id, INJURY_PERMISSIONS);
+  const denied = await requirePermission(supabase, injury.org_id, "manage_injuries");
   if (denied) return denied;
 
   const updates: Record<string, unknown> = {};
@@ -74,18 +72,6 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return dbError(error, { where: "injuries.PATCH" });
-
-  if (isCleared) {
-    const { count } = await supabase
-      .from("sports_injuries")
-      .select("id", { count: "exact", head: true })
-      .eq("member_id", injury.member_id)
-      .eq("is_cleared", false);
-
-    if ((count ?? 0) === 0) {
-      await supabase.from("member_profiles").update({ is_injured: false }).eq("id", injury.member_id);
-    }
-  }
 
   return NextResponse.json({ injury: data });
 }
