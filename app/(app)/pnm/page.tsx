@@ -16,6 +16,7 @@ import {
   PNM_STAGES, STAGE_COLOR, STAGE_LABEL, recruitmentNumbers, stageOf, type PnmStage,
 } from "@/lib/recruitment";
 import { BidVotesPanel } from "@/components/pnm/bid-votes-panel";
+import { QuickAddSheet } from "@/components/pnm/quick-add-sheet";
 import type { PnmAttendance } from "@/app/api/pnm/attendance/route";
 import { PnmVotingPanel } from "@/components/pnm/voting-panel";
 import { ProfileEnrichmentPanel } from "@/components/pnm/profile-enrichment-panel";
@@ -50,6 +51,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [tab, setTab] = useState("pipeline");
   const [addOpen, setAddOpen] = useState(false);
+  const [quickOn, setQuickOn] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [textBody, setTextBody] = useState("");
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
@@ -78,6 +81,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
     if (!orgId) return;
     loadLeads(orgId);
     (async () => {
+      const quick = await fetch(`/api/pnm/quick-add?org_id=${encodeURIComponent(orgId)}`);
+      setQuickOn(quick.ok && (await quick.json().catch(() => null))?.on === true);
       const orgRes = await fetch(`/api/org/settings?org_id=${encodeURIComponent(orgId)}`);
       if (orgRes.ok) {
         const { org } = await orgRes.json();
@@ -191,7 +196,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
             >
               Mass text
             </Button>
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => (quickOn ? setQuickOpen(true) : setAddOpen(true))}>
               Add PNM
             </Button>
           </div>
@@ -372,6 +377,16 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       )}
 
       {/* Add PNM modal */}
+      {orgId && (
+        <QuickAddSheet
+          orgId={orgId}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          onAdded={() => loadLeads(orgId)}
+          onMore={() => { setQuickOpen(false); setAddOpen(true); }}
+        />
+      )}
+
       <Modal
         open={addOpen}
         onClose={() => setAddOpen(false)}
