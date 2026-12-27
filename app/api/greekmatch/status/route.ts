@@ -16,7 +16,8 @@ export async function GET(request: Request) {
   if (!orgId) return off;
 
   const member = await supabase.from("org_members").select("status").eq("org_id", orgId).eq("user_id", user.id).maybeSingle();
-  if (member.error || !member.data || ["removed", "pending_invite", "suspended"].includes(String(member.data.status))) return off;
+  // The same membership a save needs.
+  if (member.error || member.data?.status !== "active") return off;
 
   const service = await createServiceClient();
   const [platform, org] = await Promise.all([

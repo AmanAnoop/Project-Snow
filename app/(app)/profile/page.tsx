@@ -136,6 +136,8 @@ export default function ProfilePage() {
         })));
       }
 
+      setSavedChapter(String(gmRes.data?.org_id ?? "") || null);
+
       if (gmRes.data) {
         setGmSection({
           optedIn: true,
@@ -250,7 +252,8 @@ export default function ProfilePage() {
   async function saveGreekMatch() {
     if (!userId) return;
     setSaving(true);
-    const currentOrg = orgRoles.find((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+    // The chapter being viewed, which is the one the tab was offered for.
+    const currentOrg = orgRoles.find((r) => r.org_id === orgId && (r.org_type === "fraternity" || r.org_type === "sorority"));
     if (!currentOrg) { toast.error("GreekMatch is for Greek organizations only."); setSaving(false); return; }
 
     const payload = {
@@ -309,7 +312,14 @@ export default function ProfilePage() {
 
   // The server says whether the module is on for the chapter being viewed.
   const [gmOnFor, setGmOnFor] = useState<string | null>(null);
-  const showGreekMatch = Boolean(orgId) && gmOnFor === orgId;
+  // A saved profile stays with its chapter while the person is still in it.
+  const [savedChapter, setSavedChapter] = useState<string | null>(null);
+  const savedElsewhere = savedChapter !== orgId && orgRoles.some((r) => r.org_id === savedChapter);
+  const showGreekMatch = Boolean(orgId) && gmOnFor === orgId && !savedElsewhere;
+
+  useEffect(() => {
+    if (!showGreekMatch) setTab((now) => (now === "greekmatch" ? "profile" : now));
+  }, [showGreekMatch]);
 
   useEffect(() => {
     if (!orgId) return;
