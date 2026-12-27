@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { isOfficerConsentSource } from "@/lib/pnm-text-consent";
 import { createClient } from "@/lib/supabase/server";
 
@@ -32,14 +33,14 @@ export async function POST(request: Request) {
   const {
     orgId, fullName, email, phone, instagramHandle, classYear, major,
     hometown, referralSource, activeMemberConnection, communicationConsent,
-    consentSource, campaign, tags,
+    consentSource, campaign, tags, clientKey, finish,
   } = body;
+  // The form names the row, so a retry after a lost reply finds the first one.
+  const key = z.string().uuid().safeParse(clientKey);
 
   if (communicationConsent && !isOfficerConsentSource(consentSource)) return NextResponse.json({ error: SAY_HOW }, { status: 400 });
 
-  // The database adds when, and who recorded it.
-  const { data, error } = await supabase.from("pnm_leads").insert({
-    org_id: orgId,
+  const details = {
     full_name: fullName,
     email: email || null,
     phone: phone || null,
@@ -51,11 +52,24 @@ export async function POST(request: Request) {
     active_member_connection: activeMemberConnection || null,
     communication_consent: communicationConsent ?? false,
     consent_source: communicationConsent ? consentSource : null,
+  };
+  // The database adds when, and who recorded it.
+  const { data, error } = await supabase.from("pnm_leads").insert({
+    ...(key.success ? { id: key.data } : {}),
+    org_id: orgId,
+    ...details,
     campaign: campaign || null,
     tags: tags ?? [],
     status: "lead",
   }).select().single();
 
+  if (error?.code === "23505" && key.success) {
+    // Already saved. The full form then fills in that recruit; a plain retry changes nothing.
+    const saved = finish === true
+      ? await supabase.from("pnm_leads").update(details).eq("id", key.data).eq("org_id", orgId).select().maybeSingle()
+      : await supabase.from("pnm_leads").select("*").eq("id", key.data).eq("org_id", orgId).maybeSingle();
+    if (saved.data) return NextResponse.json(saved.data);
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data, { status: 201 });
 }

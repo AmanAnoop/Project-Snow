@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
 import { TextConsent } from "@/components/pnm/text-consent";
@@ -18,6 +18,7 @@ import {
   PNM_STAGES, STAGE_COLOR, STAGE_LABEL, recruitmentNumbers, stageOf, type PnmStage,
 } from "@/lib/recruitment";
 import { BidVotesPanel } from "@/components/pnm/bid-votes-panel";
+import { QuickAddSheet } from "@/components/pnm/quick-add-sheet";
 import type { PnmAttendance } from "@/app/api/pnm/attendance/route";
 import { PnmVotingPanel } from "@/components/pnm/voting-panel";
 import { ProfileEnrichmentPanel } from "@/components/pnm/profile-enrichment-panel";
@@ -52,6 +53,15 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [tab, setTab] = useState("pipeline");
   const [addOpen, setAddOpen] = useState(false);
+  const [quickOn, setQuickOn] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  /** One key for the recruit in the full form, so a retry can't add them twice. */
+  const fullKey = useRef<string | null>(null);
+  const [savingLead, setSavingLead] = useState(false);
+  /** No reply came: the form stays as it is until a retry settles it. */
+  const [leadUnsure, setLeadUnsure] = useState(false);
+  /** A new number clears the quick sheet. */
+  const [quickDraft, setQuickDraft] = useState(0);
   const [textOpen, setTextOpen] = useState(false);
   const [textBody, setTextBody] = useState("");
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
@@ -80,6 +90,8 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
     if (!orgId) return;
     loadLeads(orgId);
     (async () => {
+      const quick = await fetch(`/api/pnm/quick-add?org_id=${encodeURIComponent(orgId)}`);
+      setQuickOn(quick.ok && (await quick.json().catch(() => null))?.on === true);
       const orgRes = await fetch(`/api/org/settings?org_id=${encodeURIComponent(orgId)}`);
       if (orgRes.ok) {
         const { org } = await orgRes.json();
@@ -115,12 +127,15 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
   const numbers = recruitmentNumbers(leads);
 
   async function addLead() {
-    if (!orgId || !newLead.fullName) return;
+    if (!orgId || !newLead.fullName || savingLead) return;
+    setSavingLead(true);
     const res = await fetch("/api/pnm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         orgId,
+        clientKey: (fullKey.current ??= crypto.randomUUID()),
+        finish: true,
         fullName: newLead.fullName,
         email: newLead.email,
         phone: newLead.phone,
@@ -133,13 +148,20 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
         communicationConsent: newLead.communicationConsent,
         consentSource: newLead.communicationConsent ? "manual_entry" : null,
       }),
-    });
-    if (!res.ok) {
-      toast.error((await res.json()).error ?? "Failed to add recruit");
+    }).catch(() => null);
+    setSavingLead(false);
+    if (!res?.ok) {
+      const lost = !res || res.status >= 500;
+      if (!lost) fullKey.current = null;
+      setLeadUnsure(lost);
+      toast.error((await res?.json().catch(() => null))?.error ?? "No reply. Save again to check; it won't be added twice.");
       return;
     }
+    fullKey.current = null;
+    setLeadUnsure(false);
     toast.success("Recruit added");
     setAddOpen(false);
+    setQuickDraft((n) => n + 1);
     setNewLead({ fullName: "", email: "", phone: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnections: [], communicationConsent: false });
     loadLeads(orgId);
   }
@@ -193,7 +215,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
             >
               Mass text
             </Button>
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => (quickOn && !leadUnsure ? setQuickOpen(true) : setAddOpen(true))}>
               Add recruit
             </Button>
           </div>
@@ -375,19 +397,37 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
       )}
 
       {/* Add PNM modal */}
+      {orgId && (
+        <QuickAddSheet
+          key={quickDraft}
+          orgId={orgId}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          onAdded={() => loadLeads(orgId)}
+          onMore={({ fullName, phone, clientKey }) => {
+            fullKey.current = clientKey ?? null;
+            setQuickOpen(false);
+            // Only what was just typed: nothing left over from an earlier recruit, and no consent.
+            setNewLead({ fullName, phone, email: "", instagramHandle: "", classYear: "", major: "", hometown: "", referralSource: "", activeMemberConnections: [], communicationConsent: false });
+            setAddOpen(true);
+          }}
+        />
+      )}
+
       <Modal
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => { if (!savingLead) setAddOpen(false); }}
         title="Add recruit"
         description="All contact info is voluntary. SMS requires explicit opt-in."
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button onClick={addLead} disabled={!newLead.fullName}>Add recruit</Button>
+            <Button variant="secondary" disabled={savingLead} onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button onClick={addLead} loading={savingLead} disabled={!newLead.fullName}>{leadUnsure ? "Save again" : "Add recruit"}</Button>
           </>
         }
       >
+        <fieldset disabled={savingLead || leadUnsure}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <Input label="Full name" required value={newLead.fullName} onChange={(e) => setNewLead({ ...newLead, fullName: e.target.value })} placeholder="Jane Smith" />
@@ -427,6 +467,7 @@ function RecruitmentCrm({ orgId, orgName, orgTimeZone }: { orgId: string | null;
             </label>
           </div>
         </div>
+        </fieldset>
       </Modal>
 
       
