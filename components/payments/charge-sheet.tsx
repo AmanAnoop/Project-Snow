@@ -42,7 +42,7 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
   const lock = useRef(false);
   const setLock = (on: boolean) => { lock.current = on; setLocked(on); };
   /** The server's words when the same charge was just made, here or on another phone. */
-  const [justCharged, setJustCharged] = useState<string | null>(null);
+  const [justCharged, setJustCharged] = useState<{ id: string; words: string } | null>(null);
   const request = useRef(0);
 
   const post = useCallback((body: object) => fetch("/api/payments", {
@@ -76,13 +76,16 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
     else request.current += 1;
   }, [open, check]);
 
+  // A yes to charging again is for the charge that was shown. Any change takes it back.
+  const change = (set: (v: Partial<ChargeValues>) => void) => (v: Partial<ChargeValues>) => { setJustCharged(null); set(v); };
+
   const steps: QuickStep<ChargeValues>[] = [
     {
       id: "title",
       question: "What is it for?",
       help: "Members see this name on their Dues page.",
       content: ({ values, set }) => (
-        <Input label="Name of the charge" maxLength={200} value={values.title} onChange={(e) => set({ title: e.target.value })} />
+        <Input label="Name of the charge" maxLength={200} value={values.title} onChange={(e) => change(set)({ title: e.target.value })} />
       ),
       check: (v) => (v.title.trim() ? undefined : "Give the charge a name, like Semester dues."),
     },
@@ -90,7 +93,7 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
       id: "amount",
       question: "How much does each member owe?",
       content: ({ values, set }) => (
-        <Input label="Amount for each member" inputMode="decimal" autoComplete="off" placeholder="300" value={values.amount} onChange={(e) => set({ amount: e.target.value })} />
+        <Input label="Amount for each member" inputMode="decimal" autoComplete="off" placeholder="300" value={values.amount} onChange={(e) => change(set)({ amount: e.target.value })} />
       ),
       check: (v) => (parseAmount(v.amount) !== null && Number(parseAmount(v.amount)) > 100_000 ? "That's more than one charge can be. Check the amount." : amountProblem(v.amount)),
     },
@@ -99,8 +102,8 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
       question: "When is it due?",
       content: ({ values, set, next }) => (
         <div className="space-y-2">
-          <Input label="Due date" type="date" value={values.dueDate} onChange={(e) => set({ dueDate: e.target.value, noDate: false })} />
-          <Button type="button" variant="ghost" className="min-h-11 px-0" onClick={() => { set({ dueDate: "", noDate: true }); next(); }}>No due date</Button>
+          <Input label="Due date" type="date" value={values.dueDate} onChange={(e) => change(set)({ dueDate: e.target.value, noDate: false })} />
+          <Button type="button" variant="ghost" className="min-h-11 px-0" onClick={() => { change(set)({ dueDate: "", noDate: true }); next(); }}>No due date</Button>
         </div>
       ),
       check: (v) => {
@@ -111,7 +114,7 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
     {
       id: "review",
       question: count === null ? (countError ? "Couldn't count your members" : "Counting your members…") : justCharged ? `Charge ${members(count)} again?` : `Charge ${members(count)}?`,
-      help: countError ?? justCharged ?? "It shows on each member's Dues page right away. No card is charged.",
+      help: countError ?? justCharged?.words ?? "It shows on each member's Dues page right away. No card is charged.",
       content: ({ values }) => {
         const amount = Number(parseAmount(values.amount) ?? 0);
         const rows: Array<[string, string]> = [
@@ -160,17 +163,17 @@ export function ChargeSheet({ open, onClose, orgId, timeZone, onCharged, onMore 
         setLock(true);
         let res: Response;
         try {
-          res = await post({ title: values.title.trim(), amount: Number(parseAmount(values.amount)), dueDate: values.dueDate || undefined, requestKey: clientKey, expectedCount: count, ...(justCharged ? { again: true } : {}) });
+          res = await post({ title: values.title.trim(), amount: Number(parseAmount(values.amount)), dueDate: values.dueDate || undefined, requestKey: clientKey, expectedCount: count, ...(justCharged ? { againAfter: justCharged.id } : {}) });
         } catch {
           return unsure;
         }
-        const data = (await res.json().catch(() => null)) as { members?: number; membersCharged?: number; justCharged?: boolean; error?: string } | null;
+        const data = (await res.json().catch(() => null)) as { members?: number; membersCharged?: number; justCharged?: string; error?: string } | null;
         if (res.status === 409 && typeof data?.members === "number") setCount(data.members);
         if (res.status >= 500) return unsure;
         if (!res.ok) {
           // The server refused, so this try charged nobody. An earlier one that went unanswered may have.
           if (!wasLocked) setLock(false);
-          if (data?.justCharged) setJustCharged(data.error ?? "The same charge was made a few minutes ago.");
+          if (data?.justCharged) setJustCharged({ id: data.justCharged, words: data.error ?? "The same charge was made a few minutes ago." });
           return data?.error || "Nobody was charged. Try again.";
         }
         if (typeof data?.membersCharged !== "number") return unsure;

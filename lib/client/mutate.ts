@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
  *   const r = await mutate("/api/tasks", { method: "PATCH", body: { id, status } }, { success: "Task updated" });
  *   if (r.ok) setTasks(...);
  */
-export type MutateResult<T> = { ok: true; data: T } | { ok: false; error: string; status: number };
+export type MutateResult<T> = { ok: true; data: T } | { ok: false; error: string; status: number; /** What the server answered, if it answered. */ data?: unknown };
 
 export function errorFromBody(body: unknown, fallback: string): string {
   if (body && typeof body === "object") {
@@ -43,7 +43,7 @@ export async function mutate<T = unknown>(
   if (!res.ok) {
     const error = errorFromBody(data, failure);
     if (!messages.silent) toast.error(error);
-    return { ok: false, error, status: res.status };
+    return { ok: false, error, status: res.status, ...(data === null ? {} : { data }) };
   }
   if (messages.success && !messages.silent) toast.success(messages.success);
   return { ok: true, data: data as T };

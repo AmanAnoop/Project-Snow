@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { orgRoute, uuid } from "@/lib/api/org-route";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
-import { chargeActiveMembers } from "@/lib/payments/charges";
+import { chargeActiveMembers, justChargedMessage } from "@/lib/payments/charges";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /** Charges semester dues. Works with card payments off: members can pay by cash or check. */
@@ -19,9 +19,13 @@ export const POST = orgRoute(
     }),
     authorize: requires("manage_payments"),
   },
-  async ({ user, orgId, body }) => {
+  async ({ supabase, user, orgId, body }) => {
     const service = await createServiceClient();
-    const { item, membersCharged, repeated } = await chargeActiveMembers(service, { ...body, orgId, category: "dues" });
+    const charged = await chargeActiveMembers(supabase, { ...body, orgId, category: "dues" });
+    if (charged.result === "just_charged") return jsonError(justChargedMessage(body), 409);
+    if (charged.result === "count_changed") throw new Error("charge_members compared a count that wasn't sent");
+    const { item, members: membersCharged } = charged;
+    const repeated = charged.result === "repeated";
     if (!repeated) {
       const { error } = await service.from("finance_org_settings").upsert({
         org_id: orgId, semester_dues_amount: body.amount, semester_dues_due_date: body.dueDate ?? null, updated_at: new Date().toISOString(),

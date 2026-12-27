@@ -10,6 +10,7 @@ vi.mock("@/lib/twilio", () => ({ sendSms: async () => ({ sid: "SM1", status: "qu
 vi.mock("@/lib/sms-branding", () => ({ getOrgSmsDisplayName: async () => "Alpha" }));
 vi.mock("@/lib/budget-auto-sync", () => ({ triggerBudgetSyncForOrg: async () => {} }));
 import { POST as charge } from "@/app/api/payments/route";
+import { POST as launch } from "@/app/api/finance/dues/launch-semester/route";
 import { POST as remind } from "@/app/api/payments/remind/route";
 
 const ask = async (route: typeof charge, body: object) => {
@@ -67,15 +68,46 @@ describe("charging dues", () => {
   });
 
   it("the same charge from another form or phone a moment later charges nobody until the person says so", async () => {
-    await ask(charge, { ...dues, requestKey: newId() });
-    for (const i of rows(db, "payment_items")) i.created_at = new Date().toISOString();
+    const requestKey = newId();
+    await ask(charge, { ...dues, requestKey });
     const second = { ...dues, requestKey: newId() };
-    expect(await ask(charge, second)).toMatchObject({ status: 409, json: { justCharged: true } });
+    expect(await ask(charge, second)).toMatchObject({ status: 409, json: { justCharged: requestKey } });
     expect(rows(db, "payments")).toHaveLength(3);
     // Another amount, name or day is another charge.
     expect((await ask(charge, { ...second, amount: 40 })).status).toBe(201);
-    expect((await ask(charge, { ...dues, requestKey: newId(), again: true })).status).toBe(201);
+    expect((await ask(charge, { ...dues, requestKey: newId(), againAfter: requestKey })).status).toBe(201);
     expect(rows(db, "payments")).toHaveLength(9);
+  });
+
+  it("two phones at the same moment charge once", async () => {
+    const answers = await Promise.all([ask(charge, { ...dues, requestKey: newId() }), ask(charge, { ...dues, requestKey: newId() })]);
+    expect(answers.map((a) => a.status).sort()).toEqual([201, 409]);
+    expect(rows(db, "payments")).toHaveLength(3);
+  });
+
+  it("two phones that both say again charge once more, and the second is asked about that one", async () => {
+    const first = newId(), again = newId();
+    await ask(charge, { ...dues, requestKey: first });
+    expect((await ask(charge, { ...dues, requestKey: again, againAfter: first })).status).toBe(201);
+    expect(await ask(charge, { ...dues, requestKey: newId(), againAfter: first })).toMatchObject({ status: 409, json: { justCharged: again } });
+    expect(rows(db, "payments")).toHaveLength(6);
+  });
+
+  it("yes to one charge isn't yes to another one", async () => {
+    const fall = newId(), late = newId();
+    await ask(charge, { ...dues, requestKey: fall });
+    await ask(charge, { ...dues, amount: 40, requestKey: late });
+    // Asked about $300, then changed to $40, which was also just charged.
+    expect(await ask(charge, { ...dues, amount: 40, requestKey: newId(), againAfter: fall })).toMatchObject({ status: 409, json: { justCharged: late } });
+    expect(rows(db, "payments")).toHaveLength(6);
+  });
+
+  it("the finance setup charges nobody again either", async () => {
+    await ask(charge, { ...dues, requestKey: newId() });
+    const again = await ask(launch, { ...dues, requestKey: newId() });
+    expect(again.status).toBe(409);
+    expect(again.json.error).toMatch(/Nobody was charged again/);
+    expect(rows(db, "payments")).toHaveLength(3);
   });
 
   it("next month's charge with the same name is not held up", async () => {

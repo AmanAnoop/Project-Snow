@@ -132,13 +132,44 @@ describe("charge dues in three answers", () => {
   it("asks before charging the same thing again", async () => {
     const on = show();
     await answer();
-    reply = (b) => (b.again ? json({ membersCharged: 148 }, 201) : json({ error: "Members were charged a few minutes ago.", justCharged: true }, 409));
+    reply = (b) => (b.againAfter ? json({ membersCharged: 148 }, 201) : json({ error: "Members were charged a few minutes ago.", justCharged: "c1" }, 409));
     tap("Charge 148 members");
     await screen.findByText("Charge 148 members again?");
     expect(on.onCharged).not.toHaveBeenCalled();
     tap("Charge 148 members again");
     await waitFor(() => expect(on.onCharged).toHaveBeenCalled());
-    expect(sent().map((p) => p.again)).toEqual([undefined, true]);
+    expect(sent().map((p) => p.againAfter)).toEqual([undefined, "c1"]);
+  });
+
+  it("a yes is for the charge that was shown: changing the amount takes it back", async () => {
+    show();
+    await answer();
+    reply = () => json({ error: "Members were charged a few minutes ago.", justCharged: "c1" }, 409);
+    tap("Charge 148 members");
+    await screen.findByText("Charge 148 members again?");
+    tap("Back"); tap("Back");
+    type("Amount for each member", "40"); tap("Next"); tap("Next");
+    expect(await screen.findByText("Charge 148 members?")).toBeTruthy();
+    reply = () => json({ membersCharged: 148 }, 201);
+    tap("Charge 148 members");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ amount: 40 });
+    expect(sent()[1]).not.toHaveProperty("againAfter");
+  });
+
+  it("asks once more when another phone said again first", async () => {
+    show();
+    await answer();
+    let latest = "c1";
+    reply = () => json({ error: "Members were charged a few minutes ago.", justCharged: latest }, 409);
+    tap("Charge 148 members");
+    await screen.findByText("Charge 148 members again?");
+    latest = "c2";
+    tap("Charge 148 members again");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Charge 148 members again" }).hasAttribute("disabled")).toBe(false));
+    tap("Charge 148 members again");
+    await waitFor(() => expect(sent().map((p) => p.againAfter)).toEqual([undefined, "c1", "c2"]));
   });
 
   it("carries the answers to the full form", async () => {

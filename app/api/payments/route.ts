@@ -5,7 +5,7 @@ import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { lateFeeDue } from "@/lib/payment-checkout";
-import { alreadyCharged, chargeActiveMembers, ChargeCountChanged, countMembersToCharge, sameChargeJustMade, type ChargeResult } from "@/lib/payments/charges";
+import { chargeActiveMembers, countMembersToCharge, justChargedMessage } from "@/lib/payments/charges";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -28,25 +28,21 @@ export const POST = orgRoute(
       preview: z.boolean().default(false),
       /** The number that was shown. A different one now charges nobody. */
       expectedCount: z.number().int().min(0).optional(),
-      /** The person was told the same charge was just made, and wants it again. */
-      again: z.boolean().default(false),
+      /** The charge the person was told was just made. They want this one too. */
+      againAfter: uuid.optional(),
     }),
     authorize: requires("manage_payments"),
   },
-  async ({ user, orgId, body }) => {
+  async ({ supabase, user, orgId, body }) => {
     const service = await createServiceClient();
     if (body.preview) return NextResponse.json({ members: await countMembersToCharge(service, orgId) });
-    if (!body.again && !(await alreadyCharged(service, orgId, body.requestKey)) && (await sameChargeJustMade(service, { ...body, orgId }))) {
-      return jsonError(`Members were charged $${body.amount.toFixed(2)} for "${body.title}" a few minutes ago. Nobody was charged again.`, 409, { justCharged: true });
+    const charged = await chargeActiveMembers(supabase, { ...body, orgId });
+    if (charged.result === "just_charged") return jsonError(justChargedMessage(body), 409, { justCharged: charged.item_id });
+    if (charged.result === "count_changed") {
+      return jsonError(`This now charges ${charged.members} ${charged.members === 1 ? "member" : "members"}. Check and try again.`, 409, { members: charged.members });
     }
-    let result: ChargeResult;
-    try {
-      result = await chargeActiveMembers(service, { ...body, orgId });
-    } catch (err) {
-      if (!(err instanceof ChargeCountChanged)) throw err;
-      return jsonError(`This now charges ${err.members} ${err.members === 1 ? "member" : "members"}. Check and try again.`, 409, { members: err.members });
-    }
-    const { item, membersCharged, repeated } = result;
+    const { item, members: membersCharged } = charged;
+    const repeated = charged.result === "repeated";
     if (!repeated) {
       const { error } = await service.from("audit_logs").insert({
         org_id: orgId,
