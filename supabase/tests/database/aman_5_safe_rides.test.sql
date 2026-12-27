@@ -17,8 +17,8 @@ SELECT extensions.dblink_exec('a342_one', $$
   INSERT INTO public.organizations (id, name, type, invite_code, join_slug, settings) VALUES ('a342cccc-0000-0000-0000-000000000000', 'At once 342', 'fraternity', 'A342CCC3', 'a342-three', '{"platform_modules": {"safe_rides": true}}');
   INSERT INTO public.events (id, org_id, title, starts_at, ends_at) VALUES ('a3420000-0000-0000-0000-000000000099', 'a342cccc-0000-0000-0000-000000000000', 'Night', now() - interval '1 hour', now() + interval '3 hours');
   INSERT INTO public.ride_events (event_id, org_id, pickup_address, pickup_lat, pickup_lng) VALUES ('a3420000-0000-0000-0000-000000000099', 'a342cccc-0000-0000-0000-000000000000', 'House', 30, -96);
-  INSERT INTO public.ride_drivers (id, event_id, first_name, car, seats, confirmed_at, approved_at, on_duty) VALUES
-    ('a3421000-0000-0000-0000-000000000091', 'a3420000-0000-0000-0000-000000000099', 'One', 'Red', 4, now(), now(), true), ('a3421000-0000-0000-0000-000000000092', 'a3420000-0000-0000-0000-000000000099', 'Two', 'Blue', 4, now(), now(), true);
+  INSERT INTO public.ride_drivers (id, event_id, token_hash, first_name, car, seats, confirmed_at, approved_at, on_duty) VALUES
+    ('a3421000-0000-0000-0000-000000000091', 'a3420000-0000-0000-0000-000000000099', repeat('8', 64), 'One', 'Red', 4, now(), now(), true), ('a3421000-0000-0000-0000-000000000092', 'a3420000-0000-0000-0000-000000000099', repeat('9', 64), 'Two', 'Blue', 4, now(), now(), true);
   INSERT INTO public.ride_requests (id, event_id, rider_name, address, lat, lng) VALUES ('a3422000-0000-0000-0000-000000000099', 'a3420000-0000-0000-0000-000000000099', 'Sam', '1 Main', 30.1, -96.1);
 $$);
 SELECT extensions.dblink_exec('a342_one', 'BEGIN');
@@ -185,6 +185,26 @@ SELECT isnt(pg_temp.ask(1, format('ride_move_to_front(%L, ''Feels unsafe'')', pg
 SELECT is((SELECT front_reason || ' ' || right(front_by::text, 1) FROM ride_requests WHERE id = pg_temp.rid('late')), 'Feels unsafe 1', 'and is kept with who did it');
 SELECT is(pg_temp.status('late') -> 'line' ->> 'riders_ahead', '0', 'so nobody is ahead of them');
 SELECT is(pg_temp.ask(2, format('ride_move_to_front(%L, ''x'')', pg_temp.rid('owes'))), '42501', 'a driver can''t');
+
+-- ── A driver whose account is deleted during the night ──────
+INSERT INTO auth.users (id, email) VALUES ('a3420000-0000-0000-0001-000000000008', 'p342-8@test.local');
+INSERT INTO org_members (org_id, user_id, role, status) VALUES ('a342aaaa-0000-0000-0000-000000000000', 'a3420000-0000-0000-0001-000000000008', 'general_member', 'active');
+INSERT INTO ride_drivers (id, event_id, user_id, token_hash, first_name, car, seats, confirmed_at, approved_at, on_duty) VALUES
+  ('a3421000-0000-0000-0000-000000000008', 'a3420000-0000-0000-0000-000000000001', 'a3420000-0000-0000-0001-000000000008', NULL, 'Gone', 'Bus', 12, now(), now(), true),
+  ('a3421000-0000-0000-0000-000000000009', 'a3420000-0000-0000-0000-000000000001', NULL, pg_temp.h('outside nine'), 'Nia', 'Van', 5, now(), now(), true);
+CREATE FUNCTION pg_temp.free() RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce(string_agg(right(c ->> 'driver_id', 1), ' ' ORDER BY c ->> 'driver_id'), 'none') FROM jsonb_array_elements(ride_dispatch_input('a3420000-0000-0000-0000-000000000001') -> 'cars') c WHERE right(c ->> 'driver_id', 1) IN ('8', '9') $$;
+CREATE FUNCTION pg_temp.most() RETURNS int LANGUAGE sql AS $$ SELECT most_seats FROM ride_open(NULL, pg_temp.h('code'), NULL, NULL) $$;
+SELECT is(pg_temp.free() || ' ' || pg_temp.most(), '8 9 12', 'a member and an outside driver are both free');
+DELETE FROM auth.users WHERE id = 'a3420000-0000-0000-0001-000000000008';
+SELECT is((SELECT approved_at IS NOT NULL AND on_duty AND user_id IS NULL AND token_hash IS NULL FROM ride_drivers WHERE id = 'a3421000-0000-0000-0000-000000000008'), true, 'the member''s account is deleted while they are on duty');
+SELECT is(pg_temp.free() || ' ' || pg_temp.most(), '9 5', 'their car isn''t listed any more, and its seats aren''t offered');
+SELECT is(pg_temp.reserve(8, ARRAY['late']), 'null', 'nor given riders when it was chosen just before');
+SELECT is(pg_temp.reserve(9, ARRAY['late']), 'reserved', 'the outside driver takes them');
+SELECT ok(ride_driver_view('a3420000-0000-0000-0000-000000000001', pg_temp.h('outside nine')) ->> 'stage' = 'to_pickup', 'and can open that drive');
+UPDATE ride_requests SET status = 'waiting', run_id = NULL, drop_order = NULL, assigned_at = NULL WHERE rider_name = 'Rider late';
+DELETE FROM ride_runs WHERE driver_id = 'a3421000-0000-0000-0000-000000000009';
+DELETE FROM ride_drivers WHERE id IN ('a3421000-0000-0000-0000-000000000008', 'a3421000-0000-0000-0000-000000000009');
 
 -- ── Links and switches ───────────────────────────────────────
 SELECT pg_temp.ask(1, 'ride_revoke_link(''a3424000-0000-0000-0000-000000000001'')');
