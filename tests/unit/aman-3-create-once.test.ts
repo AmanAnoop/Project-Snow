@@ -6,7 +6,7 @@ let db: FakeDb;
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient(db, "user"), createServiceClient: async () => fakeClient(db, "service") }));
 const told = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/notifications", () => ({ createNotification: told }));
-import { POST as addTask } from "@/app/api/tasks/route";
+import { PATCH as editTask, POST as addTask } from "@/app/api/tasks/route";
 import { POST as startPoll } from "@/app/api/events/polls/route";
 
 const KEY = "11111111-1111-4111-8111-111111111111", OTHER = "22222222-2222-4222-8222-222222222222";
@@ -80,4 +80,66 @@ it("a retried poll with other choices, another question or another event is told
     expect([change, res.status, await res.json()]).toEqual([change, 409, { error: expect.any(String), already: true, saved: { id: KEY, eventId: "e1", question: "Which theme?", options: ["Neon", "Beach"] } }]);
   }
   expect(db.tables.event_polls).toHaveLength(1);
+});
+
+const twins = () => db.tables.member_profiles.push(
+  { id: "b1", org_id: ORG, user_id: "ub1", full_name: "Ben Cole", membership_status: "active" }, { id: "b2", org_id: ORG, user_id: "ub2", full_name: "Ben Stone", membership_status: "active" },
+  { id: "b3", org_id: ORG, user_id: "ub3", full_name: "Ben Cole", membership_status: "active" }, { id: "n1", org_id: ORG, user_id: null, full_name: "Ben Cole", membership_status: "active" }, { id: "n2", org_id: ORG, user_id: null, full_name: "Ben Cole", membership_status: "active" });
+const savedIds = () => (db.tables.task_assignees ?? []).map((a) => a.member_id);
+it.each([["b2", "ub2"], ["b3", "ub3"], ["n2", null]])("two members with the same first name, or the same whole name: %s gets it", async (id, userId) => {
+  twins();
+  const res = await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: [id] });
+  expect([res.status, savedIds(), db.tables.tasks[0].assigned_to ?? null]).toEqual([201, [id], userId]);
+  expect(told.mock.calls.length).toBe(userId ? 1 : 0);
+});
+it.each([["b1", "b2"], ["b1", "b3"], ["n1", "n2"], ["b1", "n1"]])("a retry that switches from %s to %s is told what was saved, and the same person again is fine", async (first, second) => {
+  twins();
+  const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ" };
+  await post(addTask, { ...task, assigneeMemberIds: [first] });
+  told.mockClear();
+  expect((await post(addTask, { ...task, assigneeMemberIds: [second] })).status).toBe(409);
+  expect((await post(addTask, { ...task, assigneeMemberIds: [first] })).status).toBe(200);
+  expect(savedIds()).toEqual([first]);
+  expect(told).not.toHaveBeenCalled();
+});
+it("a halfway task is not finished when it can't be told which people it was for", async () => {
+  twins();
+  for (const [ids, name, to] of [[["b1", "b2"], "Ben Cole +1 more", "ub1"], [["n2"], "Ben Cole", null]] as const) {
+    db.tables.tasks = [{ id: KEY, org_id: ORG, created_by: db.userId, title: "Book the DJ", assignee_name: name, assigned_to: to }];
+    expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: [...ids] })).status).toBe(409);
+  }
+  expect(savedIds()).toEqual([]);
+});
+it("someone from another chapter, or nobody we know, is never assigned", async () => {
+  db.tables.member_profiles.push({ id: "x1", org_id: "other-org", user_id: "ux", full_name: "Ben Cole" });
+  for (const id of ["x1", "gone"]) expect((await post(addTask, { orgId: ORG, title: "Book the DJ", assigneeMemberIds: ["m2", id] })).status).toBe(400);
+  expect(db.tables.tasks ?? []).toEqual([]);
+});
+it("adds nothing when the roster can't be read", async () => {
+  db.failOn.add("member_profiles.select");
+  expect((await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] })).status).toBe(500);
+  expect(db.tables.tasks ?? []).toEqual([]);
+});
+it("adds nothing and tells nobody when the people can't be saved, and the next try works", async () => {
+  const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] };
+  db.failOn.add("task_assignees.insert");
+  expect((await post(addTask, task)).status).toBe(500);
+  expect([db.tables.tasks, told.mock.calls.length]).toEqual([[], 0]);
+  db.failOn.clear();
+  expect((await post(addTask, task)).status).toBe(201);
+  expect(savedIds()).toEqual(["m2"]);
+});
+it("a retry isn't called the same when who it is for can't be read", async () => {
+  const task = { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["m2"] };
+  await post(addTask, task);
+  db.failOn.add("task_assignees.select");
+  expect((await post(addTask, task)).status).toBe(500);
+});
+it("changing who a task is for keeps the exact person, and says so when it can't be saved", async () => {
+  twins();
+  await post(addTask, { orgId: ORG, clientKey: KEY, title: "Book the DJ", assigneeMemberIds: ["b1"] });
+  expect((await post(editTask, { id: KEY, assigneeMemberIds: ["b3"] })).status).toBe(200);
+  expect(savedIds()).toEqual(["b3"]);
+  db.failOn.add("task_assignees.insert");
+  expect((await post(editTask, { id: KEY, assigneeMemberIds: ["b1"] })).status).toBe(500);
 });

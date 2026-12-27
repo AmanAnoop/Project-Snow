@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { dbError } from "@/lib/api/errors";
+import { dbError, logError } from "@/lib/api/errors";
 import { logActivity } from "@/lib/activity";
 import { removeFilesNow } from "@/lib/removed-files";
 import { privatePathOf } from "@/lib/supabase/private-files";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createNotification } from "@/lib/notifications";
-import { resolveAssignees, syncTaskAssignees } from "@/lib/task-assignee";
+import { resolveAssignees, resolveMembers, syncTaskAssignees, type ResolvedAssignee } from "@/lib/task-assignee";
 import { notifyTaskAssigneesViaSms } from "@/lib/task-sms";
 import { requirePermission } from "@/lib/api-org-role";
 
@@ -19,6 +19,7 @@ import { insertTaskRow, updateTaskRow } from "@/lib/tasks-db";
 import { loadPositionTitles, resolvePositionAssignee } from "@/lib/positions-db";
 import { positionTitleForKey } from "@/lib/positions";
 
+const NOT_HERE = "Someone you picked isn't in this chapter any more. Pick again.";
 const sameSet = (a: unknown[], b: unknown[]) => a.length === b.length && new Set([...a, ...b].map(String)).size === new Set(a.map(String)).size;
 
 function parsePositionKey(value: unknown): string | null | undefined {
@@ -155,21 +156,22 @@ export async function POST(request: Request) {
   // The same for every try from one form. It becomes the task's id, so a try sent again never makes a second task.
   const clientKey = z.string().uuid().safeParse(body.clientKey).data;
 
-  let assigneeNames = normalizeAssigneeNames(body);
   const memberIds: string[] = Array.isArray(assigneeMemberIds)
     ? assigneeMemberIds.map(String)
     : [];
 
+  let resolved: ResolvedAssignee[];
   if (memberIds.length > 0) {
-    const { data: mems } = await supabase
-      .from("member_profiles")
-      .select("id, full_name, user_id")
-      .eq("org_id", orgId)
-      .in("id", memberIds);
-    assigneeNames = (mems ?? []).map((m) => String(m.full_name));
+    try {
+      const picked = await resolveMembers(supabase, orgId, memberIds);
+      if (!picked) return NextResponse.json({ error: NOT_HERE }, { status: 400 });
+      resolved = picked;
+    } catch (err) {
+      return dbError(err, { where: "tasks.POST.people", fallback: "We couldn't look up who you picked, so nothing was added. Try again." });
+    }
+  } else {
+    resolved = await resolveAssignees(supabase, orgId, normalizeAssigneeNames(body));
   }
-
-  let resolved = await resolveAssignees(supabase, orgId, assigneeNames);
 
   // Assigned to a position: its current holder does it (and the task moves
   // when the position changes hands).
@@ -218,11 +220,15 @@ export async function POST(request: Request) {
   if (error && clientKey && error.code === "23505") {
     const { data: made } = await supabase.from("tasks").select("*").eq("id", clientKey).eq("org_id", orgId).eq("created_by", user.id).maybeSingle();
     if (made) {
-      const { data: has } = await supabase.from("task_assignees").select("task_id, user_id, assignee_name, member_id").eq("task_id", clientKey);
+      const { data: has, error: readError } = await supabase.from("task_assignees").select("task_id, user_id, assignee_name, member_id").eq("task_id", clientKey);
+      // Without knowing who it is for, this can't be called the same task.
+      if (readError) return dbError(readError, { where: "tasks.POST.retry", fallback: "We couldn't check your first try. Try again." });
       const people = has ?? [];
+      // A first try that stopped before its people were saved only says who came first, and by name. One account is proof; anything else isn't.
+      const provenAlone = resolved.length === 0 || (resolved.length === 1 && resolved[0].userId !== null);
       const details = ["title", "description", "due_date", "assignee_name", "assigned_to"] as const;
       const same = details.every((field) => (made[field] ?? null) === (insertPayload[field] ?? null))
-        && (people.length === 0 || sameSet(people.map((p) => p.member_id), resolved.map((r) => r.memberId)));
+        && (people.length === 0 ? provenAlone : sameSet(people.map((p) => p.member_id), resolved.map((r) => r.memberId)));
       // An earlier try was saved with other details. Never call that a success: say what is there.
       if (!same) {
         return NextResponse.json({
@@ -239,8 +245,15 @@ export async function POST(request: Request) {
   if (error) return dbError(error, { where: "tasks.POST" });
 
   if (resolved.length) {
-    await syncTaskAssignees(supabase, data.id, resolved);
     const service = await createServiceClient();
+    try {
+      await syncTaskAssignees(supabase, data.id, resolved);
+    } catch (err) {
+      // Nobody has seen this task yet. Take it back, so trying again starts clean.
+      const undone = await service.from("tasks").delete().eq("id", data.id).eq("org_id", orgId).eq("created_by", user.id);
+      if (undone.error) logError("tasks.POST.undo", undone.error);
+      return dbError(err, { where: "tasks.POST.assignees", fallback: "The task wasn't added, because its people couldn't be saved. Try again." });
+    }
     for (const assignee of resolved) {
       if (!assignee.userId) continue;
       await createNotification(service, {
@@ -358,50 +371,46 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid position" }, { status: 400 });
   }
 
-  if (positionKey) {
-    const { position, assignee } = await resolvePositionAssignee(supabase, orgId, positionKey);
-    if (!position) return NextResponse.json({ error: "That position doesn't exist" }, { status: 400 });
-    updates.assigned_position = positionKey;
-    if (assignee) {
-      await syncTaskAssignees(supabase, id, [assignee]);
-      updates.assigned_to = assignee.userId;
-      updates.assignee_name = assignee.assigneeName;
-      if (assignee.memberId) resolvedMemberIds = [assignee.memberId];
-    } else {
-      await syncTaskAssignees(supabase, id, []);
-      updates.assigned_to = null;
-      updates.assignee_name = null;
+  try {
+    if (positionKey) {
+      const { position, assignee } = await resolvePositionAssignee(supabase, orgId, positionKey);
+      if (!position) return NextResponse.json({ error: "That position doesn't exist" }, { status: 400 });
+      updates.assigned_position = positionKey;
+      if (assignee) {
+        await syncTaskAssignees(supabase, id, [assignee]);
+        updates.assigned_to = assignee.userId;
+        updates.assignee_name = assignee.assigneeName;
+        if (assignee.memberId) resolvedMemberIds = [assignee.memberId];
+      } else {
+        await syncTaskAssignees(supabase, id, []);
+        updates.assigned_to = null;
+        updates.assignee_name = null;
+      }
+    } else if (Array.isArray(assigneeMemberIds)) {
+      const resolved = await resolveMembers(supabase, orgId, assigneeMemberIds.map(String));
+      if (!resolved) return NextResponse.json({ error: NOT_HERE }, { status: 400 });
+      resolvedMemberIds = resolved.map((r) => String(r.memberId));
+      await syncTaskAssignees(supabase, id, resolved);
+      if (resolved.length === 0) {
+        updates.assigned_to = null;
+        updates.assignee_name = null;
+      }
+    } else if (namesToSync !== null) {
+      const resolved = await resolveAssignees(supabase, orgId, namesToSync);
+      await syncTaskAssignees(supabase, id, resolved);
+      resolvedMemberIds = resolved.map((r) => r.memberId).filter(Boolean) as string[];
+      if (resolved.length) {
+        updates.assignee_name = resolved.length > 1
+          ? `${resolved[0].assigneeName} +${resolved.length - 1} more`
+          : resolved[0].assigneeName;
+        updates.assigned_to = resolved[0].userId;
+      } else {
+        updates.assignee_name = null;
+        updates.assigned_to = null;
+      }
     }
-  } else if (Array.isArray(assigneeMemberIds)) {
-    const { data: mems } = await supabase
-      .from("member_profiles")
-      .select("id, full_name, user_id")
-      .eq("org_id", orgId)
-      .in("id", assigneeMemberIds);
-    resolvedMemberIds = (mems ?? []).map((m) => String(m.id));
-    const resolved = await resolveAssignees(
-      supabase,
-      orgId,
-      (mems ?? []).map((m) => String(m.full_name)),
-    );
-    await syncTaskAssignees(supabase, id, resolved);
-    if (resolved.length === 0) {
-      updates.assigned_to = null;
-      updates.assignee_name = null;
-    }
-  } else if (namesToSync !== null) {
-    const resolved = await resolveAssignees(supabase, orgId, namesToSync);
-    await syncTaskAssignees(supabase, id, resolved);
-    resolvedMemberIds = resolved.map((r) => r.memberId).filter(Boolean) as string[];
-    if (resolved.length) {
-      updates.assignee_name = resolved.length > 1
-        ? `${resolved[0].assigneeName} +${resolved.length - 1} more`
-        : resolved[0].assigneeName;
-      updates.assigned_to = resolved[0].userId;
-    } else {
-      updates.assignee_name = null;
-      updates.assigned_to = null;
-    }
+  } catch (err) {
+    return dbError(err, { where: "tasks.PATCH.assignees", fallback: "Who the task is for wasn't saved. Try again." });
   }
 
   if (positionKey === null) updates.assigned_position = null;
