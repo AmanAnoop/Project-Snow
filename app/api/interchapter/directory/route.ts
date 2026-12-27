@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ownChapterOff } from "@/app/api/interchapter/module-off";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { GREEK_LETTER_ORGS, type GreekOrgKind } from "@/lib/greek-letter-orgs";
 
@@ -16,6 +17,8 @@ export async function GET(request: Request) {
   const q = params.get("q")?.trim().toLowerCase() ?? "";
   const kind = params.get("kind") as GreekOrgKind | "all" | null;
   const excludeOrgId = params.get("exclude_org_id");
+  const off = await ownChapterOff(auth, user.id, excludeOrgId);
+  if (off) return off;
 
   let orgQuery = supabase
     .from("organizations")
