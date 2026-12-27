@@ -91,6 +91,36 @@ describe("a stored file opens through a short link", () => {
     expect(files.signed).toEqual([[path, 600]]);
   });
 
+  // Rows from before paths were saved hold the address in either column.
+  it.each([
+    ["a full address as the path", { storage_path: publicAddress(`${ORG}/old file.pdf`), url: "" }],
+    ["only an address", { storage_path: "", url: publicAddress(`${ORG}/old file.pdf`).replace("/public/", "/sign/") + "?token=old" }],
+    ["a storage reference", { storage_path: `storage:documents/${ORG}/old file.pdf`, url: "" }],
+  ])("a private document saved as %s, for its authorized reader", async (_how, columns) => {
+    Object.assign(db.tables.documents[1], columns, { is_private: true });
+    const res = await get(documentLink, { document_id: OLD });
+    expect(res.status).toBe(200);
+    expect(files.signed).toEqual([[`${ORG}/old file.pdf`, 600]]);
+  });
+
+  it("a private link to a page somewhere else, for its authorized reader only", async () => {
+    Object.assign(db.tables.documents[2], { is_private: true });
+    expect((await (await get(documents.GET)).json())[2].url).toBeNull();
+    const res = await get(documentLink, { document_id: OUTSIDE });
+    expect(await res.json()).toMatchObject({ url: "https://national.test/handbook", title: "Handbook" });
+    db.hidden = ["documents"];
+    expect((await get(documentLink, { document_id: OUTSIDE })).status).toBe(404);
+    expect(files.signed).toEqual([]);
+  });
+
+  it("but never another chapter's file, or an address that isn't https", async () => {
+    for (const bad of [publicAddress(`${OTHER}/x.pdf`), "http://national.test/handbook", "javascript:alert(1)"]) {
+      Object.assign(db.tables.documents[2], { storage_path: bad, url: bad });
+      expect((await get(documentLink, { document_id: OUTSIDE })).status, bad).toBe(404);
+    }
+    expect(files.signed).toEqual([]);
+  });
+
   it.each([[ASSET, `${ORG}/u9/logo.png`], [OLD_ASSET, `${ORG}/u9/my banner.png`]])("brand file %s, for any member", async (id, path) => {
     signInAs(reset(), "general_member");
     const res = await get(assetFile, { id });
