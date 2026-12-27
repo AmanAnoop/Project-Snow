@@ -85,6 +85,23 @@ SELECT is(pg_temp.opens(2), 'logo.png', 'a member can''t open a removed document
 SELECT is(pg_temp.opens(1), 'logo.png', 'nor can the secretary');
 SELECT is(pg_temp.clean(), 'v 1.pdf v2.pdf v3.pdf', 'and all of them go');
 
+-- ── Brand files and task files ───────────────────────────────
+INSERT INTO social_assets (id, org_id, title, file_url) VALUES ('a3274000-0000-0000-0000-000000000001', 'a327aaaa-0000-0000-0000-000000000000', 'Logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png');
+INSERT INTO documents (org_id, title, storage_path, url) VALUES ('a327aaaa-0000-0000-0000-000000000000', 'The logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png', 'u');
+DELETE FROM social_assets WHERE id = 'a3274000-0000-0000-0000-000000000001';
+SELECT is(pg_temp.opens(2), 'logo.png v 1.pdf v2.pdf v3.pdf', 'a listed file that a document still uses stays open');
+SELECT is(pg_temp.clean(), 'nothing', 'and is not removed');
+INSERT INTO tasks (id, org_id, title, attachment_urls) VALUES ('a3275000-0000-0000-0000-000000000001', 'a327aaaa-0000-0000-0000-000000000000', 'Flyers', ARRAY[
+  'a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/a.pdf',
+  'https://x.test/storage/v1/object/public/documents/a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/b.pdf',
+  'a327aaaa-0000-0000-0000-000000000000/minutes.pdf']);
+UPDATE tasks SET title = 'Posters' WHERE id = 'a3275000-0000-0000-0000-000000000001';
+UPDATE tasks SET attachment_urls = ARRAY['a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/b.pdf'] WHERE id = 'a3275000-0000-0000-0000-000000000001';
+SELECT is(pg_temp.list(), 'documents:tasks/a3275000-0000-0000-0000-000000000001/a.pdf', 'taking files off a task lists only one uploaded to it, and the same file written as a path is kept');
+DELETE FROM tasks WHERE id = 'a3275000-0000-0000-0000-000000000001';
+SELECT is((SELECT count(*) FROM stored_file_cleanup), 2::bigint, 'removing the task lists the other');
+SELECT pg_temp.clean();
+
 -- ── An older private version, saved as an encoded address ─────
 INSERT INTO storage.objects (bucket_id, name) VALUES ('documents', 'a327aaaa-0000-0000-0000-000000000000/old minutes.pdf');
 INSERT INTO documents (id, org_id, title, storage_path, url, is_private, version) VALUES
@@ -103,24 +120,6 @@ SELECT is(pg_temp.opens(2) LIKE '%old minutes%', false, 'and stays private');
 SELECT is(pg_temp.clean(), 'nothing', 'and is not removed');
 DELETE FROM documents WHERE id IN ('a3273000-0000-0000-0000-000000000003', 'a3273000-0000-0000-0000-000000000004');
 SELECT is(pg_temp.clean(), 'now.pdf old minutes.pdf', 'until the last one goes');
-DELETE FROM storage.objects WHERE bucket_id = 'documents' AND name = 'a327aaaa-0000-0000-0000-000000000000/old minutes.pdf';
-
--- ── Brand files and task files ───────────────────────────────
-INSERT INTO social_assets (id, org_id, title, file_url) VALUES ('a3274000-0000-0000-0000-000000000001', 'a327aaaa-0000-0000-0000-000000000000', 'Logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png');
-INSERT INTO documents (org_id, title, storage_path, url) VALUES ('a327aaaa-0000-0000-0000-000000000000', 'The logo', 'a327aaaa-0000-0000-0000-000000000000/logo.png', 'u');
-DELETE FROM social_assets WHERE id = 'a3274000-0000-0000-0000-000000000001';
-SELECT is(pg_temp.opens(2), 'logo.png v 1.pdf v2.pdf v3.pdf', 'a listed file that a document still uses stays open');
-SELECT is(pg_temp.clean(), 'nothing', 'and is not removed');
-INSERT INTO tasks (id, org_id, title, attachment_urls) VALUES ('a3275000-0000-0000-0000-000000000001', 'a327aaaa-0000-0000-0000-000000000000', 'Flyers', ARRAY[
-  'a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/a.pdf',
-  'https://x.test/storage/v1/object/public/documents/a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/b.pdf',
-  'a327aaaa-0000-0000-0000-000000000000/minutes.pdf']);
-UPDATE tasks SET title = 'Posters' WHERE id = 'a3275000-0000-0000-0000-000000000001';
-UPDATE tasks SET attachment_urls = ARRAY['a327aaaa-0000-0000-0000-000000000000/tasks/a3275000-0000-0000-0000-000000000001/b.pdf'] WHERE id = 'a3275000-0000-0000-0000-000000000001';
-SELECT is(pg_temp.list(), 'documents:tasks/a3275000-0000-0000-0000-000000000001/a.pdf', 'taking files off a task lists only one uploaded to it, and the same file written as a path is kept');
-DELETE FROM tasks WHERE id = 'a3275000-0000-0000-0000-000000000001';
-SELECT is((SELECT count(*) FROM stored_file_cleanup), 2::bigint, 'removing the task lists the other');
-SELECT pg_temp.clean();
 
 -- ── A file that can't be removed is tried again ──────────────
 SELECT queue_removed_file('a327aaaa-0000-0000-0000-000000000000', 'documents', 'a327aaaa-0000-0000-0000-000000000000/stuck.pdf');
