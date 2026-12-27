@@ -45,7 +45,7 @@ export async function GET(
       ? supabase.from("forms").select("id, title, due_date").eq("id", waiverFormId).maybeSingle()
       : Promise.resolve({ data: null }),
     waiverFormId
-      ? supabase.from("form_responses").select("member_id").eq("form_id", waiverFormId)
+      ? supabase.from("form_responses").select("member_id").eq("form_id", waiverFormId).is("superseded_at", null)
       : Promise.resolve({ data: [] as Array<{ member_id: string | null }> }),
     supabase.from("greek_trip_drivers").select("id, member_id, seats, vehicle, notes").eq("trip_id", tripId).order("created_at"),
     supabase.from("greek_trip_riders").select("id, member_id, driver_id").eq("trip_id", tripId),

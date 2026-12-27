@@ -5,22 +5,22 @@ import { Badge } from "@/components/ui";
 interface TeamReadinessBadgeProps {
   waiverRate: number;
   missingWaivers: number;
-  injuredCount: number;
+  unavailableCount: number;
   href?: string;
 }
 
 export function TeamReadinessBadge({
   waiverRate,
   missingWaivers,
-  injuredCount,
+  unavailableCount,
   href = "/waivers",
 }: TeamReadinessBadgeProps) {
   const color =
-    waiverRate >= 90 && injuredCount === 0 ? "green" :
+    waiverRate >= 90 && unavailableCount === 0 ? "green" :
     waiverRate >= 70 ? "yellow" : "red";
   const label =
-    waiverRate >= 90 && injuredCount === 0 ? "Ready" :
-    missingWaivers > 0 ? "Waivers due" : injuredCount > 0 ? "Injuries" : "Needs attention";
+    waiverRate >= 90 && unavailableCount === 0 ? "Ready" :
+    missingWaivers > 0 ? "Waivers due" : unavailableCount > 0 ? "Players unavailable" : "Needs attention";
 
   const borderClass =
     color === "green" ? "border-green-200 bg-green-50 dark:bg-green-950/20" :

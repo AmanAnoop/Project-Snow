@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/api-org-role";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { Permission, RoleName } from "@/lib/permissions";
 import { flagsFromEnv, isOrgSuspended, mergeFeatureFlags, resolveOrgFeatureFlags, type ReleaseSwitch } from "@/lib/platform-feature-flags";
-import { limitPublicRequest } from "@/lib/rate-limit";
+import { limitRequest } from "@/lib/rate-limit";
 
 /**
  * One place for what every API route needs. Pick one of three:
@@ -342,7 +342,7 @@ export function publicRoute<
   ) => Promise<Response>,
 ) {
   return guarded(async (request, args) => {
-    const limited = limitPublicRequest(request, options.name, options.limit);
+    const limited = await limitRequest(request, options.name, options.limit);
     if (limited) return limited;
     const parsed = await readInput(request, args, options);
     if (!parsed.ok) return parsed.response;

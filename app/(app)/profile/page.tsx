@@ -144,6 +144,8 @@ export default function ProfilePage() {
         })));
       }
 
+      setSavedChapter(String(gmRes.data?.org_id ?? "") || null);
+
       if (gmRes.data) {
         setGmOrgId(String(gmRes.data.org_id ?? "") || null);
         setGmSection({
@@ -262,7 +264,8 @@ export default function ProfilePage() {
   async function saveGreekMatch() {
     if (!userId) return;
     setSaving(true);
-    const currentOrg = orgRoles.find((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+    // The chapter being viewed, which is the one the tab was offered for.
+    const currentOrg = orgRoles.find((r) => r.org_id === orgId && (r.org_type === "fraternity" || r.org_type === "sorority"));
     if (!currentOrg) { toast.error("GreekMatch is for Greek organizations only."); setSaving(false); return; }
 
     const payload = {
@@ -327,15 +330,35 @@ export default function ProfilePage() {
     }));
   }
 
-  const isGreekMember = orgRoles.some((r) => r.org_type === "fraternity" || r.org_type === "sorority");
+  // The server says whether the module is on for the chapter being viewed.
+  const [gmOnFor, setGmOnFor] = useState<string | null>(null);
+  // A saved profile stays with its chapter while the person is still in it.
+  const [savedChapter, setSavedChapter] = useState<string | null>(null);
+  const savedElsewhere = savedChapter !== orgId && orgRoles.some((r) => r.org_id === savedChapter);
+  const showGreekMatch = Boolean(orgId) && gmOnFor === orgId && !savedElsewhere;
+
+  useEffect(() => {
+    if (!showGreekMatch) setTab((now) => (now === "greekmatch" ? "profile" : now));
+  }, [showGreekMatch]);
+
+  useEffect(() => {
+    if (!orgId) return;
+    let current = true;
+    setGmOnFor(null);
+    fetch(`/api/greekmatch/status?org_id=${encodeURIComponent(orgId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status) => { if (current && status?.on === true) setGmOnFor(orgId); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [orgId]);
 
   useEffect(() => {
     const t = searchParams.get("tab");
     if (t && VALID_TABS.includes(t as typeof VALID_TABS[number])) {
-      if (t === "greekmatch" && !isGreekMember) return;
+      if (t === "greekmatch" && !showGreekMatch) return;
       setTab(t);
     }
-  }, [searchParams, isGreekMember]);
+  }, [searchParams, showGreekMatch]);
 
   return (
     <div className="space-y-5 max-w-2xl mx-auto">
@@ -359,7 +382,7 @@ export default function ProfilePage() {
           { id: "security", label: "Sign-in" },
           { id: "notifications", label: "Notifications" },
           { id: "orgs", label: "Organizations" },
-          ...(isGreekMember ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
+          ...(showGreekMatch ? [{ id: "greekmatch", label: "GreekMatch" }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -391,7 +414,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {tab === "greekmatch" && (
+      {tab === "greekmatch" && showGreekMatch && (
         <div className="space-y-4">
           <GreekMatchPhotos photos={gmPhotos} onChange={setGmPhotos} />
           <GreekMatchSettings

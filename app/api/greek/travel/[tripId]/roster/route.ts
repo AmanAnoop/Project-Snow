@@ -101,6 +101,7 @@ export async function POST(
           .select("id")
           .eq("form_id", trip.waiver_form_id)
           .eq("member_id", memberId)
+          .is("superseded_at", null)
           .limit(1);
         signed = (resp ?? []).length > 0;
       }

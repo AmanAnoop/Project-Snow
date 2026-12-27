@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { requirePlatformAdmin } from "@/lib/platform-admin-auth";
 
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   if (action) query = query.ilike("action", `%${action}%`);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return dbError(error, { where: "platform-admin.audit-logs.GET" });
 
   const logs = (data ?? []).map((row) => {
     const org = row.organizations as { name?: string } | null;
