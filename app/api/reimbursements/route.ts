@@ -38,9 +38,8 @@ async function alreadySent(supabase: Awaited<ReturnType<typeof createClient>>, w
   if (error) return readError(error, { where: "POST /api/reimbursements", fallback: NOT_SENT });
   if (!data) return null;
   const same = Number(data.amount).toFixed(2) === Number(wanted.amount).toFixed(2)
-    && ["category", "description", "event_id", "budget_line_id"].every((field) => (data[field] ?? null) === (wanted[field] ?? null))
-    // A retry may upload the same receipt to a new place, so only a missing one counts as different.
-    && (!wanted.receipt_url || Boolean(data.receipt_url));
+    // The screens reuse the first upload for an unchanged receipt, so another path is another receipt.
+    && ["category", "description", "event_id", "budget_line_id", "receipt_url"].every((field) => (data[field] ?? null) === (wanted[field] ?? null));
   if (same) return NextResponse.json(data, { status: 200 });
   return NextResponse.json({
     error: `This was already sent for $${Number(data.amount).toFixed(2)}, before your last change. Check it in your requests.`,
