@@ -140,8 +140,9 @@ export default async function SportsPage() {
     );
   }
 
+  const seesInjuries = (await supabase.rpc("has_permission", { p_org_id: orgId, p_permission: "view_injuries" })).data === true;
   const [membersRes, paymentsRes, waiversRes, tripsRes, injuriesRes, tryoutsRes, equipmentRes] = await Promise.all([
-    supabase.from("member_profiles").select("id, full_name, membership_status, is_injured, payment_status").eq("org_id", orgId),
+    supabase.from("member_profiles").select("id, full_name, membership_status, is_unavailable, payment_status").eq("org_id", orgId),
     supabase.from("payments").select("amount, paid_amount, status").eq("org_id", orgId),
     supabase.from("sports_waivers").select("id, status, waiver_type").eq("org_id", orgId),
     supabase.from("sports_travel_trips").select("id, title, destination, departure_date, status").eq("org_id", orgId).gte("departure_date", today).order("departure_date").limit(3),
@@ -159,7 +160,7 @@ export default async function SportsPage() {
   const equipment = equipmentRes.data ?? [];
 
   const activePlayers = members.filter((m) => m.membership_status === "active" || m.membership_status === "new_member");
-  const injuredPlayers = members.filter((m) => m.is_injured);
+  const unavailablePlayers = members.filter((m) => m.is_unavailable);
   const totalExpected = payments.reduce((s, p) => s + Number(p.amount), 0);
   const totalCollected = payments.reduce((s, p) => s + Number(p.paid_amount), 0);
   const collectionRate = totalExpected > 0 ? Math.round((totalCollected / totalExpected) * 100) : 0;
@@ -183,7 +184,7 @@ export default async function SportsPage() {
           <TeamReadinessBadge
             waiverRate={waiverRate}
             missingWaivers={missingWaivers}
-            injuredCount={injuredPlayers.length}
+            unavailableCount={unavailablePlayers.length}
           />
           <Link href="/events/new">
             <Button size="sm">
@@ -194,13 +195,13 @@ export default async function SportsPage() {
         </div>
       )}
     >
-      {(missingWaivers > 0 || injuredPlayers.length > 0) && (
+      {(missingWaivers > 0 || unavailablePlayers.length > 0) && (
         <div className="space-y-2">
           {missingWaivers > 0 && (
             <Alert type="warning" title={`${missingWaivers} waivers missing`} description={`${missingWaivers} players haven't completed required waivers.`} />
           )}
-          {injuredPlayers.length > 0 && (
-            <Alert type="error" title={`${injuredPlayers.length} player${injuredPlayers.length > 1 ? "s" : ""} on injury list`} />
+          {unavailablePlayers.length > 0 && (
+            <Alert type="error" title={`${unavailablePlayers.length} player${unavailablePlayers.length > 1 ? "s" : ""} unavailable`} />
           )}
         </div>
       )}
@@ -209,7 +210,7 @@ export default async function SportsPage() {
         <StatCard title="Roster size" value={members.length} delta={`${activePlayers.length} active`} icon={<Users size={18} />} />
         <StatCard title="Dues collected" value={`${collectionRate}%`} delta={formatCurrency(totalCollected)} deltaType={collectionRate >= 75 ? "up" : "down"} icon={<DollarSign size={18} />} />
         <StatCard title="Waivers complete" value={`${waiverRate}%`} delta={`${missingWaivers} missing`} deltaType={missingWaivers === 0 ? "up" : "down"} icon={<CheckCircle2 size={18} />} />
-        <StatCard title="Injured players" value={injuredPlayers.length} deltaType={injuredPlayers.length > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
+        <StatCard title="Unavailable players" value={unavailablePlayers.length} deltaType={unavailablePlayers.length > 0 ? "down" : "neutral"} icon={<AlertTriangle size={18} />} />
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -256,25 +257,28 @@ export default async function SportsPage() {
           </div>
         </Card>
 
-        <Card>
-          <CardHeader title="Active injuries" icon={<AlertTriangle size={16} />} action={<Link href="/injuries" className="text-xs text-sports-600 hover:underline">Manage</Link>} />
-          {injuries.length === 0 ? (
-            <EmptyState icon={<CheckCircle2 size={20} />} title="No active injuries" description="All players are cleared." />
-          ) : (
-            <div className="space-y-2">
-              {injuries.map((inj: Record<string, unknown>) => (
-                <div key={String(inj.id)} className="flex items-center gap-3 p-2 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900">
-                  <AlertTriangle size={14} className="text-red-500 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium">{String((inj.member_profiles as Record<string, unknown>)?.full_name ?? "Player")}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{String(inj.body_area)} · {String(inj.severity)}</p>
+        {/* Only for people who handle injuries. Everyone else would read "All players are cleared". */}
+        {seesInjuries && (
+          <Card>
+            <CardHeader title="Active injuries" icon={<AlertTriangle size={16} />} action={<Link href="/injuries" className="text-xs text-sports-600 hover:underline">Manage</Link>} />
+            {injuries.length === 0 ? (
+              <EmptyState icon={<CheckCircle2 size={20} />} title="No active injuries" description="All players are cleared." />
+            ) : (
+              <div className="space-y-2">
+                {injuries.map((inj: Record<string, unknown>) => (
+                  <div key={String(inj.id)} className="flex items-center gap-3 p-2 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900">
+                    <AlertTriangle size={14} className="text-red-500 flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium">{String((inj.member_profiles as Record<string, unknown>)?.full_name ?? "Player")}</p>
+                      <p className="text-xs text-muted-foreground capitalize">{String(inj.body_area)} · {String(inj.severity)}</p>
+                    </div>
+                    <Badge label="Active" color="red" />
                   </div>
-                  <Badge label="Active" color="red" />
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
 
         <Card>
           <CardHeader title="Recent tryouts" icon={<Trophy size={16} />} action={<Link href="/tryouts" className="text-xs text-sports-600 hover:underline">Manage</Link>} />

@@ -5,9 +5,9 @@ import { EmptyState, ErrorState, PageSkeleton, Section } from "@/components/ui";
 
 type Operations = {
   missing: Array<{ key: string; label: string }>;
-  jobs: Array<{ job: string; late: boolean; lastRun: string | null }>;
-  errors: Array<{ id: string; job: string; finished_at: string }>;
-  alerts: Array<{ id: string; job: string; opened_at: string }>;
+  jobs: Array<{ job: string; late: boolean; lastRun: string | null; counts: Record<string, number> | null }>;
+  errors: Array<{ id: string; job: string; finished_at: string; error: string | null }>;
+  alerts: Array<{ id: string; job: string; opened_at: string; reason: "late" | "failed" }>;
 };
 
 function time(value: string) {
@@ -16,6 +16,13 @@ function time(value: string) {
 
 function label(job: string) {
   return job.replaceAll("-", " ");
+}
+
+/** What the run did: " (marked overdue 3, notified 2)". Zeros are left out. */
+function did(counts: Record<string, number> | null) {
+  const parts = Object.entries(counts ?? {}).filter(([, n]) => n !== 0)
+    .map(([name, n]) => `${name.replace(/([A-Z])/g, " $1").toLowerCase()} ${n}`);
+  return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
 export function PlatformOperationsPanel() {
@@ -52,15 +59,15 @@ export function PlatformOperationsPanel() {
         {state.alerts.length === 0 ? <EmptyState title="No job alerts" /> :
           state.alerts.map((alert) => (
             <p key={alert.id} className="border-b border-border py-2 text-sm">
-              <span className="capitalize">{label(alert.job)}</span> stopped running. Opened {time(alert.opened_at)}.
+              <span className="capitalize">{label(alert.job)}</span> {alert.reason === "failed" ? "failed" : "stopped running"}. Opened {time(alert.opened_at)}.
             </p>
           ))}
       </Section>
       <Section title="Scheduled jobs">
         {state.jobs.map((job) => (
           <p key={job.job} className="border-b border-border py-2 text-sm">
-            <span className="capitalize">{label(job.job)}</span> · {job.late ? "Late" : "On schedule"} ·{" "}
-            {job.lastRun ? `Last finished ${time(job.lastRun)}` : "No completed run yet"}
+            <span className="capitalize">{label(job.job)}</span> · {job.late ? "Needs a look" : "On schedule"} ·{" "}
+            {job.lastRun ? `Last finished ${time(job.lastRun)}${did(job.counts)}` : "No completed run yet"}
           </p>
         ))}
       </Section>
@@ -68,7 +75,7 @@ export function PlatformOperationsPanel() {
         {state.errors.length === 0 ? <EmptyState title="No recent job errors" /> :
           state.errors.map((error) => (
             <p key={error.id} className="border-b border-border py-2 text-sm">
-              <span className="capitalize">{label(error.job)}</span> could not finish at {time(error.finished_at)}.
+              <span className="capitalize">{label(error.job)}</span> could not finish at {time(error.finished_at)}.{error.error ? ` ${error.error}` : ""}
             </p>
           ))}
       </Section>

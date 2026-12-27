@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => {
   const signedInClient = vi.fn();
   const inserted: Array<Record<string, unknown>> = [];
   const mockRpc = vi.fn(async (name: string) => ({
-    data: name === "mark_overdue_dues_batch" ? { marked: 0, recipients: [] } : 0,
+    data: name === "mark_overdue_charges" ? { marked: 0, recipients: [] } : name === "claim_removed_files" ? [] : 0,
     error: null,
   }));
   const from = vi.fn(() => {
@@ -59,6 +59,7 @@ import { GET as recurringTasks } from "@/app/api/cron/recurring-tasks/route";
 import { GET as social } from "@/app/api/cron/social-calendar-reminders/route";
 import { GET as stripeSync } from "@/app/api/cron/sync-stripe-connect/route";
 import { GET as nudges } from "@/app/api/cron/task-nudges/route";
+import { GET as cleanUpFiles } from "@/app/api/cron/clean-up-files/route";
 import { GET as dueSoon } from "@/app/api/cron/tasks-due-soon/route";
 import { GET as report } from "@/app/api/reports/[type]/route";
 import { GET as supportStatus } from "@/app/api/platform-admin/operations/route";
@@ -84,7 +85,7 @@ const jobs = [
   ["event-reminders", eventReminders], ["forms-due", forms], ["overdue-dues", overdueDues],
   ["process-scheduled", scheduledMessages], ["recurring-dues", dues], ["recurring-housing-rent", rent],
   ["recurring-tasks", recurringTasks], ["social-calendar-reminders", social], ["sync-stripe-connect", stripeSync],
-  ["task-nudges", nudges], ["tasks-due-soon", dueSoon],
+  ["task-nudges", nudges], ["tasks-due-soon", dueSoon], ["clean-up-files", cleanUpFiles],
 ] as const;
 
 describe("scheduled job routes", () => {
