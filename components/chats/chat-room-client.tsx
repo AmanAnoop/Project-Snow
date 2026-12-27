@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  Alert, Badge, Button, EmptyState, Input, Modal, PageHeader, PageSkeleton, SearchInput, Select, Textarea,
+  Alert, Badge, Button, EmptyState, Input, Modal, PageHeader, PageSkeleton, SearchInput, Select, Textarea, useConfirm
 } from "@/components/ui";
 import { ChatMessageItem } from "@/components/chats/chat-message-item";
 import { ScreenshotGuard } from "@/components/chats/screenshot-guard";
@@ -29,6 +29,7 @@ interface ChatRoomClientProps {
 const CHAT_PAGE_SIZE = 100;
 
 export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
+  const confirm = useConfirm();
   const [room, setRoom] = useState<ChatRoomDetail | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -196,7 +197,7 @@ export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
   }
 
   async function deleteMessage(messageId: string) {
-    if (!confirm("Delete your message? This cannot be undone.")) return;
+    if (!(await confirm({ title: "Delete your message?", description: "This can't be undone.", confirmLabel: "Delete message", danger: true }))) return;
     const res = await fetch(`/api/chats/messages/${messageId}`, { method: "DELETE" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -281,7 +282,7 @@ export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
   }
 
   async function clearChat() {
-    if (!confirm("Hide every message in this chat from members? Officers can still see them, and your name is recorded.")) return;
+    if (!(await confirm({ title: "Hide every message in this chat?", description: "Members stop seeing them. Officers still can, and your name is recorded.", confirmLabel: "Hide messages", danger: true }))) return;
     const res = await fetch(`/api/chats/rooms/${roomId}/messages`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
@@ -345,7 +346,7 @@ export function ChatRoomClient({ roomId, orgId, userId }: ChatRoomClientProps) {
         disabled={room.screenshots_disabled}
       />
 
-      <Link href="/chats" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+      <Link href="/chats" className="ds-tap mb-3 inline-flex items-center gap-1 self-start text-sm text-muted hover:text-foreground">
         <ArrowLeft size={14} /> All chats
       </Link>
 

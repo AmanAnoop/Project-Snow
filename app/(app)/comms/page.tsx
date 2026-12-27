@@ -9,7 +9,7 @@ import toast from "react-hot-toast";
 import { toastResponseError } from "@/lib/client/mutate";
 import {
   Alert, Button, Card,
-  Modal, PageHeader, SearchInput, Tabs, Textarea,
+  Modal, PageHeader, SearchInput, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import type { Announcement } from "@/types";
 import { AnnouncementFeed, COMMS_AUDIENCES } from "@/components/comms/announcement-feed";
@@ -27,6 +27,7 @@ const TEXTING_OFF = "Texts won't send yet. TouseOS turns texting on for every ch
 const EMAIL_OFF = "Email won't send yet. TouseOS turns email on for every chapter, so there is nothing for you to set up.";
 
 export default function CommsPage() {
+  const confirm = useConfirm();
   const { orgId, orgName, userId, loading: orgLoading } = useOrg();
   // Behind short_menu: one sheet to message the chapter (#280).
   const { access: quickSheets, refresh: refreshQuickSheets, recount: quickRecount } = useQuickSheets(orgId);
@@ -191,12 +192,13 @@ export default function CommsPage() {
   async function sendSmsBlast() {
     if (!orgId || !smsDraft.body.trim() || smsSending) return;
     const count = smsPreview?.willReceive ?? 0;
+    const people = `${count} ${count === 1 ? "person" : "people"}`;
     const question = smsDraft.emergency
-      ? `Send this emergency text to ${count} people now? It skips approval and is recorded in the activity log.`
+      ? { title: `Send this emergency text to ${people} now?`, description: "It skips approval and is recorded in the activity log.", confirmLabel: `Send to ${people}`, danger: true }
       : smsPreview?.needsApproval
-        ? `Save this text for ${count} people? A second officer has to approve it before it goes out.`
-        : `Send this text to ${count} people?`;
-    if (!confirm(question)) return;
+        ? { title: `Save this text for ${people}?`, description: "A second officer has to approve it before it goes out.", confirmLabel: "Save for approval" }
+        : { title: `Send this text to ${people}?`, confirmLabel: `Send to ${people}` };
+    if (!(await confirm(question))) return;
     setSmsSending(true);
     const res = await fetch("/api/comms/sms", {
       method: "POST",

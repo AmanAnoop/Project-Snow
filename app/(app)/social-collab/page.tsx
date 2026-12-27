@@ -216,7 +216,7 @@ export default function SocialCollabPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Collab post planner"
+        title="Joint posts"
         description="Plan dual-chapter Instagram posts with photos, checklist, and caption draft"
         action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setOpen(true)}>New collab</Button>}
       />

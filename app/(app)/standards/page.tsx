@@ -4,13 +4,14 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isDashboardOfficer } from "@/lib/dashboard-roles";
+import { CaseAppeal } from "@/components/standards/case-appeal";
 import { CaseObligations } from "@/components/standards/case-obligations";
 import { localInputToIso } from "@/lib/datetime-local";
 import { AlertTriangle, Calendar, Plus, Scale } from "lucide-react";
 import { AddressAutocomplete } from "@/components/location/address-autocomplete";
 import toast from "react-hot-toast";
 import {
-  Badge, Button, Card, EmptyState, Input,
+  Badge, Button, Card, EmptyState, ErrorState, Input,
   Modal, PageHeader, PeoplePicker, Select, StatCard, Tabs, Textarea,
 } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
@@ -79,6 +80,7 @@ export default function StandardsPage() {
   /** Everyone on the roster, whatever their status: a case can name an advisor or an alum too. Null when it didn't load. */
   const [everyone, setEveryone] = useState<Member[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { orgId, role, loading: orgLoading } = useOrg();
   const router = useRouter();
   // Cases are for officers; members go to their own obligations.
@@ -91,7 +93,6 @@ export default function StandardsPage() {
   const [sanctionInput, setSanctionInput] = useState("");
   const [restorativeForm, setRestorativeForm] = useState({ action: "", dueDate: "" });
   const [editNotes, setEditNotes] = useState("");
-  const [appealNotes, setAppealNotes] = useState("");
   // Who else the case names: "new" while creating, or null when the list is closed.
   const [namedFor, setNamedFor] = useState<"new" | "selected" | null>(null);
   const [namedIds, setNamedIds] = useState<string[]>([]);
@@ -120,22 +121,25 @@ export default function StandardsPage() {
 
   const load = useCallback(async (oid: string) => {
     setLoading(true);
-    const [caseRes, memberRes] = await Promise.all([
-      fetch(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
-      fetch(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
+    setFailed(false);
+    const read = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const [caseList, memberList] = await Promise.all([
+      read(`/api/standards/cases?org_id=${encodeURIComponent(oid)}`),
+      read(`/api/members?org_id=${encodeURIComponent(oid)}&scope=roster`),
     ]);
-    const caseData = caseRes.ok ? await caseRes.json() : [];
-    const allMembers = memberRes.ok ? await memberRes.json() : [];
+    const gotMembers = Array.isArray(memberList);
+    const allMembers = gotMembers ? memberList : [];
+    if (!Array.isArray(caseList)) setFailed(true);
     const memberData = filterActiveMembers(
       allMembers as Array<{ id: string; full_name: string; membership_status: string; role: string }>,
     ).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }));
-    setCases((caseData as StandardsCase[]).map((c) => ({
+    if (Array.isArray(caseList)) setCases((caseList as StandardsCase[]).map((c) => ({
       ...c,
       sanctions: c.sanctions ?? [],
       restorative_actions: (c.restorative_actions ?? []) as RestorativeAction[],
     })));
     setMembers(memberData as Member[]);
-    setEveryone(memberRes.ok ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
+    setEveryone(gotMembers ? (allMembers as Member[]).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role })) : null);
     setLoading(false);
   }, []);
 
@@ -146,7 +150,6 @@ export default function StandardsPage() {
   useEffect(() => {
     if (selected) {
       setEditNotes(selected.notes ?? "");
-      setAppealNotes("");
     }
   }, [selected]);
 
@@ -341,25 +344,6 @@ export default function StandardsPage() {
     }
   }
 
-  async function fileAppeal() {
-    if (!selected || !appealNotes.trim() || !orgId) return;
-    const notes = `${selected.notes ?? ""}\n\n[Appeal ${formatDate(new Date())}] ${appealNotes.trim()}`.trim();
-    const res = await fetch("/api/standards/cases", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ caseId: selected.id, orgId, status: "appealed", notes }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data.error ?? "Appeal failed");
-      return;
-    }
-    setCases((prev) => prev.map((c) => (c.id === selected.id ? { ...c, ...data } : c)));
-    setSelected({ ...selected, ...data });
-    setAppealNotes("");
-    toast.success("Appeal recorded");
-  }
-
   return (
     <div className="ds-page-stack">
       <PageHeader
@@ -399,6 +383,8 @@ export default function StandardsPage() {
 
       {loading ? (
         <div className="space-y-2">{[1, 2, 3].map((i) => <Card key={i} className="h-16 animate-pulse bg-surface-2 border-0">&nbsp;</Card>)}</div>
+      ) : failed && cases.length === 0 ? (
+        <ErrorState title="The cases didn't load" onRetry={() => { void (orgId && load(orgId)); }} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Scale size={24} />}
@@ -539,13 +525,13 @@ export default function StandardsPage() {
             )}
             {selected?.status === "resolved" && (
               <>
-                <Button variant="secondary" onClick={() => updateStatus(selected.id, "appealed")}>Record appeal</Button>
                 <Button variant="secondary" onClick={() => updateStatus(selected.id, "closed")}>Close case</Button>
               </>
             )}
+            {/* For cases marked appealed before appeals were kept. With an appeal waiting, the database asks for its answer first. */}
             {selected?.status === "appealed" && (
               <>
-                <Button onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
+                <Button variant="secondary" onClick={() => updateStatus(selected.id, "resolved")}>Uphold decision</Button>
                 <Button variant="secondary" onClick={() => updateStatus(selected.id, "open")}>Reopen case</Button>
               </>
             )}
@@ -630,19 +616,13 @@ export default function StandardsPage() {
               </div>
             )}
 
-            {selected.status === "resolved" && (
-              <div className="border-t border-border pt-4 space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">File appeal</p>
-                <Textarea
-                  placeholder="Appeal rationale and requested outcome..."
-                  value={appealNotes}
-                  onChange={(e) => setAppealNotes(e.target.value)}
-                  className="min-h-[80px]"
-                />
-                <Button size="sm" variant="secondary" onClick={fileAppeal} disabled={!appealNotes.trim()}>
-                  Submit appeal
-                </Button>
-              </div>
+            {orgId && selected.respondent_id && (
+              <CaseAppeal
+                orgId={orgId}
+                caseId={selected.id}
+                status={selected.status}
+                onChange={() => { setSelected(null); void load(orgId); }}
+              />
             )}
           </div>
         )}

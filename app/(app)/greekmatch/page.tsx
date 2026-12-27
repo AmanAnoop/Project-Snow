@@ -22,7 +22,7 @@ interface GmProfile {
   interests: string[];
   show_org_name: boolean;
   org_name?: string;
-  matchScore?: number;
+  matchScore?: number | null;
 }
 
 export default function GreekMatchPage() {
@@ -47,6 +47,7 @@ export default function GreekMatchPage() {
   /** Each round is one page of people not yet answered. */
   const [round, setRound] = useState(0);
   const [noCampus, setNoCampus] = useState(false);
+  const [paused, setPausedState] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -67,6 +68,11 @@ export default function GreekMatchPage() {
       setMyProfile(data.myProfile as GmProfile);
       if (data.profileSuspended) {
         setProfileSuspended(true);
+        setLoading(false);
+        return;
+      }
+      if (data.paused) {
+        setPausedState(true);
         setLoading(false);
         return;
       }
@@ -186,6 +192,19 @@ export default function GreekMatchPage() {
     );
   }
 
+  if (paused) {
+    return (
+      <div className="max-w-sm mx-auto pt-16 px-4">
+        <EmptyState
+          icon={<Heart size={28} className="text-rose-400" />}
+          title="GreekMatch is paused"
+          description="Nobody sees your profile until you resume."
+          action={<Link href="/profile?tab=greekmatch"><Button>Resume in your profile</Button></Link>}
+        />
+      </div>
+    );
+  }
+
   if (profileSuspended) {
     return (
       <div className="max-w-sm mx-auto pt-16 px-4">
@@ -294,10 +313,10 @@ export default function GreekMatchPage() {
                   <div>
                     <h2 className="text-2xl font-bold leading-tight">
                       {currentProfile.display_name}
-                      {(currentProfile as GmProfile & { matchScore?: number }).matchScore != null && (
-                        <Badge label={`${(currentProfile as GmProfile & { matchScore?: number }).matchScore}% match`} color="green" />
-                      )}
                       {currentProfile.age && <span className="text-xl font-normal ml-2">{currentProfile.age}</span>}
+                      {(currentProfile as GmProfile).matchScore != null && (
+                        <Badge label={`${(currentProfile as GmProfile).matchScore}% match`} color="green" className="ml-2 align-middle" />
+                      )}
                     </h2>
                     {currentProfile.major && (
                       <p className="text-white/80 text-sm">{currentProfile.major}</p>

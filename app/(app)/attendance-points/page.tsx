@@ -258,7 +258,7 @@ export default function AttendancePointsPage() {
   return (
     <div className="ds-page-stack">
       <PageHeader
-        title="Points System"
+        title="Points"
         description="Configure event-type awards, track member standings, and manage eligibility"
         action={
           canManageLocal ? (
