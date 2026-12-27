@@ -73,7 +73,7 @@ SELECT is(public.stored_file_path('documents', stored), path, 'reads ' || coales
   ('HTTPS://x.supabase.co/storage/v1/object/sign/documents/o/a.pdf?token=t', 'o/a.pdf'),
   ('http://x.supabase.co/storage/v1/object/authenticated/documents/o%2Fa.pdf#page=2', 'o/a.pdf'),
   ('https://x.supabase.co/storage/v1/object/public/photos/o/a.pdf', NULL), ('https://national.test/handbook', NULL),
-  ('https://x.supabase.co/storage/v1/object/public/documents/o/%2e%2e/a.pdf', NULL), ('o/../a.pdf', NULL), ('', NULL), (NULL, NULL)) AS t(stored, path);
+  ('https://x.supabase.co/storage/v1/object/public/documents/o/%2e%2e/a.pdf', NULL), ('storage:photos/o/a.pdf', NULL), ('o/../a.pdf', NULL), ('', NULL), (NULL, NULL)) AS t(stored, path);
 
 INSERT INTO storage.objects (bucket_id, name, owner, owner_id)
 SELECT 'documents', 'a325aaaa-0000-0000-0000-000000000000/' || f, 'a3250000-0000-0000-0000-000000000001', 'a3250000-0000-0000-0000-000000000001'
