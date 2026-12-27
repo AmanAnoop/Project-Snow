@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberRole } from "@/lib/api-org-role";
+import { privateFilePath, privatePathOf } from "@/lib/supabase/private-files";
+
+/** A document that is a link to a page somewhere else, not a file in our storage. */
+function isOutsideLink(row: Record<string, unknown>): boolean {
+  const url = String(row.url ?? "");
+  return url.startsWith("https://") && privateFilePath("documents", url) === null && (!row.storage_path || row.storage_path === url);
+}
 
 async function attachUploaderNames(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -50,7 +57,8 @@ export async function GET(request: Request) {
 
   const safe = (data ?? []).map((row: Record<string, unknown>) => ({
     ...row,
-    url: row.is_private || row.storage_path ? null : row.url,
+    // Only a link to a page somewhere else is sent. A stored file opens through /api/documents/signed-url.
+    url: !row.is_private && isOutsideLink(row) ? row.url : null,
   }));
 
   const enriched = await attachUploaderNames(supabase, safe);
@@ -74,14 +82,18 @@ export async function POST(request: Request) {
   const role = await getMemberRole(supabase, user.id, String(orgId));
   if (!role) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const resolvedUrl = url ?? (storagePath ? `storage:${storagePath}` : null);
+  // A file in our storage, kept as its path, or a link to a page somewhere else.
+  const path = storagePath ? privatePathOf("documents", String(storagePath), { orgId: String(orgId) }) : null;
+  if (storagePath && !path) return NextResponse.json({ error: "That file could not be used. Upload it again." }, { status: 400 });
+  if (!path && !/^https:\/\/\S+$/.test(String(url))) return NextResponse.json({ error: "Use a full web address that starts with https." }, { status: 400 });
+  const resolvedUrl = path ? `storage:documents/${path}` : String(url);
 
   const { data, error } = await supabase.from("documents").insert({
     org_id: orgId,
     uploaded_by: user.id,
     title,
     category: category ?? "General",
-    storage_path: storagePath ?? resolvedUrl,
+    storage_path: path ?? resolvedUrl,
     url: resolvedUrl,
     folder_id: folderId ?? null,
     file_size_bytes: fileSizeBytes ?? null,

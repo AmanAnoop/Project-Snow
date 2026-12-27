@@ -1,57 +1,54 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { requirePermission } from "@/lib/api-org-role";
+import { dbError } from "@/lib/api/errors";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
+import { privatePathOf } from "@/lib/supabase/private-files";
 
-export async function GET(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+interface Asset { id: string; org_id: string; file_url: string | null }
 
-  const orgId = new URL(request.url).searchParams.get("org_id");
-  if (!orgId) return NextResponse.json({ error: "org_id required" }, { status: 400 });
+/** The stored file is never sent. `file_url` opens it through our own check, or is null when there is none. */
+function forScreen<T extends Asset>(asset: T): T {
+  const opens = privatePathOf("documents", asset.file_url, { orgId: asset.org_id }) !== null;
+  return { ...asset, file_url: opens ? `/api/social-assets/file?org_id=${asset.org_id}&id=${asset.id}` : null };
+}
 
+export const GET = orgRoute({ query: z.object({ org_id: uuid }) }, async ({ supabase, orgId }) => {
   const { data, error } = await supabase.from("social_assets").select("*").eq("org_id", orgId).order("created_at", { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data ?? []);
-}
+  if (error) return dbError(error, { where: "social-assets.GET", fallback: "Couldn't load the library. Try again." });
+  return NextResponse.json(((data ?? []) as Asset[]).map(forScreen));
+});
 
-export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const POST = orgRoute(
+  {
+    body: z.object({
+      orgId: uuid,
+      title: z.string().trim().min(1).max(200),
+      assetType: z.string().max(40).default("template"),
+      content: z.string().max(20_000).nullish(),
+      /** The path the upload answered with. An older page sends the full address; the path is kept. */
+      fileUrl: z.string().max(2000).nullish(),
+    }),
+  },
+  async ({ supabase, user, orgId, body }) => {
+    const denied = await requirePermission(supabase, orgId, "manage_social");
+    if (denied) return denied;
+    const path = body.fileUrl ? privatePathOf("documents", body.fileUrl, { orgId }) : null;
+    if (body.fileUrl && !path) return jsonError("That file could not be used. Upload it again.", 400);
 
-  const { orgId, title, assetType, content, fileUrl } = await request.json();
-  if (!orgId || !title) return NextResponse.json({ error: "orgId and title required" }, { status: 400 });
+    const { data, error } = await supabase.from("social_assets").insert({
+      org_id: orgId, title: body.title, asset_type: body.assetType, content: body.content ?? null, file_url: path, created_by: user.id,
+    }).select().single();
+    if (error) return dbError(error, { where: "social-assets.POST", fallback: "The file wasn't saved to the library. Try again." });
+    return NextResponse.json(forScreen(data as Asset), { status: 201 });
+  },
+);
 
-  const { data, error } = await supabase.from("social_assets").insert({
-    org_id: orgId,
-    title,
-    asset_type: assetType ?? "template",
-    content: content ?? null,
-    file_url: fileUrl ?? null,
-    created_by: user.id,
-  }).select().single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, { status: 201 });
-}
-
-export async function DELETE(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const id = new URL(request.url).searchParams.get("id");
-  const orgId = new URL(request.url).searchParams.get("org_id");
-  if (!id || !orgId) return NextResponse.json({ error: "id and org_id required" }, { status: 400 });
-
-  const { data: row } = await supabase.from("social_assets").select("org_id").eq("id", id).single();
-  if (!row || row.org_id !== orgId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  const { error } = await supabase.from("social_assets").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+export const DELETE = orgRoute({ query: z.object({ org_id: uuid, id: uuid }) }, async ({ supabase, orgId, query }) => {
+  const denied = await requirePermission(supabase, orgId, "manage_social");
+  if (denied) return denied;
+  const { data, error } = await supabase.from("social_assets").delete().eq("id", query.id).eq("org_id", orgId).select("id");
+  if (error) return dbError(error, { where: "social-assets.DELETE", fallback: "The file wasn't removed. Try again." });
+  if (!data?.length) return jsonError("We couldn't find that file.", 404);
   return NextResponse.json({ success: true });
-}
+});
