@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, publicRoute } from "@/lib/api/org-route";
-import { limitKey } from "@/lib/rate-limit";
+import { clientAddress, limitKey } from "@/lib/rate-limit";
 import { normalizePhone } from "@/lib/phone";
 import { ensurePlatformSecretsLoaded } from "@/lib/platform-secrets";
 import { straightLineMiles } from "@/lib/rides/match";
@@ -16,7 +16,8 @@ const body = z.object({
   /** Made by the phone. It opens this ride and no other, and finds the same ride when the first answer was lost. */
   ride: rideToken,
   name: z.string().trim().min(1).max(80),
-  phone: z.string().trim().max(40),
+  /** Empty only for someone else, who has no phone and whose helper's already has a ride. */
+  phone: z.string().trim().max(40).default(""),
   forSomeoneElse: z.boolean().default(false),
   groupSize: z.number().int().min(1).max(12),
   address: z.string().trim().min(3).max(300),
@@ -27,15 +28,18 @@ const body = z.object({
 
 /** Asks for a ride home. No account, and nobody is refused for dues, standing, a block or a full guest list. */
 export const POST = publicRoute(
-  { name: "ride-request", limit: { limit: 120, windowMs: 60_000 }, body },
+  { name: "ride-request", limit: { limit: 300, windowMs: 60_000 }, body },
   async ({ request, body: ask }) => {
     const phone = normalizePhone(ask.phone);
-    if (!phone) return jsonError("Enter a phone number with its area code.", 400);
+    const noPhone = ask.forSomeoneElse && !ask.phone;
+    if (!phone && !noPhone) return jsonError("Enter a phone number with its area code.", 400);
     const opened = await openRideEvent(request, ask);
     if (opened instanceof Response) return opened;
     const { event, userId } = opened;
     // One phone asking over and over, whatever network it is on.
-    const limited = await limitKey("ride-phone", `${event.event_id}:${phone}`, { limit: 20, windowMs: 60 * 60_000 });
+    const limited = phone
+      ? await limitKey("ride-phone", `${event.event_id}:${phone}`, { limit: 20, windowMs: 60 * 60_000 })
+      : await limitKey("ride-no-phone", `${event.event_id}:${clientAddress(request)}`, { limit: 60, windowMs: 60 * 60_000 });
     if (limited) return limited;
 
     const service = await createServiceClient();
@@ -58,6 +62,8 @@ export const POST = publicRoute(
       p_event_id: event.event_id, p_link_id: event.link_id, p_user_id: ask.forSomeoneElse ? null : userId, p_token_hash: hashRideSecret(ask.ride), p_name: ask.name, p_phone: phone,
       p_for_someone_else: ask.forSomeoneElse, p_group_size: ask.groupSize, p_address: ask.address, p_lat: ask.lat ?? null, p_lng: ask.lng ?? null,
     });
+    // This phone asked already, for other details. It is asked to keep or cancel that ride first.
+    if (error?.code === "RD409") return jsonError(error.message, 409, { already: true });
     if (error) throw error;
     return NextResponse.json({ asked: true }, { status: 201 });
   },

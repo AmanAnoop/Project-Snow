@@ -18,13 +18,14 @@ function words(ride: RiderView): [string, string] {
     case "picked_up": return ["On your way home", ride.stopsBefore ? `${ride.stopsBefore} ${ride.stopsBefore === 1 ? "stop" : "stops"} before yours` : "Yours is the next stop"];
     case "dropped_off": return ["You're home", "Good night."];
     case "no_show": return ["You missed your car", "Get back in line with one tap. Your address is still here."];
+    case "unfinished": return ["This ride is over", "Nobody told us how it ended. Not home yet? Call the officer or 911."];
     case "cancelled": return ["Ride cancelled", "You can ask again any time tonight."];
   }
 }
 
 const OPEN = ["waiting", "assigned", "arrived"];
 
-export function RiderStatus({ ride, onDone }: { ride: string; onDone: () => void }) {
+export function RiderStatus({ ride, onDone, onFriend }: { ride: string; onDone: () => void; onFriend?: () => void }) {
   const { data, missing, refresh, minutesOld } = useRidePolling<RiderView>("public/status", { ride });
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -49,13 +50,14 @@ export function RiderStatus({ ride, onDone }: { ride: string; onDone: () => void
         <p className="text-sm text-muted">{data.eventTitle}</p>
         <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
         <p className="text-lg">{detail}</p>
+        {data.address && <p className="text-sm text-muted">Going to {data.address}</p>}
         {data.driver && <p className="text-sm text-muted">{data.driver.name}, {data.driver.car}</p>}
         {data.lastCall && data.status === "waiting" && <p className="text-sm font-medium">Last call. Cars keep going until everyone who asked is home.</p>}
         {minutesOld > 0 && <p className="text-sm text-muted">No connection. Last checked {minutesOld} min ago. Your place is safe.</p>}
       </div>
       {problem && <p role="alert" className="text-sm font-medium text-error">{problem}</p>}
       {data.status === "no_show" && <Button size="lg" className="h-14 w-full text-base" loading={busy} onClick={() => act("rejoin")}>Get back in line</Button>}
-      {(data.status === "dropped_off" || data.status === "cancelled") && <Button size="lg" variant="secondary" className="w-full" onClick={onDone}>Ask for another ride</Button>}
+      {(data.status === "dropped_off" || data.status === "cancelled" || data.status === "unfinished") && <Button size="lg" variant="secondary" className="w-full" onClick={onDone}>Ask for another ride</Button>}
       <RideHelp officerPhone={data.officerPhone} driver={data.driver} />
       {OPEN.includes(data.status) && (sure ? (
         <div className="space-y-2">
@@ -66,6 +68,7 @@ export function RiderStatus({ ride, onDone }: { ride: string; onDone: () => void
           </div>
         </div>
       ) : <Button size="lg" variant="ghost" className="w-full" onClick={() => setSure(true)}>Cancel ride</Button>)}
+      {OPEN.includes(data.status) && onFriend && <Button size="lg" variant="ghost" className="w-full" onClick={onFriend}>Ask for someone else too</Button>}
       {OPEN.includes(data.status) && <p className="text-xs text-muted">Keep this page. It updates by itself, and you can close it and come back.</p>}
     </div>
   );

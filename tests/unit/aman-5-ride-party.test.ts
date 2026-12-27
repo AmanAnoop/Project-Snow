@@ -7,6 +7,7 @@ vi.mock("@/lib/platform-secrets", () => ({ ensurePlatformSecretsLoaded: async ()
 vi.mock("@/lib/supabase/server", () => {
   const answer = (fn: string, args: Record<string, unknown>) => {
     if (fn === "ride_open") return { data: args.p_code_hash === db.right ? { event_id: "e1", link_id: null, pickup_lat: 30.6, pickup_lng: -96.3 } : null, error: null };
+    if (fn === "ride_request") return { data: "id", error: null };
     if (db.down) return { data: null, error: { message: "down" } };
     if (fn === "ride_wrong_codes") return { data: db.hits.get(String(args.p_key)) ?? 0, error: null };
     if (fn === "take_rate_limit") {
@@ -43,6 +44,14 @@ describe("a party on one network", () => {
         const res = await post(search, { code: NIGHT, q: `200 main ${letter}` });
         expect([person, letter, res.status, (await res.json()).mapDown]).toEqual([person, letter, 200, true]);
       }
+    }
+  });
+  it("and all 40 get from the code to a place in line", async () => {
+    const [open, map, ask] = (await Promise.all([import("@/app/api/rides/public/open/route"), import("@/app/api/rides/public/map/route"), import("@/app/api/rides/public/request/route")])).map((m) => m.POST);
+    for (let person = 0; person < 40; person += 1) {
+      const steps = [await post(open, { code: NIGHT }), await post(search, { code: NIGHT, q: "200 main" }), await post(map, { code: NIGHT, lat: 30.6, lng: -96.3 }), await post(map, { code: NIGHT, lat: 30.61, lng: -96.3 }),
+        await post(ask, { code: NIGHT, ride: String(person).padStart(43, "r"), name: "Sam", phone: `(555) 010-00${String(person).padStart(2, "0")}`, groupSize: 1, address: `${person} Main St` })];
+      expect([person, ...steps.map((r) => r.status)]).toEqual([person, 200, 200, 204, 204, 201]);
     }
   });
   it.each([["", false], [", also when the shared count can't be read", true]])("guessing codes stops after 60 wrong ones, for the right one too%s", async (_what, down) => {
