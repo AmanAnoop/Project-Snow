@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { jsonError, uuid } from "@/lib/api/org-route";
-import { limitKey, clientAddress } from "@/lib/rate-limit";
+import { clientAddress, limitKey, limitSpent } from "@/lib/rate-limit";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { hashRideSecret, readCode } from "@/lib/rides/tokens";
 
@@ -28,21 +28,30 @@ export interface OpenRideEvent {
   most_seats: number | null;
 }
 
+/**
+ * A code is short enough to guess, so wrong ones are counted for each network.
+ * Right ones aren't: a whole party shares one address on the internet, and
+ * every search and map on the way to a ride sends the code again.
+ */
+const WRONG_CODES = { limit: 60, windowMs: 10 * 60_000 };
+
 const CLOSED = "This ride link isn't open. Ask at the door for the code, or call the officer.";
 
 /** The event behind it, or the answer to send. Opening changes nothing. */
 export async function openRideEvent(request: Request, door: { token?: string; code?: string; eventId?: string }): Promise<{ event: OpenRideEvent; userId: string | null } | Response> {
-  if (door.code) {
-    // A code is short enough to guess, so tries are counted apart from everything else.
-    const limited = await limitKey("ride-code", clientAddress(request), { limit: 60, windowMs: 10 * 60_000 });
-    if (limited) return limited;
-  }
   // Signing in is never needed. It only opens a member's own event without a link.
   const { data } = await (await createClient()).auth.getUser();
   const userId = data.user?.id ?? null;
   if (door.eventId && !userId) return jsonError(CLOSED, 404);
 
   const service = await createServiceClient();
+  if (door.code) {
+    const spent = await limitSpent("ride-code", clientAddress(request), WRONG_CODES, async (key) => {
+      const { data: hits, error } = await service.rpc("ride_wrong_codes", { p_key: key });
+      return error ? null : Number(hits ?? 0);
+    });
+    if (spent) return spent;
+  }
   const { data: event, error } = await service.rpc("ride_open", {
     p_link_hash: door.token ? hashRideSecret(door.token) : null,
     p_code_hash: door.code ? hashRideSecret(readCode(door.code)!) : null,
@@ -50,5 +59,6 @@ export async function openRideEvent(request: Request, door: { token?: string; co
     p_user_id: door.eventId ? userId : null,
   }).maybeSingle();
   if (error) throw error;
-  return event ? { event: event as OpenRideEvent, userId } : jsonError(CLOSED, 404);
+  if (event) return { event: event as OpenRideEvent, userId };
+  return (door.code ? await limitKey("ride-code", clientAddress(request), WRONG_CODES) : null) ?? jsonError(CLOSED, 404);
 }

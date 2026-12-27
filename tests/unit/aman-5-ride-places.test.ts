@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ opened: [] as unknown[], event: null as object | null, user: null as string | null, limited: [] as string[], openFails: false }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/rate-limit", () => ({ clientAddress: () => "1.2.3.4", limitRequest: async (_r: Request, name: string) => { state.limited.push(name); return null; }, limitKey: async (name: string) => { state.limited.push(name); return null; } }));
+vi.mock("@/lib/rate-limit", () => ({ clientAddress: () => "1.2.3.4", limitRequest: async (_r: Request, name: string) => { state.limited.push(name); return null; }, limitKey: async (name: string) => { state.limited.push(name); return null; }, limitSpent: async () => null }));
 vi.mock("@/lib/platform-secrets", () => ({ ensurePlatformSecretsLoaded: async () => {}, getPlatformSecretSync: () => undefined }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: state.user ? { id: state.user } : null } }) } }),
@@ -56,11 +56,15 @@ describe("the search route", () => {
     const res = await send({ token: TOKEN, q: "200 main" });
     expect([res.status, await res.json()]).toEqual([200, { places: [], mapDown: true }]);
   });
-  it("is limited, and more tightly for codes, which could be guessed", async () => {
+  it("counts every search, and a code only when it is wrong", async () => {
     await send({ token: TOKEN, q: "200 main" });
     expect(state.limited).toEqual(["ride-places"]);
     state.limited = [];
     await send({ code: "abc234", q: "200 main" });
+    expect(state.limited).toEqual(["ride-places"]);
+    state.limited = [];
+    state.event = null;
+    expect((await send({ code: "abc234", q: "200 main" })).status).toBe(404);
     expect(state.limited).toEqual(["ride-places", "ride-code"]);
   });
   it("a member's event counts only for someone signed in", async () => {
