@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { orgToday, waiverCounts } from "@/lib/waiver-status";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isSportsWaiverType } from "@/lib/sports-waiver-types";
 import { requireAnyPermission } from "@/lib/api-org-role";
@@ -175,10 +176,16 @@ export async function POST(request: Request) {
   };
   const waiverFailed = (error: unknown) => dbError(error, { where: "forms.responses.waiver", fallback: "Your signature wasn't saved. Try again." });
 
+  // Said before anything is saved. The trip would refuse it later (migration 329).
+  if (waiverType === "travel_authorization" && !signature?.trim()) {
+    return NextResponse.json({ error: "A travel authorization needs your signature. If there is nowhere to sign, ask an officer to add a signature to this form." }, { status: 400 });
+  }
+
+  let signsAgain = false;
   if (existing) {
     if (waiverType) {
-      // Signed before, but the waiver never got recorded: finish it. One an officer took back is still there, as missing.
-      const { data: waiver, error: waiverError } = await supabase.from("sports_waivers").select("id")
+      // Signed before, but the waiver never got recorded: finish it.
+      const { data: waiver, error: waiverError } = await supabase.from("sports_waivers").select("id, status, expires_at")
         .eq("org_id", form.org_id).eq("member_id", member.id).eq("waiver_type", waiverType).maybeSingle();
       if (waiverError) return waiverFailed(waiverError);
       if (!waiver) {
@@ -187,8 +194,10 @@ export async function POST(request: Request) {
         await countForm();
         return NextResponse.json(existing);
       }
+      // Ended or taken back: a new signature is what brings it back.
+      signsAgain = !waiverCounts(waiver, await orgToday(supabase, form.org_id));
     }
-    return NextResponse.json({ error: "You already submitted this form" }, { status: 409 });
+    if (!signsAgain) return NextResponse.json({ error: "You already submitted this form" }, { status: 409 });
   }
 
   if (!formRevision || formRevision !== form.revision) return formChanged();
@@ -219,7 +228,8 @@ export async function POST(request: Request) {
       return waiverFailed(waiverError);
     }
   }
-  await countForm();
+  // An answer that was still counted when it was replaced isn't counted twice.
+  if (!signsAgain) await countForm();
 
   return NextResponse.json(row, { status: 201 });
 }
