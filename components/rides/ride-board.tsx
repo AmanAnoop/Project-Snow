@@ -10,7 +10,7 @@ import { mutate } from "@/lib/client/mutate";
 interface BoardRequest { id: string; name: string | null; group_size: number; status: string; requested_at: string; times_passed: number; front: boolean; front_reason: string | null; driver_id: string | null; for_someone_else: boolean }
 interface BoardDriver { id: string; name: string; phone: string | null; car: string; seats: number; confirmed: boolean; approved: boolean; on_duty: boolean; ended: boolean; outside: boolean; from: string | null }
 export interface Board {
-  open: boolean; pickup_address: string; pickup_lat: number; pickup_lng: number; officer_phone: string | null; code: string | null; home: number;
+  open: boolean; last_call_at: string | null; ends_at: string; pickup_address: string; pickup_lat: number; pickup_lng: number; officer_phone: string | null; code: string | null; home: number;
   requests: BoardRequest[]; drivers: BoardDriver[]; links: RideLink[]; on_shift: string[]; problems: string[];
 }
 
@@ -25,6 +25,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [calling, setCalling] = useState(false);
   const sending = useRef(false);
 
   const load = useCallback(async () => {
@@ -50,6 +51,13 @@ export function RideBoard({ eventId }: { eventId: string }) {
     return r.ok;
   }
 
+  async function callLast(on: boolean) {
+    setCalling(true);
+    await mutate(`/api/rides/events/${eventId}`, { method: "PATCH", body: { lastCall: on } }, { success: on ? "Last call is on" : "Last call taken back", failure: "That didn't go through. Try again." });
+    await load();
+    setCalling(false);
+  }
+
   if (board === undefined) return <LoadView loading={!failed} error={failed} onRetry={load}>{null}</LoadView>;
   if (board === null) return <><PageHeader title="Safe rides" description="Free, sober rides home for anyone at this event." /><PickupForm eventId={eventId} onSaved={load} /></>;
 
@@ -58,6 +66,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
   const waiting = board.requests.filter((r) => r.status === "waiting");
   const missed = board.requests.filter((r) => r.status === "no_show");
   const longest = waiting.length ? Math.max(...waiting.map((r) => minutes(r.requested_at))) : 0;
+  const lastCall = board.last_call_at !== null || Date.now() >= Date.parse(board.ends_at) - 30 * 60_000;
   const who = (r: BoardRequest) => `${r.name}${r.group_size > 1 ? ` and ${r.group_size - 1} more` : ""}`;
   return (
     <div className="space-y-6">
@@ -68,6 +77,8 @@ export function RideBoard({ eventId }: { eventId: string }) {
       </p>
       {waiting.length > 0 && !cars.some((d) => d.on_duty) && <p role="alert" className="text-sm font-medium text-error">People are waiting and no car is driving. Ask a driver to tap Start driving.</p>}
       {longest >= 20 && cars.some((d) => d.on_duty) && <p role="alert" className="text-sm font-medium text-error">Someone has waited {longest} minutes. Ask for one more driver.</p>}
+
+      {lastCall && <p className="text-sm">Last call. The farthest homes go first, and cars keep going until everyone who asked is home.</p>}
 
       {asking.length > 0 && (
         <Section title="Wants to drive">
@@ -128,6 +139,7 @@ export function RideBoard({ eventId }: { eventId: string }) {
 
       <RideLinks eventId={eventId} code={board.code} links={board.links} onChange={load} />
       <div className="flex flex-wrap gap-2">
+        {(board.last_call_at !== null || !lastCall) && <Button variant="secondary" loading={calling} onClick={() => callLast(!lastCall)}>{lastCall ? "Take back last call" : "Last call"}</Button>}
         <Button variant="secondary" onClick={() => setEditing(true)}>Change the pickup point</Button>
         <a className="inline-flex min-h-11 items-center px-2 text-sm font-medium underline underline-offset-4" href={`/ride#event=${eventId}`}>Ask for someone</a>
       </div>

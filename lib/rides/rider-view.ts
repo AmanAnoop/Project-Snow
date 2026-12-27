@@ -1,4 +1,5 @@
 import { estimateWaitMinutes } from "@/lib/rides/wait";
+import { fallbackDriveMinutes } from "@/lib/rides/match";
 import { DEFAULT_RIDE_SETTINGS } from "@/lib/rides/settings";
 
 export type RideStatus = "waiting" | "assigned" | "arrived" | "picked_up" | "dropped_off" | "cancelled" | "no_show";
@@ -38,10 +39,15 @@ export interface RiderView {
   carFits: boolean;
   driver: { name: string; car: string; phone: string | null } | null;
   stopsBefore: number | null;
+  /** When the car last said where it is, and about how far. Null when its phone shares nothing. */
+  car: { seenAt: string; minutesAway: number | null } | null;
 }
 
+/** What ride_car_place() answers. */
+export interface CarPlace { lat: number; lng: number; seen_at: string; pickup_lat: number; pickup_lng: number; coming: boolean }
+
 /** Only this rider's own wait. How long the line is never leaves the server. */
-export function riderView(row: RideStatusRow, now = Date.now(), tripMinutes = DEFAULT_RIDE_SETTINGS.tripMinutes): RiderView {
+export function riderView(row: RideStatusRow, now = Date.now(), tripMinutes = DEFAULT_RIDE_SETTINGS.tripMinutes, car: CarPlace | null = null): RiderView {
   const cars = (row.line?.cars ?? []).map((car) => ({ seats: car.seats, backInMinutes: car.back_at ? (Date.parse(car.back_at) - now) / 60_000 : 0 }));
   return {
     status: row.status, eventTitle: row.event_title, pickup: row.pickup_address, name: row.name, groupSize: row.group_size,
@@ -50,5 +56,6 @@ export function riderView(row: RideStatusRow, now = Date.now(), tripMinutes = DE
     carFits: cars.length === 0 || cars.some((car) => car.seats >= row.group_size),
     driver: row.driver && { name: row.driver.name, car: row.driver.car, phone: row.driver.phone },
     stopsBefore: row.stops_before,
+    car: car && { seenAt: car.seen_at, minutesAway: car.coming ? Math.max(1, Math.ceil(fallbackDriveMinutes(car, { lat: car.pickup_lat, lng: car.pickup_lng }, DEFAULT_RIDE_SETTINGS))) : null },
   };
 }

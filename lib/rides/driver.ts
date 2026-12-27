@@ -11,10 +11,12 @@ import { readRideSettings } from "@/lib/rides/settings";
 /** What a driver's screen can do. A member and an outside driver send the same things. */
 export const driverActions = [
   z.object({ action: z.literal("view") }),
+  /** The phone says where the car is, about every ten seconds during a drive. */
+  z.object({ action: z.literal("place"), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }),
   z.object({ action: z.enum(["on", "off", "back", "problem", "arrived"]) }),
   z.object({ action: z.enum(["picked_up", "no_show", "dropped_off"]), requestId: uuid }),
 ] as const;
-export type DriverAction = { action: string; requestId?: string };
+export type DriverAction = { action: string; requestId?: string; lat?: number; lng?: number };
 
 /** Which driver: a member by their session, an outside driver by their phone's token. */
 export interface DriverKey { eventId: string | null; tokenHash: string | null }
@@ -40,6 +42,11 @@ export async function driverAction(client: SupabaseClient, service: SupabaseClie
     const view = await readView(client, key);
     if (view) await matchIfDue(service, view.event_id);
     return view?.stage === "waiting" ? readView(client, key) : view;
+  }
+  if (ask.action === "place") {
+    const { error } = await client.rpc("ride_driver_place", { p_event_id: key.eventId, p_token_hash: key.tokenHash, p_lat: ask.lat, p_lng: ask.lng });
+    if (error) throw error;
+    return null;
   }
   // The address goes when they are home, so it is read before.
   const before = ask.action === "dropped_off" ? await readView(client, key) : null;
