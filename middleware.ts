@@ -22,7 +22,7 @@ function isOpenRidePath(pathname: string): boolean {
  * check the party_door switch of the event's own chapter.
  */
 function isOpenPassPath(pathname: string): boolean {
-  return pathname.startsWith("/g/") || pathname === "/api/party/pass" || pathname === "/api/party/pass/home";
+  return pathname.startsWith("/g/") || pathname === "/api/party/pass" || pathname === "/api/party/pass/home" || pathname === "/api/party/invite";
 }
 
 function isPublicPath(pathname: string): boolean {

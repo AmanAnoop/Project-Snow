@@ -11,7 +11,7 @@ vi.mock("@/lib/module-access", () => ({ isModulePathAllowedForUser: async (path:
 import middleware from "@/middleware";
 
 const open = (path: string) => middleware(new NextRequest(`https://t.test${path}`));
-const PASS = ["/g/abc", "/api/party/pass", "/api/party/pass/home"];
+const PASS = ["/g/abc", "/g/join/abc", "/api/party/invite", "/api/party/pass", "/api/party/pass/home"];
 beforeEach(() => { state.user = null; state.checked = []; state.platform = true; });
 
 it.each(PASS)("%s opens without an account, and for a member of a chapter without the party door", async (path) => {
