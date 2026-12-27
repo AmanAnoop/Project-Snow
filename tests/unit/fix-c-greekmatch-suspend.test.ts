@@ -28,9 +28,9 @@ describe("the platform team's suspend and restore", () => {
     expect(state.updates).toEqual([{ suspended_at: expect.any(String) }]);
   });
 
-  it("restore by clearing it, and showing the profile again", async () => {
+  it("restore by clearing it, leaving the person's own pause or opt-out alone", async () => {
     expect((await act(false)).status).toBe(200);
-    expect(state.updates).toEqual([{ suspended_at: null, paused: false, is_active: true }]);
+    expect(state.updates).toEqual([{ suspended_at: null }]);
   });
 
   it("are refused to anyone else", async () => {
