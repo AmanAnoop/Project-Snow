@@ -17,6 +17,12 @@ SELECT lives_ok($$UPDATE greekmatch_matches SET user_a_unmatched = true WHERE us
   'your own side');
 SELECT throws_ok($$UPDATE greekmatch_matches SET user_a_unmatched = false WHERE user_b_id = 'c3230000-0000-0000-0000-000000000002'$$,
   '42501', 'You can only unmatch for yourself', 'and it is not undone');
+SELECT throws_ok($$UPDATE greekmatch_matches SET user_a_unmatched = NULL WHERE user_b_id = 'c3230000-0000-0000-0000-000000000002'$$,
+  '42501', 'You can only unmatch for yourself', 'nor blanked');
+SELECT throws_ok($$UPDATE greekmatch_matches SET user_b_unmatched = NULL WHERE user_b_id = 'c3230000-0000-0000-0000-000000000002'$$,
+  '42501', 'You can only unmatch for yourself', 'and the other side cannot be blanked either');
+SELECT throws_ok($$UPDATE greekmatch_matches SET id = gen_random_uuid() WHERE user_b_id = 'c3230000-0000-0000-0000-000000000002'$$,
+  '42501', NULL, 'the match keeps its id');
 -- A block still ends the other match on both sides.
 SELECT lives_ok($$INSERT INTO greekmatch_blocks (blocker_id, blocked_id)
   VALUES (auth.uid(), 'c3230000-0000-0000-0000-000000000003')$$, 'blocking');
