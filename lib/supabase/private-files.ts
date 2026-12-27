@@ -41,10 +41,13 @@ function isCleanPath(path: string): boolean {
   return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-/** The path inside the bucket, from a saved path or an older saved link. Null when it is neither. */
+/** The path inside the bucket, from a saved path or an older saved link. Null when it is neither. Reads what `stored_file_path` in the database (migration 325) reads. */
 export function privateFilePath(bucket: PrivateBucket, stored: string | null | undefined): string | null {
   let path = stored?.trim() ?? "";
   if (/^https?:\/\//i.test(path)) {
+    // An address that climbs or hides a separator is refused before the browser's rules tidy it. The database does the same.
+    const raw = path.split(/[?#]/)[0];
+    if (/[\\\u0000-\u001f]/.test(path) || raw.split("/").some((part) => /^(?:\.|%2e){1,2}$/i.test(part))) return null;
     try {
       const match = new URL(path).pathname.match(/^\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/);
       if (!match || match[1] !== bucket) return null;

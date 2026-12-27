@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Download, Upload } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
-import { mutate } from "@/lib/client/mutate";
+import { mutate, type MutateResult } from "@/lib/client/mutate";
 import { Button, Modal } from "@/components/ui";
 import { formatDate } from "@/lib/utils";
 import { formatBytes } from "@/components/documents/document-card";
@@ -31,6 +31,7 @@ export function DocumentVersionHistory({ doc, orgId, canManage, open, onClose, o
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [failed, setFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [unsure, setUnsure] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const currentVersion = doc.version ?? 1;
 
@@ -58,8 +59,20 @@ export function DocumentVersionHistory({ doc, orgId, canManage, open, onClose, o
     else toast.error(link?.error ?? "Couldn't open that version. Try again.");
   }
 
+  /** Whether the document, or its history, holds this file. Null when that can't be read. */
+  async function isSaved(path: string): Promise<boolean | null> {
+    const db = createClient();
+    const [now, before] = await Promise.all([
+      db.from("documents").select("storage_path").eq("id", doc.id).maybeSingle(),
+      db.from("document_versions").select("storage_path").eq("document_id", doc.id),
+    ]).catch(() => [{ data: null, error: true }, { data: null, error: true }] as const);
+    if (now.error || before.error || !now.data) return null;
+    return [now.data, ...(before.data ?? [])].some((row) => (row as { storage_path: string }).storage_path === path);
+  }
+
   async function uploadNewVersion(file: File) {
     setUploading(true);
+    setUnsure(false);
     const files = createClient().storage.from("documents");
     const path = `${orgId}/${Date.now()}-v${currentVersion + 1}-${file.name}`;
     const { data: stored, error } = await files.upload(path, file, { upsert: false });
@@ -69,14 +82,24 @@ export function DocumentVersionHistory({ doc, orgId, canManage, open, onClose, o
       return;
     }
     // The old version goes into the history and the document moves on in one step, or neither.
-    const saved = await mutate(`/api/documents/${doc.id}/version`, {
+    const save = () => mutate(`/api/documents/${doc.id}/version`, {
       body: { orgId, storagePath: stored.path, expectedVersion: currentVersion, fileSizeBytes: file.size, mimeType: file.type },
-    }, { success: `Uploaded version ${currentVersion + 1}`, failure: "The new version wasn't saved. Try again." });
-    setUploading(false);
-    if (!saved.ok) {
-      await files.remove([stored.path]);
-      return;
+    }, { silent: true, failure: "The new version wasn't saved. Try again." });
+    const refused = (r: MutateResult<unknown>) => !r.ok && r.status >= 400 && r.status < 500;
+
+    let result = await save();
+    let inUse: boolean | null = result.ok ? true : refused(result) ? false : null;
+    if (inUse === null) {
+      // No clear answer, so it may have been saved. Sending the same save again is safe: the database answers with what it has.
+      result = await save();
+      if (result.ok) inUse = true;
+      else if (refused(result)) inUse = await isSaved(stored.path);
     }
+    if (inUse === false) await files.remove([stored.path]);
+    setUploading(false);
+    if (inUse === null) { setUnsure(true); return; }
+    if (inUse === false) { toast.error(result.ok ? "The new version wasn't saved. Try again." : result.error); return; }
+    toast.success(`Uploaded version ${currentVersion + 1}`);
     onUpdated();
     onClose();
   }
@@ -108,6 +131,10 @@ export function DocumentVersionHistory({ doc, orgId, canManage, open, onClose, o
               </li>
             ))}
           </ul>
+        )}
+
+        {unsure && (
+          <p role="status" className="text-sm">We can&apos;t tell yet whether version {currentVersion + 1} was saved. Close this and reload the page to see, before you upload it again.</p>
         )}
 
         {canManage && (
