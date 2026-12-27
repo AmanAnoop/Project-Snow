@@ -5,15 +5,41 @@
  * made only for recorded files, only for a person the database has let the
  * viewer see, and only for a short time.
  */
-import sharp from "sharp"; // Installed with Next, which also uses it for images.
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/api/errors";
 
 export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const ACCEPTED = new Set(["jpeg", "png", "webp"]);
 
-/** The picture redrawn, or null when it isn't a whole JPEG, PNG or WebP. */
-export async function reencodePhoto(file: Buffer): Promise<Buffer | null> {
+/**
+ * Takes files out of a person's folder: deleted, or, while a report needs them,
+ * moved where only the server reaches. Links already given out stop working and
+ * the path can't be listed again, whichever happened. Null when done.
+ */
+export async function takeAway(service: Awaited<ReturnType<typeof createServiceClient>>, paths: string[], keep: boolean): Promise<unknown> {
+  if (!paths.length) return null;
+  const bucket = service.storage.from("photos");
+  if (!keep) return (await bucket.remove(paths)).error;
+  for (const path of paths) {
+    const { error } = await bucket.move(path, path.replace(/^greekmatch\//, "greekmatch-held/"));
+    if (error) return error;
+  }
+  return null;
+}
+
+/**
+ * The picture redrawn, null when it isn't a whole JPEG, PNG or WebP, or
+ * "unavailable" where the image library is missing: then nothing is stored.
+ */
+export async function reencodePhoto(file: Buffer): Promise<Buffer | null | "unavailable"> {
+  let sharp: typeof import("sharp").default;
+  try {
+    // Loaded here: it is installed with Next as an optional part, so it can be absent.
+    sharp = (await import("sharp")).default;
+  } catch (error) {
+    logError("greekmatch.photos.library", error);
+    return "unavailable";
+  }
   try {
     const image = sharp(file, { limitInputPixels: 40_000_000 });
     const { format } = await image.metadata();

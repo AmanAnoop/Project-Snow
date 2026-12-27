@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dbError } from "@/lib/api/errors";
 import { cookies } from "next/headers";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isPlatformAdminUser } from "@/lib/platform-admin";
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
       role: "advisor",
       status: "active",
     }).select("id").single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return dbError(error, { where: "platform-admin.impersonate.POST" });
     createdMembership = true;
     membershipId = created.id;
   }

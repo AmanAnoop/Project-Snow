@@ -1,5 +1,5 @@
 export type EligibilityIssue =
-  | "injured"
+  | "unavailable"
   | "inactive"
   | "dues_overdue"
   | "waivers_incomplete"
@@ -11,7 +11,8 @@ export interface MemberEligibilityInput {
   membershipStatus: string;
   paymentStatus: string;
   attendanceRate: number;
-  isInjured?: boolean;
+  /** Can't play right now. Never says why. */
+  isUnavailable?: boolean;
   completedWaiverTypes?: string[];
   requiredWaiverTypes?: string[];
   pointsTotal?: number;
@@ -34,11 +35,11 @@ export function assessMemberEligibility(
     : [...DEFAULT_REQUIRED_WAIVERS];
   const issues: EligibilityIssue[] = [];
 
-  if (input.isInjured) issues.push("injured");
+  if (input.isUnavailable) issues.push("unavailable");
   if (["inactive", "suspended", "alumni", "removed"].includes(input.membershipStatus)) {
     issues.push("inactive");
   } else if (input.membershipStatus !== "active") {
-    // practice squad / injured list may still travel at coach discretion — only block clear inactive states above
+    // practice squad may still travel at coach discretion — only block clear inactive states above
   }
   if (input.paymentStatus === "overdue") issues.push("dues_overdue");
   if (input.attendanceRate < minAttendance) issues.push("low_attendance");
@@ -58,7 +59,7 @@ export function assessMemberEligibility(
 
 export function eligibilityIssueLabel(issue: EligibilityIssue): string {
   const map: Record<EligibilityIssue, string> = {
-    injured: "On injury list",
+    unavailable: "Unavailable",
     inactive: "Not active on roster",
     dues_overdue: "Dues overdue",
     waivers_incomplete: "Waivers incomplete",

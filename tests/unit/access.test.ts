@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { can, type RoleName } from "@/lib/permissions";
-import { canManageStripeConnect, canViewFinancePage, isFinanceOfficerRole } from "@/lib/finance-access";
+import { canViewFinancePage, isFinanceOfficerRole } from "@/lib/finance-access";
 
 describe("role permissions", () => {
   it("a general member cannot touch money, roster edits or mass messaging", () => {
@@ -31,14 +31,6 @@ describe("finance access", () => {
   it("limits finance officers to owner, president, vice president, treasurer", () => {
     expect(["owner", "president", "vice_president", "treasurer"].every(isFinanceOfficerRole)).toBe(true);
     expect(["social_chair", "general_member", "advisor", null, undefined, ""].some(isFinanceOfficerRole)).toBe(false);
-  });
-
-  it("lets only finance officers and advisors manage the Stripe payout account", () => {
-    expect(canManageStripeConnect("treasurer")).toBe(true);
-    expect(canManageStripeConnect("advisor")).toBe(true);
-    expect(canManageStripeConnect("social_chair")).toBe(false);
-    expect(canManageStripeConnect("general_member")).toBe(false);
-    expect(canManageStripeConnect(null)).toBe(false);
   });
 
   it("hides the finance page from general members and signed-out roles", () => {

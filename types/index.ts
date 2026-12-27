@@ -110,7 +110,8 @@ export interface MemberProfile {
   jersey_number: string | null;
   position: string | null;
   uniform_size: string | null;
-  is_injured: boolean;
+  /** Can't play right now. The reason stays with the injury reports. */
+  is_unavailable: boolean;
   sports_status?: string;
   payment_status: string;
   attendance_rate: number;
@@ -392,6 +393,8 @@ export interface Document {
   file_size_bytes: number | null;
   mime_type: string | null;
   is_private: boolean;
+  /** Counts up each time the file is replaced. */
+  version?: number | null;
   created_at: string;
 }
 

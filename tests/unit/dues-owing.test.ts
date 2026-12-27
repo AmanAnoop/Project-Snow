@@ -11,6 +11,7 @@ describe("who still owes", () => {
         { member_id: "a", amount: 50, paid_amount: 0, status: "pending", due_date: "2026-12-05" },
         { member_id: "b", amount: 600, paid_amount: 600, status: "paid" },
       ],
+      "America/Chicago",
       now,
     );
     expect(rows).toEqual([{ memberId: "a", owed: 400, overdue: false, dueDate: "2026-12-05" }]);
@@ -23,6 +24,7 @@ describe("who still owes", () => {
         { member_id: "late", amount: 100, paid_amount: 0, status: "overdue", due_date: "2026-11-01" },
         { member_id: "pastdue", amount: 200, paid_amount: 0, status: "pending", due_date: "2026-12-01" },
       ],
+      "America/Chicago",
       now,
     );
     expect(rows.map((r) => r.memberId)).toEqual(["pastdue", "late", "big"]);
@@ -38,6 +40,7 @@ describe("who still owes", () => {
           { member_id: null, amount: 600, paid_amount: 0, status: "pending" },
           { member_id: "c", amount: 100, paid_amount: 150, status: "paid" },
         ],
+        "America/Chicago",
         now,
       ),
     ).toEqual([]);

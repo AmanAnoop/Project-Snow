@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isPastDateKey } from "@/lib/datetime";
 
 export interface BalanceRow {
   member_id?: string | null;
@@ -16,7 +17,7 @@ export interface MemberBalance {
 }
 
 /** What one member still owes across all their charges. */
-export function memberBalance(payments: BalanceRow[], memberId: string | null | undefined, now = new Date()): MemberBalance {
+export function memberBalance(payments: BalanceRow[], memberId: string | null | undefined, timeZone: string, now = new Date()): MemberBalance {
   let owed = 0;
   let overdue = false;
   let nextDue: string | null = null;
@@ -26,7 +27,7 @@ export function memberBalance(payments: BalanceRow[], memberId: string | null | 
     const left = Math.max(0, Number(p.amount) - Number(p.paid_amount ?? 0));
     if (left <= 0) continue;
     owed += left;
-    if (p.status === "overdue" || (p.due_date && new Date(p.due_date) < now)) overdue = true;
+    if (p.status === "overdue" || isPastDateKey(p.due_date, timeZone, now)) overdue = true;
     if (p.due_date && (!nextDue || new Date(p.due_date) < new Date(nextDue))) nextDue = p.due_date;
   }
   return { owed: Math.round(owed * 100) / 100, overdue, nextDue };

@@ -35,5 +35,13 @@ SELECT throws_ok($$SELECT * FROM greekmatch_photo_files$$, '42501', NULL, 'which
 SELECT throws_ok($$INSERT INTO greekmatch_photo_files (path) VALUES ('greekmatch/c3240000-0000-0000-0000-000000000001/own.jpg')$$,
   '42501', NULL, 'and a member cannot vouch for one');
 
+-- Files set aside for a report are the server's alone (migration 333).
+RESET ROLE;
+INSERT INTO storage.objects (bucket_id, name) VALUES ('photos', 'greekmatch-held/c3240000-0000-0000-0000-000000000001/kept.jpg');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE 'greekmatch-held/%'), 0::bigint, 'not even the person whose they were sees them');
+SELECT throws_ok($$INSERT INTO storage.objects (bucket_id, name) VALUES ('photos', 'greekmatch-held/c3240000-0000-0000-0000-000000000001/x.jpg')$$,
+  '42501', NULL, 'or adds there');
+
 SELECT * FROM finish();
 ROLLBACK;

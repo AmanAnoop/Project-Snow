@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/api/errors";
+import { takeAway } from "@/app/api/greekmatch/photo-files";
 import { loadActiveMembershipServer } from "@/lib/active-org-membership-server";
 
 export async function GET() {
@@ -96,17 +97,11 @@ export async function DELETE() {
   const { data: keep, error } = await service.rpc("greekmatch_leave", { p_user: user.id });
   if (error) return failed(error);
 
-  if (!keep) {
-    const folder = `greekmatch/${user.id}`;
-    const files = await service.storage.from("photos").list(folder, { limit: 1000 });
-    if (files.error) return failed(files.error);
-    const paths = (files.data ?? []).map((f) => `${folder}/${f.name}`);
-    if (paths.length) {
-      const gone = await service.storage.from("photos").remove(paths);
-      if (gone.error) return failed(gone.error);
-      const records = await service.from("greekmatch_photo_files").delete().in("path", paths);
-      if (records.error) logError("greekmatch.photos.record", records.error);
-    }
-  }
+  const folder = `greekmatch/${user.id}`;
+  const files = await service.storage.from("photos").list(folder, { limit: 1000 });
+  if (files.error) return failed(files.error);
+  const paths = (files.data ?? []).map((f) => `${folder}/${f.name}`);
+  const problem = await takeAway(service, paths, Boolean(keep));
+  if (problem) return failed(problem);
   return NextResponse.json({ deleted: true });
 }
