@@ -25,7 +25,7 @@ export function RideNights() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Safe rides" description="Free, sober rides home. No reason needed." />
+      <PageHeader title="Safe rides" description="Free, sober rides home. No reason needed." action={data?.manage ? <Link className={action} href="/rides/settings">Ride settings</Link> : undefined} />
       <LoadView loading={!data && !failed} error={failed} onRetry={load}>
         {data?.events.length === 0 && <EmptyState title="No rides this week" description={data.manage ? "Create an event first, then turn on rides for it here." : "When an event has rides, it shows up here."} />}
         <ul className="m-0 list-none divide-y divide-border p-0">

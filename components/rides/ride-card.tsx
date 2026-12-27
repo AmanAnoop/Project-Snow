@@ -28,6 +28,13 @@ export function useRideSummary(eventId: string): RideSummary | null {
   return summary;
 }
 
+/** Under "Safe rides home arranged" on the risk checklist, while it isn't done. */
+export function RideChecklistLink({ eventId }: { eventId: string }) {
+  const rides = useRideSummary(eventId);
+  if (!rides?.manage || rides.arranged) return null;
+  return <Link className={action} href={`/rides/${eventId}`}>{rides.on ? "Approve a Safe Rides driver to tick this" : "Turn on Safe Rides to tick this"}</Link>;
+}
+
 const action = "inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4";
 
 /** Rides home, on an event's page. It loads itself and takes no space while there is nothing to offer. */

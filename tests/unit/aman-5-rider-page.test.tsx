@@ -6,7 +6,7 @@ import type { RiderView } from "@/lib/rides/rider-view";
 
 const TOKEN = "t".repeat(43);
 const OPEN = { eventTitle: "Formal", pickup: "1 Fraternity Row", lat: 30.6, lng: -96.3, officerPhone: "+15550100001", lastCall: false, mostSeats: 4, you: null };
-const RIDE: RiderView = { status: "waiting", eventTitle: "Formal", pickup: "1 Fraternity Row", name: "Sam", groupSize: 1, arrivedAt: null, officerPhone: "+15550100001", lastCall: false, waitMinutes: 20, carFits: true, driver: null, stopsBefore: null, car: null };
+const RIDE: RiderView = { status: "waiting", eventTitle: "Formal", pickup: "1 Fraternity Row", name: "Sam", groupSize: 1, arrivedAt: null, officerPhone: "+15550100001", lastCall: false, waitMinutes: 20, carFits: true, driver: null, stopsBefore: null, car: null, carWaitsMinutes: 5 };
 type Answer = { status?: number; body?: unknown };
 let answers: Record<string, (body: Record<string, unknown>) => Answer>;
 let calls: Array<{ path: string; body: Record<string, unknown> }>;
