@@ -48,7 +48,7 @@ function reset(): FakeDb {
     forms: [{ id: "form1", org_id: ORG, title: "Liability waiver", is_required: true }],
     governance_votes: [{ id: "vote1", org_id: ORG, status: "open", options: ["Yes", "No"], votes: { someone: "Yes" } }],
     member_profiles: [{ id: "mp1", org_id: ORG, user_id: "u2", full_name: "Test Member", membership_status: "active" }],
-    photos: [{ id: "photo1", org_id: ORG, url: "https://files.test/p.jpg", caption: "Test", is_instagram_ready: true }],
+    photos: [{ id: "photo1", org_id: ORG, url: "https://files.test/p.jpg", caption: "Test", status: "approved", is_instagram_ready: true }],
     social_calendar: [{ id: "post1", org_id: ORG, title: "Test post", status: "draft" }],
     tasks: [{ id: "task1", org_id: ORG, title: "Test task", status: "todo", priority: "medium", point_reward: 0 }],
   };
