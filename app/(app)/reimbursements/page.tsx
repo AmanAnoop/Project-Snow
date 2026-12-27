@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
 import {
   Badge, Button, Card, EmptyState,
-  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea,
+  Input, Modal, PageHeader, Select, StatCard, Tabs, Textarea, useConfirm
 } from "@/components/ui";
 import { downloadCsv, formatCurrency, formatDate } from "@/lib/utils";
 import type { Reimbursement } from "@/types";
@@ -55,6 +55,7 @@ function lineLabel(l: LineOption): string {
 }
 
 export default function ReimbursementsPage() {
+  const confirm = useConfirm();
   const supabase = createClient();
   const { orgId, userId, role: myRole, can, loading: accessLoading } = usePermissions();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -248,7 +249,7 @@ export default function ReimbursementsPage() {
   }
 
   async function deleteReimbursement(id: string) {
-    if (!orgId || !confirm("Delete this reimbursement? This cannot be undone.")) return;
+    if (!orgId || !(await confirm({ title: "Delete this request?", description: "This can't be undone.", confirmLabel: "Delete request", danger: true }))) return;
     setActionLoading(true);
     const r = await mutate(
       `/api/reimbursements?id=${encodeURIComponent(id)}&org_id=${encodeURIComponent(orgId)}`,
