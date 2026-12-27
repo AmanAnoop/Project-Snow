@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/api-org-role";
 import { collectPages } from "@/lib/cron-auth";
+import { waiverSourceLabel } from "@/lib/sports-waiver-types";
 import { applyProfileVisibility, filterRosterMembers, MEMBER_PUBLIC_COLUMNS, mergePrivateDetails, type MemberPrivateDetails } from "@/lib/member-filters";
 import type { MemberProfile } from "@/types";
 import { formatDate } from "@/lib/utils";
@@ -151,6 +152,7 @@ async function reportRows(supabase: SupabaseClient, orgId: string, type: string,
         "Waiver Type": String(w.waiver_type).replace(/_/g, " "),
         Status: w.status,
         "Signed At": w.signed_at ? formatDate(String(w.signed_at)) : "",
+        How: w.status === "completed" ? waiverSourceLabel(w) : "",
         "Expires At": w.expires_at ? formatDate(String(w.expires_at)) : "",
       }));
     }
