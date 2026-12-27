@@ -82,6 +82,7 @@ SELECT is((SELECT concat_ws(' ', (n.applied_to_charges - b.applied_to_charges)::
 RESET ROLE;
 
 -- ── Late fees: money received, but not part of the charge ────
+UPDATE organizations SET stripe_account_id = 'acct_p320' WHERE id = 'a320aaaa-0000-0000-0000-000000000000';
 -- One charge in this chapter, $100 with a $25 late fee, paid and refunded through the real steps.
 INSERT INTO payments (id, org_id, member_id, amount, late_fee, status, due_date) VALUES ('a3204000-0000-0000-0000-000000000001', 'a320aaaa-0000-0000-0000-000000000000', 'a3201000-0000-0000-0000-000000000000', 100, 25, 'overdue', '2020-09-15');
 INSERT INTO payment_checkouts (id, org_id, payment_id, purpose, provider, mode, account_id, amount_cents, late_fee_cents, status, checkout_id)
@@ -94,8 +95,6 @@ CREATE FUNCTION pg_temp.fees() RETURNS text LANGUAGE sql AS $$
   FROM platform_money_totals() n, before b;
 $$;
 CREATE TEMP TABLE refund (id uuid);
-GRANT ALL ON refund TO service_role;
-SET LOCAL ROLE service_role;
 SELECT is(pg_temp.fees(), '0.00 0.00 0.00 0.00', 'nothing is received before it is paid');
 SELECT record_checkout_payment('a3205000-0000-0000-0000-000000000001', 'cs_p320', 'pi_p320', 12500);
 SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'paying $125 puts $100 on the charge and $25 in late fees');
@@ -108,7 +107,6 @@ SELECT is(pg_temp.fees(), '100.00 25.00 100.00 25.00', 'or a dispute, until it i
 UPDATE payment_receipts SET status = 'cleared' WHERE payment_id = 'a3204000-0000-0000-0000-000000000001' AND kind = 'payment';
 SELECT finish_payment_refund(id, true, 're_p320') FROM refund;
 SELECT is(pg_temp.fees(), '0.00 0.00 0.00 0.00', 'a finished refund takes back both');
-RESET ROLE;
 
 CREATE FUNCTION pg_temp.reads(n integer) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v text;
