@@ -19,6 +19,7 @@ import { JointBudgetSplitter } from "@/components/interchapter/joint-budget-spli
 import { InterchapterSummaryPanel } from "@/components/interchapter/interchapter-summary-panel";
 import { InterchapterMessagesPanel } from "@/components/interchapter/interchapter-messages-panel";
 import { GreekDirectoryPanel } from "@/components/interchapter/greek-directory-panel";
+import { proposalAnswers } from "@/lib/interchapter-answers";
 import { GreekChapterPicker } from "@/components/interchapter/greek-chapter-picker";
 
 interface Proposal {
@@ -491,12 +492,13 @@ export default function InterchapterPage() {
       <Modal open={!!selectedProposal} onClose={() => setSelectedProposal(null)} title={selectedProposal?.event_name ?? ""} size="md"
         footer={
           <div className="flex gap-2 flex-wrap w-full">
-            {selectedProposal?.status === "pending" && selectedProposal.target_org_id === orgId && (
-              <>
-                <Button onClick={() => respondToProposal(selectedProposal.id, "accepted")} className="flex-1">Accept</Button>
-                <Button variant="secondary" onClick={() => respondToProposal(selectedProposal.id, "declined")} className="flex-1">Decline</Button>
-              </>
-            )}
+            {selectedProposal && orgId && proposalAnswers(selectedProposal, orgId)
+              .filter((answer) => answer !== "counter_proposed")
+              .map((answer) => (
+                <Button key={answer} variant={answer === "accepted" ? "primary" : "secondary"} onClick={() => respondToProposal(selectedProposal.id, answer)} className="flex-1">
+                  {answer === "accepted" ? "Accept" : answer === "cancelled" ? "Cancel proposal" : selectedProposal.status === "accepted" ? "Withdraw" : "Decline"}
+                </Button>
+              ))}
             <Button variant="secondary" onClick={() => setSelectedProposal(null)} className="ml-auto">Close</Button>
           </div>
         }
