@@ -5,6 +5,7 @@ import { MessageSquare, Plus, User } from "lucide-react";
 import toast from "react-hot-toast";
 import { mutate, toastResponseError } from "@/lib/client/mutate";
 import { useOrg } from "@/hooks/use-org";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   Avatar, Badge, Button, Card, EmptyState, Modal,
   CardHeader, Input, PageHeader, SearchInput, StatCard, Tabs,
@@ -26,12 +27,13 @@ import { PnmLeadAutofillFields } from "@/components/pnm/pnm-lead-autofill-fields
 import { PnmEventsTab } from "@/components/pnm/pnm-events-tab";
 import { PnmConnectionsTab } from "@/components/pnm/pnm-connections-tab";
 
-/** Roles that see the recruitment CRM; everyone else only sees bid votes. */
+/** Roles that see the recruitment CRM. Everyone else only sees bid votes, unless a seat lets them manage recruitment. */
 const NON_OFFICER_ROLES = new Set(["general_member", "alumni", "parent", "player", "university_admin", "campus_rec_admin"]);
 
 export default function PnmPage() {
   const { orgId, orgName, role, orgTimeZone, loading: orgLoading } = useOrg();
-  if (!orgLoading && NON_OFFICER_ROLES.has(role)) {
+  const { can } = usePermissions();
+  if (!orgLoading && NON_OFFICER_ROLES.has(role) && !can("manage_recruitment")) {
     return (
       <div className="ds-page-stack">
         <PageHeader title="Bid votes" description="Vote on potential new members. Your vote is private to you." />

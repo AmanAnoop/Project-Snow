@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const state = {
   user: { id: "social" } as { id: string } | null,
+  kind: "fraternity",
   allowed: true as boolean | null,
   platform: { fast_events: true } as Record<string, boolean>,
   chapter: { platform_modules: { fast_events: true } } as Record<string, unknown>,
@@ -14,7 +15,7 @@ function table(name: string) {
     select: () => query, eq: () => query, neq: () => query, order: () => query, limit: () => query,
     maybeSingle: async () => {
       if (name === "platform_settings") return { data: { value: state.platform }, error: null };
-      if (name === "organizations") return { data: { settings: state.chapter }, error: null };
+      if (name === "organizations") return { data: { type: state.kind, settings: state.chapter }, error: null };
       return { data: null, error: null };
     },
     then: (done: (v: unknown) => unknown) => Promise.resolve({ data: name === "events" ? state.events : null, error: name === "events" ? state.eventsError : null }).then(done),
@@ -48,6 +49,7 @@ describe("what the fast page starts from", () => {
     expect(body).toEqual({
       enabled: true,
       usualPlace: "The house",
+      coHosts: false,
       // Never the safety answers: each event's answers are given for that event.
       last: { title: "Thursday mixer", type: "mixer", location: "The barn" },
     });
@@ -59,7 +61,21 @@ describe("what the fast page starts from", () => {
   });
 
   it("starts empty for a chapter with no events", async () => {
-    expect((await read()).body).toEqual({ enabled: true, usualPlace: null, last: null });
+    expect((await read()).body).toEqual({ enabled: true, usualPlace: null, last: null, coHosts: false });
+  });
+
+  it("offers co-hosts only to a chapter with shared events on, and stays on without them", async () => {
+    const both = { platform_modules: { fast_events: true, interchapter: true } };
+    state.chapter = both;
+    expect((await read()).body).toMatchObject({ enabled: true, coHosts: true });
+    state.kind = "club_sports";
+    expect((await read()).body).toMatchObject({ enabled: true, coHosts: false });
+    state.kind = "fraternity";
+    state.platform = { fast_events: true, interchapter: false };
+    expect((await read()).body).toMatchObject({ enabled: true, coHosts: false });
+    state.platform = { fast_events: true };
+    state.chapter = { platform_modules: { fast_events: true } };
+    expect((await read()).body).toMatchObject({ enabled: true, coHosts: false });
   });
 
   it("is off with the switch off for the chapter or the platform", async () => {
@@ -87,6 +103,6 @@ describe("what the fast page starts from", () => {
   it("still opens the page when the events can't be read", async () => {
     state.eventsError = { code: "x" };
     state.events = [];
-    expect((await read()).body).toEqual({ enabled: true, usualPlace: null, last: null });
+    expect((await read()).body).toEqual({ enabled: true, usualPlace: null, last: null, coHosts: false });
   });
 });
