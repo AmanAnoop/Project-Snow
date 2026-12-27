@@ -73,6 +73,7 @@ DECLARE
   v_request public.reimbursements%ROWTYPE;
   v_body text := btrim(coalesce(p_body, ''));
   v_asker uuid;
+  v_sent text;
 BEGIN
   SELECT * INTO v_request FROM public.reimbursements r WHERE r.id = p_id FOR UPDATE;
   IF v_me IS NULL OR NOT FOUND OR v_request.submitted_by IS DISTINCT FROM v_me
@@ -80,9 +81,11 @@ BEGIN
     RAISE EXCEPTION 'We couldn''t find that request.' USING ERRCODE = 'P0002';
   END IF;
   -- The same answer sent again, after a dropped connection.
-  IF p_client_key IS NOT NULL AND EXISTS (SELECT 1 FROM public.reimbursement_messages m
-      WHERE m.reimbursement_id = p_id AND m.author_id = v_me AND m.client_key = p_client_key) THEN
-    RETURN jsonb_build_object('status', v_request.status, 'created', false);
+  -- If it was edited in between, the first one stands and the caller is told.
+  SELECT m.body INTO v_sent FROM public.reimbursement_messages m
+  WHERE m.reimbursement_id = p_id AND m.author_id = v_me AND m.client_key = p_client_key;
+  IF FOUND THEN
+    RETURN jsonb_build_object('status', v_request.status, 'created', false, 'edited', v_sent IS DISTINCT FROM v_body);
   END IF;
   IF char_length(v_body) NOT BETWEEN 1 AND 1000 THEN
     RAISE EXCEPTION 'Write an answer of up to 1,000 characters.' USING ERRCODE = '23514';
@@ -103,10 +106,14 @@ BEGIN
     UPDATE public.reimbursements SET status = 'submitted' WHERE id = p_id;
   END IF;
 
-  -- Tell whoever asked last. If they have left, tell the roles that manage payments.
+  -- Tell whoever asked last, if their role can still open requests like this
+  -- one. Otherwise tell the roles that manage payments. Seats can't hold these
+  -- permissions, so the role says it all.
   SELECT m.author_id INTO v_asker FROM public.reimbursement_messages m
   JOIN public.org_members om ON om.org_id = m.org_id AND om.user_id = m.author_id
     AND om.status::text NOT IN ('removed', 'pending_invite', 'suspended')
+    AND public.membership_has_live_support_access(om.id)
+    AND EXISTS (SELECT 1 FROM public.role_permissions rp WHERE rp.role = om.role::text AND rp.permission IN ('view_payments', 'manage_payments', 'manage_budget'))
   WHERE m.reimbursement_id = p_id AND NOT m.from_requester
   ORDER BY m.created_at DESC LIMIT 1;
   INSERT INTO public.notifications (user_id, org_id, type, title, body, link)
@@ -115,6 +122,7 @@ BEGIN
   FROM public.org_members om
   WHERE om.org_id = v_request.org_id AND om.user_id <> v_me
     AND om.status::text NOT IN ('removed', 'pending_invite', 'suspended')
+    AND public.membership_has_live_support_access(om.id)
     AND CASE WHEN v_asker IS NOT NULL THEN om.user_id = v_asker
       ELSE EXISTS (SELECT 1 FROM public.role_permissions rp WHERE rp.role = om.role::text AND rp.permission = 'manage_payments') END;
 

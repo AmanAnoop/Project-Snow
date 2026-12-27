@@ -548,8 +548,8 @@ export default function ReimbursementsPage() {
                 requestId={selected.id}
                 status={selected.status}
                 isRequester={isMine}
-                onAnswered={() => {
-                  toast.success("Answer sent");
+                onAnswered={(now) => {
+                  if (now) toast.success("Answer sent");
                   load(orgId);
                 }}
               />

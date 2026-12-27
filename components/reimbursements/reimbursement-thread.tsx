@@ -14,8 +14,8 @@ export function ReimbursementThread({ requestId, status, isRequester, onAnswered
   requestId: string;
   status: string;
   isRequester: boolean;
-  /** The answer is saved, and the request is waiting for approval again. */
-  onAnswered: () => void;
+  /** The answer is saved, and the request is waiting for approval again. False when it was an earlier try that got through. */
+  onAnswered: (now: boolean) => void;
 }) {
   const [messages, setMessages] = useState<ThreadMessage[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,7 +49,8 @@ export function ReimbursementThread({ requestId, status, isRequester, onAnswered
   }, [load]);
 
   async function send() {
-    if (!answer.trim()) { setError("Write your answer first."); return; }
+    const sent = answer;
+    if (!sent.trim()) { setError("Write your answer first."); return; }
     setSending(true);
     setError(null);
     clientKey.current ??= crypto.randomUUID();
@@ -57,17 +58,24 @@ export function ReimbursementThread({ requestId, status, isRequester, onAnswered
       const res = await fetch("/api/reimbursements/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: requestId, message: answer.trim(), client_key: clientKey.current }),
+        body: JSON.stringify({ id: requestId, message: sent.trim(), client_key: clientKey.current }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        const data = (await res.json().catch(() => null)) as { error?: string; alreadySent?: boolean } | null;
+        if (data?.alreadySent) {
+          // The first try got through and this text is different: keep it, ready to send as its own answer.
+          clientKey.current = null;
+          await load();
+          onAnswered(false);
+        }
         setError(data?.error ?? "The answer wasn't sent. Try again.");
         return;
       }
       clientKey.current = null;
-      setAnswer("");
+      // Only what was sent is cleared, never something typed since.
+      setAnswer((now) => (now === sent ? "" : now));
       await load();
-      onAnswered();
+      onAnswered(true);
     } catch {
       setError("Couldn't reach the server. Send it again; it's only saved once.");
     } finally {
@@ -105,6 +113,7 @@ export function ReimbursementThread({ requestId, status, isRequester, onAnswered
             rows={2}
             maxLength={1000}
             value={answer}
+            readOnly={sending}
             onChange={(e) => {
               setAnswer(e.target.value);
               setError(null);

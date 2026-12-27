@@ -42,7 +42,8 @@ SELECT throws_ok(pg_temp.answer(repeat('x', 1001), 1), '23514', NULL, 'and one t
 SELECT is((SELECT status::text FROM reimbursements WHERE id = 'a3024000-0000-0000-0000-000000000001'), 'needs_info', 'and the request still waits');
 SELECT lives_ok(pg_temp.answer('Target', 1), 'Sam answers');
 SELECT is((SELECT status::text FROM reimbursements WHERE id = 'a3024000-0000-0000-0000-000000000001'), 'submitted', 'and it goes back for approval in the same step');
-SELECT is((SELECT reply_to_reimbursement('a3024000-0000-0000-0000-000000000001', 'Target', 'a3027000-0000-0000-0000-000000000001')), '{"status": "submitted", "created": false}'::jsonb, 'the same answer sent again is not saved twice');
+SELECT is((SELECT reply_to_reimbursement('a3024000-0000-0000-0000-000000000001', 'Target', 'a3027000-0000-0000-0000-000000000001')), '{"status": "submitted", "created": false, "edited": false}'::jsonb, 'the same answer sent again is not saved twice');
+SELECT is((SELECT reply_to_reimbursement('a3024000-0000-0000-0000-000000000001', 'Target, downtown', 'a3027000-0000-0000-0000-000000000001')), '{"status": "submitted", "created": false, "edited": true}'::jsonb, 'and an edited one says the first was sent');
 SELECT lives_ok(pg_temp.answer('On Main Street', 2), 'Sam can add to it while it waits for approval');
 SELECT is(pg_temp.thread(), 'Q:Which store? / A:Target / A:On Main Street', 'the thread is in order');
 RESET ROLE;
@@ -96,6 +97,17 @@ SELECT lives_ok(pg_temp.answer('Yes', 4), 'Sam answers again');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM notifications WHERE title = 'Answer on a reimbursement' AND org_id = 'a302aaaa-0000-0000-0000-000000000000' AND user_id = 'a3020000-0000-0000-0000-000000000001'), 3::bigint, 'the treasurer hears when the one who asked has left');
 SELECT is((SELECT count(*) FROM notifications WHERE title = 'Answer on a reimbursement' AND org_id = 'a302aaaa-0000-0000-0000-000000000000'), 3::bigint, 'and no one else');
+-- The treasurer asks again, then changes role: whoever manages payments now hears, and they don't.
+SELECT set_config('request.jwt.claims', '{}', true);
+UPDATE org_members SET status = 'active', role = 'president' WHERE user_id = 'a3020000-0000-0000-0000-000000000007';
+UPDATE reimbursement_messages SET author_id = 'a3020000-0000-0000-0000-000000000001' WHERE NOT from_requester;
+UPDATE org_members SET role = 'general_member' WHERE user_id = 'a3020000-0000-0000-0000-000000000001';
+DELETE FROM notifications WHERE org_id = 'a302aaaa-0000-0000-0000-000000000000';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.sign_in(2);
+SELECT lives_ok(pg_temp.answer('One more thing', 6), 'Sam adds to the answer');
+RESET ROLE;
+SELECT is((SELECT string_agg(right(user_id::text, 1), ' ') FROM notifications WHERE title = 'Answer on a reimbursement' AND org_id = 'a302aaaa-0000-0000-0000-000000000000'), '7', 'only the president hears, not the former treasurer');
 -- Not after it is decided.
 SELECT set_config('request.jwt.claims', '{}', true);
 UPDATE reimbursements SET status = 'rejected', rejection_reason = 'Not a chapter cost' WHERE id = 'a3024000-0000-0000-0000-000000000001';

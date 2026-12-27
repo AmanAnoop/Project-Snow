@@ -67,7 +67,10 @@ export const POST = orgRoute(
       p_id: body.id, p_body: body.message, p_client_key: body.client_key,
     });
     if (error) return dbError(error, { where: "POST /api/reimbursements/messages", fallback: "The answer wasn't sent. Try again." });
-    const saved = data as { status: string; created: boolean };
+    const saved = data as { status: string; created: boolean; edited?: boolean };
+    if (saved.edited) {
+      return NextResponse.json({ error: "Your first answer was already sent. This one is still here: send it to add it.", alreadySent: true }, { status: 409 });
+    }
     if (saved.created) {
       await supabase.from("audit_logs").insert({
         org_id: orgId, actor_id: user.id, action: "reimbursement_answered", resource_type: "reimbursements", resource_id: body.id, metadata: { status: saved.status },

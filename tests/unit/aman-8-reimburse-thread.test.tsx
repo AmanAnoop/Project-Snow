@@ -57,6 +57,14 @@ describe("the thread route", () => {
     expect(await (await post()).json()).toEqual({ error: "The answer wasn't sent. Try again." });
   });
 
+  it("says when an earlier, different answer had got through, and logs nothing", async () => {
+    reply.mockResolvedValue({ data: { status: "submitted", created: false, edited: true }, error: null });
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ alreadySent: true });
+    expect(writesTo(db, "audit_logs")).toEqual([]);
+  });
+
   it.each([
     ["an empty answer", { message: "  " }, 400],
     ["no key", { client_key: undefined }, 400],
@@ -117,6 +125,44 @@ describe("the thread on a request", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toEqual(posts[0]);
+  });
+
+  it("keeps an edited answer when the first one had got through, and sends it as its own", async () => {
+    const onAnswered = vi.fn();
+    answerWith = async () => { throw new TypeError("lost"); };
+    show({ onAnswered });
+    fireEvent.change(await screen.findByLabelText("Your answer"), { target: { value: "Target" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await screen.findByRole("alert");
+    // The first try was saved, and they add a word before trying again.
+    thread = [question, { ...question, id: "a", body: "Target", from_requester: true, mine: true }];
+    answerWith = async () => Response.json({ error: "Your first answer was already sent.", alreadySent: true }, { status: 409 });
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "Target, downtown" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Your first answer was already sent."));
+    expect(await screen.findByText("Target")).toBeTruthy();
+    expect((screen.getByLabelText("Your answer") as HTMLTextAreaElement).value).toBe("Target, downtown");
+    expect(onAnswered).toHaveBeenLastCalledWith(false);
+    answerWith = async () => Response.json({ status: "submitted" }, { status: 201 });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(onAnswered).toHaveBeenLastCalledWith(true));
+    expect(posts.map((p) => p.message)).toEqual(["Target", "Target, downtown", "Target, downtown"]);
+    expect(posts[1].client_key).toBe(posts[0].client_key);
+    expect(posts[2].client_key).not.toBe(posts[0].client_key);
+  });
+
+  it("holds the draft still while it is being sent, and keeps anything newer", async () => {
+    let finish: (r: Response) => void = () => {};
+    answerWith = () => new Promise((resolve) => { finish = resolve; });
+    show();
+    const box = (await screen.findByLabelText("Your answer")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Target" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(box.readOnly).toBe(true));
+    fireEvent.change(box, { target: { value: "Target and more" } });
+    finish(Response.json({ status: "submitted" }, { status: 201 }));
+    await waitFor(() => expect(box.readOnly).toBe(false));
+    expect(box.value).toBe("Target and more");
   });
 
   it("lets an officer read it, not answer for the member", async () => {
