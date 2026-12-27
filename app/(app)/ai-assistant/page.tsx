@@ -1,4 +1,6 @@
 "use client";
+import { AiOnly } from "@/components/ai/ai-only";
+import { NotReady } from "@/components/ui/not-ready";
 import { aiErrorMessage } from "@/lib/ai-errors";
 import toast from "react-hot-toast";
 
@@ -78,6 +80,7 @@ export default function AiAssistantPage() {
         description="Caption generator · Event planner · Newsletter writer · Budget drafter"
       />
 
+      <AiOnly orgId={orgId} off={<NotReady service="ai" />}>
       {/* Disclaimer */}
       <div className="bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-3 mb-4 text-xs text-yellow-800 dark:text-yellow-300">
         <strong>Important:</strong> AI suggestions are drafts only. Never use AI for final decisions on standards cases, risk approval, discipline, recruitment acceptance, or medical decisions. Always review and edit before sending.
@@ -167,6 +170,7 @@ export default function AiAssistantPage() {
       <p className="text-xs text-muted-foreground mt-1 text-center">
         Answers can be wrong. Check anything important before you act on it.
       </p>
+      </AiOnly>
     </div>
   );
 }

@@ -59,6 +59,7 @@ export function FormScanPanel({ orgId, onApplyToBuilder, onSaved }: FormScanPane
     setDraft(null);
     const body = new FormData();
     body.append("file", file);
+    if (orgId) body.append("orgId", orgId);
     if (hints.trim()) body.append("hints", hints.trim());
 
     const data = await aiFetch<{ draft: ScannedFormDraft; disclaimer?: string }>("/api/forms/scan", { method: "POST", body });

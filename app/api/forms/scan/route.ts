@@ -6,6 +6,8 @@ import {
   type ScannedFormDraft,
 } from "@/lib/form-ai";
 import { AiCallError, aiErrorResponse, claudeVisionComplete, isAnthropicReady } from "@/lib/anthropic";
+import { aiRefused } from "@/lib/ai-gate";
+import { requirePlatformFeature } from "@/lib/platform-api-guard";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -22,9 +24,12 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const formData = await request.formData();
+  const refused = (await requirePlatformFeature("ai_assistant")) ?? (await aiRefused(supabase, user.id, formData.get("orgId")));
+  if (refused) return refused;
+
   if (!(await isAnthropicReady())) return aiErrorResponse("ai_not_configured");
 
-  const formData = await request.formData();
   const file = formData.get("file");
   if (!file || !(file instanceof Blob)) {
     return NextResponse.json({ error: "Upload an image of the form (file field)." }, { status: 400 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { AiOnly } from "@/components/ai/ai-only";
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -236,7 +237,7 @@ export function TravelListPage() {
         </div>
       }
     >
-      <TravelAiPlanner orgId={orgId} product={product} onApply={applyAiPlan} />
+      <AiOnly orgId={orgId}><TravelAiPlanner orgId={orgId} product={product} onApply={applyAiPlan} /></AiOnly>
 
       <div className="ds-stat-grid">
         <StatCard title="Upcoming" value={upcoming.length} icon={<Calendar size={18} />} />
