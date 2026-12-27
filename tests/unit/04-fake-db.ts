@@ -178,6 +178,10 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
     const live = m && !m.accessEnded && !["removed", "pending_invite", "suspended"].includes(String(m.status));
     return { data: Boolean(live && can(m.role as RoleName, a.p_permission as Permission)), error: null };
   },
+  platform_money_totals(db) {
+    const sum = (table: string, column: string) => rows(db, table).reduce((total, r) => total + Number(r[column] ?? 0), 0);
+    return { data: [{ payments_received: sum("payments", "paid_amount"), donations_received: sum("donations", "amount") }], error: null };
+  },
   record_card_donation(db, a) {
     const campaign = rows(db, "philanthropy_campaigns").find((c) => c.id === a.p_campaign && c.org_id === a.p_org);
     if (!campaign) return refuse("This campaign does not belong to that chapter.");
@@ -258,6 +262,7 @@ export function moneyClient(db: MoneyDb) {
       gte: (c: string, v: unknown) => where(c, (x) => x !== null && String(x) >= String(v)),
       lt: (c: string, v: unknown) => where(c, (x) => x !== null && String(x) < String(v)),
       not: (c: string, how: string, list: unknown) => where(c, (x) => how === "is" ? x !== list : !String(list).replace(/[()]/g, "").split(",").includes(String(x))),
+      or: () => query,
       order: (column: string, o?: { ascending?: boolean }) => { sort ??= { column, ascending: o?.ascending !== false }; return query; },
       limit: (n: number) => { max = n; return query; },
       range: (first: number, last: number) => { start = first; max = last - first + 1; return query; },
@@ -281,7 +286,7 @@ export function moneyClient(db: MoneyDb) {
       },
     });
   };
-  return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId, email: "p@test.local" } : null } }) } };
+  return { from, rpc, auth: { getUser: async () => ({ data: { user: db.userId ? { id: db.userId, email: "p@test.local", email_confirmed_at: "2026-01-01T00:00:00Z" } : null } }) } };
 }
 
 export const ORG = "11111111-1111-4111-8111-111111111111";

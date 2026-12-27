@@ -201,6 +201,22 @@ export function buildFinanceLedger(
   };
 }
 
+/** The chapter's money in and out, with the rows it was made from. Reads every row, or throws. */
+export async function loadFinanceLedger(supabase: SupabaseClient, orgId: string) {
+  const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
+    fetchAllRows<PaymentWithItem>(() => supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId)),
+    fetchAllRows<{ id: string; raised_amount: number | string | null }>(() => supabase.from("philanthropy_campaigns").select("id, raised_amount").eq("org_id", orgId)),
+    fetchAllRows<ReimbursementRow & { id: string }>(() => supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId)),
+  ]);
+  if (paymentsRes.error) throw paymentsRes.error;
+  if (campaignsRes.error) throw campaignsRes.error;
+  if (reimbsRes.error) throw reimbsRes.error;
+  const payments = normalizePaymentsForLedger(paymentsRes.data);
+  const reimbursements: ReimbursementRow[] = reimbsRes.data;
+  const philanthropyRaised = campaignsRes.data.reduce((sum, c) => sum + Number(c.raised_amount ?? 0), 0);
+  return { ledger: buildFinanceLedger(payments, reimbursements, philanthropyRaised), payments, reimbursements, philanthropyRaised };
+}
+
 type BudgetLineRow = {
   id: string;
   category: string;
@@ -227,23 +243,10 @@ export async function applyBudgetSync(
 
   if (!budget) throw new Error("Budget not found");
 
-  const [paymentsRes, campaignsRes, reimbsRes] = await Promise.all([
-    fetchAllRows<PaymentWithItem & { id: string }>(() => supabase.from("payments").select(PAYMENT_SELECT).eq("org_id", orgId)),
-    fetchAllRows<{ id: string; raised_amount?: number }>(() => supabase.from("philanthropy_campaigns").select("id, raised_amount").eq("org_id", orgId)),
-    fetchAllRows<ReimbursementRow & { id: string }>(() => supabase.from("reimbursements").select("id, amount, status, category, event_id, budget_line_id").eq("org_id", orgId)),
-  ]);
-  // Saving totals made from part of the rows would be worse than not syncing.
-  for (const part of [paymentsRes, campaignsRes, reimbsRes]) if (part.error) throw new Error(part.error.message);
+  // Throws when a read fails: saving totals made from part of the rows would be worse than not syncing.
+  const { ledger, payments, reimbursements: allReimbs, philanthropyRaised } = await loadFinanceLedger(supabase, orgId);
   const eventId = (budget as { event_id?: string | null }).event_id ?? null;
 
-  const payments = normalizePaymentsForLedger((paymentsRes.data ?? []) as PaymentWithItem[]);
-  const allReimbs = (reimbsRes.data ?? []) as ReimbursementRow[];
-  const philanthropyRaised = (campaignsRes.data ?? []).reduce(
-    (s, c) => s + Number((c as { raised_amount?: number }).raised_amount ?? 0),
-    0,
-  );
-
-  const ledger = buildFinanceLedger(payments, allReimbs, philanthropyRaised);
   const budgetLineIds = new Set(((budget.budget_lines ?? []) as Array<{ id: string }>).map((l) => l.id));
   const { unlinked: reimbs, paidByLine } = splitReimbursementsForBudget(allReimbs, { eventId, lineIds: budgetLineIds });
   // An event budget doesn't carry the chapter's dues or donations.
