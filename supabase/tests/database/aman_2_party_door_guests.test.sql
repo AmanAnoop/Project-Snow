@@ -136,6 +136,11 @@ SELECT throws_ok($$INSERT INTO event_guests (event_id, guest_name) VALUES ('a282
   '42501', 'You can''t add guests to this event.', 'another chapter cannot add a guest, and learns nothing about the list');
 
 -- ── Door log: door staff write as themselves, once per client_key ────
+-- Since migration 364 only the door functions write the log. Give the table's own rule back here, to test what it holds to.
+RESET ROLE;
+GRANT INSERT ON event_door_log TO authenticated;
+CREATE POLICY door_log_test_insert ON event_door_log FOR INSERT TO authenticated WITH CHECK (can_run_event_door(event_id) AND actor_id = auth.uid());
+SET LOCAL ROLE authenticated;
 SELECT pg_temp.as_user('a2820000-0000-0000-0000-000000000002');
 SELECT lives_ok($$INSERT INTO event_door_log (id, org_id, event_id, guest_id, action, client_key, created_at)
   VALUES ('a2825000-0000-0000-0000-000000000001', 'a282aaaa-0000-0000-0000-000000000000', 'a2823000-0000-0000-0000-000000000001', 'a2824000-0000-0000-0000-000000000001', 'entry', 'a2826000-0000-0000-0000-000000000001', '2020-01-01')$$,
@@ -192,7 +197,7 @@ RESET ROLE;
 SELECT throws_ok($$DELETE FROM event_guests WHERE id = 'a2824000-0000-0000-0000-000000000001'$$, '23503', NULL, 'a guest with door history cannot be deleted from under the log');
 -- A member with door history can still be deleted. The log keeps the row, without them.
 INSERT INTO event_door_log (id, org_id, event_id, member_id, action, client_key) VALUES ('a2825000-0000-0000-0000-000000000006', 'a282aaaa-0000-0000-0000-000000000000', 'a2823000-0000-0000-0000-000000000001', 'a2821000-0000-0000-0000-000000000003', 'entry', 'a2826000-0000-0000-0000-000000000012');
-SELECT throws_ok($$INSERT INTO event_door_log (org_id, event_id, action, client_key) VALUES ('a282aaaa-0000-0000-0000-000000000000', 'a2823000-0000-0000-0000-000000000001', 'entry', 'a2826000-0000-0000-0000-000000000013')$$, '23514', 'A door action is about one guest or one member.', 'an entry says who it is about');
+SELECT throws_ok($$INSERT INTO event_door_log (org_id, event_id, action, client_key) VALUES ('a282aaaa-0000-0000-0000-000000000000', 'a2823000-0000-0000-0000-000000000001', 'entry', 'a2826000-0000-0000-0000-000000000013')$$, '23514', 'A door action is about one person.', 'an entry says who it is about');
 SELECT lives_ok($$DELETE FROM member_profiles WHERE id = 'a2821000-0000-0000-0000-000000000003'$$, 'a member with door history can be deleted');
 SELECT is((SELECT action || ' ' || (member_id IS NULL) FROM event_door_log WHERE id = 'a2825000-0000-0000-0000-000000000006'), 'entry true', 'and the log still counts the entry');
 SET LOCAL ROLE authenticated;
