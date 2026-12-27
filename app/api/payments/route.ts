@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { orgRoute, uuid } from "@/lib/api/org-route";
+import { jsonError, orgRoute, uuid } from "@/lib/api/org-route";
 import { requires } from "@/lib/finance-permissions";
 import { triggerBudgetSyncForOrg } from "@/lib/budget-auto-sync";
 import { loadOrgTimeZone } from "@/lib/org-time-zone";
 import { lateFeeDue } from "@/lib/payment-checkout";
-import { chargeActiveMembers } from "@/lib/payments/charges";
+import { chargeActiveMembers, countMembersToCharge, justChargedMessage } from "@/lib/payments/charges";
 import { fetchAllRows } from "@/lib/supabase/paging";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -24,12 +24,25 @@ export const POST = orgRoute(
       recurring: z.boolean().default(false),
       recurringInterval: z.enum(["weekly", "monthly", "semesterly", "annually"]).default("semesterly"),
       requestKey: uuid.optional(),
+      /** Only count who would be charged. */
+      preview: z.boolean().default(false),
+      /** The number that was shown. A different one now charges nobody. */
+      expectedCount: z.number().int().min(0).optional(),
+      /** The charge the person was told was just made. They want this one too. */
+      againAfter: uuid.optional(),
     }),
     authorize: requires("manage_payments"),
   },
-  async ({ user, orgId, body }) => {
+  async ({ supabase, user, orgId, body }) => {
     const service = await createServiceClient();
-    const { item, membersCharged, repeated } = await chargeActiveMembers(service, { ...body, orgId });
+    if (body.preview) return NextResponse.json({ members: await countMembersToCharge(service, orgId) });
+    const charged = await chargeActiveMembers(supabase, { ...body, orgId });
+    if (charged.result === "just_charged") return jsonError(justChargedMessage(body), 409, { justCharged: charged.item_id });
+    if (charged.result === "count_changed") {
+      return jsonError(`This now charges ${charged.members} ${charged.members === 1 ? "member" : "members"}. Check and try again.`, 409, { members: charged.members });
+    }
+    const { item, members: membersCharged } = charged;
+    const repeated = charged.result === "repeated";
     if (!repeated) {
       const { error } = await service.from("audit_logs").insert({
         org_id: orgId,

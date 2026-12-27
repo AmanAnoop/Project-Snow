@@ -21,6 +21,10 @@ import { CardPaymentsNotice } from "@/components/payments/card-payments-notice";
 import { PaymentCheckPanel } from "@/components/payments/payment-check-panel";
 import { useCardPayments } from "@/components/payments/use-card-payments";
 import { ReminderComposerModal } from "@/components/payments/reminder-composer-modal";
+import { ChargeSheet } from "@/components/payments/charge-sheet";
+import { RemindSheet } from "@/components/payments/remind-sheet";
+import { parseAmount } from "@/components/reimbursements/reimbursement-sheet";
+import { useQuickSheets } from "@/hooks/use-quick-sheets";
 import { lateFeeDue } from "@/lib/payment-checkout";
 import { computeLedger } from "@/lib/finance-ledger";
 import type { FinanceSnapshot } from "@/lib/metrics/finance";
@@ -46,6 +50,10 @@ export default function PaymentsPage() {
   const [myMemberId, setMyMemberId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [charge, setCharge] = useState({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
+  // Told that the same charge was just made. The next tap is a yes, but only to what was
+  // reviewed: any change to the form takes the yes back.
+  const [chargeAsked, setChargeAsked] = useState<{ id: string; about: string } | null>(null);
+  const chargeAgain = chargeAsked?.about === JSON.stringify(charge) ? chargeAsked.id : null;
   const [manualOpen, setManualOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<PaymentWithMember | null>(null);
   const [manualForm, setManualForm] = useState({ paymentId: "", amount: "", method: "cash", notes: "" });
@@ -55,6 +63,15 @@ export default function PaymentsPage() {
   const stripeCheckoutEnabled = Boolean(cards?.canPay);
   // One per open form, so sending it twice saves it once.
   const chargeKey = useRef(crypto.randomUUID());
+  // The last try got no clear answer: keep its key, so sending it again can't charge twice.
+  const chargeUnsure = useRef(false);
+  // Behind short_menu: charge in three answers, remind in two taps (#293).
+  const { access: quickSheets } = useQuickSheets(orgId);
+  const quick = quickSheets !== null;
+  const [chargeSheetOpen, setChargeSheetOpen] = useState(false);
+  const [remindSheetOpen, setRemindSheetOpen] = useState(false);
+  // Bumped after More options, so the sheet starts empty rather than keep what moved to the full form.
+  const [chargeRound, setChargeRound] = useState(0);
   const manualKey = useRef(crypto.randomUUID());
   const confirmedReturn = useRef(false);
   const [finance, setFinance] = useState<(FinanceSnapshot & { scope?: "chapter" | "own" }) | null>(null);
@@ -119,11 +136,14 @@ export default function PaymentsPage() {
   // The database decides who sees the whole chapter; the screen only follows.
   const canViewAll = finance ? finance.scope === "chapter" : can("manage_payments");
   const canManage = can("manage_payments");
-  // The Create button links here with ?new=1 to start a charge.
-  useOpenFromLink(accessLoading ? null : canManage, () => {
-    chargeKey.current = crypto.randomUUID();
+  function openFullCharge() {
+    if (!chargeUnsure.current) chargeKey.current = crypto.randomUUID();
+    setChargeAsked(null);
     setCreateOpen(true);
-  });
+  }
+  // The Create button links here with ?new=1 to start a charge. That button is
+  // part of the same switch, so the link opens the short sheet.
+  useOpenFromLink(accessLoading ? null : canManage, () => setChargeSheetOpen(true));
 
   const visiblePayments = canViewAll
     ? payments
@@ -150,9 +170,15 @@ export default function PaymentsPage() {
   async function createCharge() {
     if (!orgId || !charge.title || !charge.amount) return;
     setSaving(true);
-    const r = await mutate<{ membersCharged: number }>("/api/payments", { body: { orgId, ...charge, requestKey: chargeKey.current } }, { failure: "The charge wasn't created. Try again." });
+    const r = await mutate<{ membersCharged: number }>("/api/payments", { body: { orgId, ...charge, requestKey: chargeKey.current, ...(chargeAgain ? { againAfter: chargeAgain } : {}) } }, { failure: "The charge wasn't created. Try again." });
     setSaving(false);
-    if (!r.ok) return;
+    if (!r.ok) {
+      if (r.status === 0 || r.status >= 500) chargeUnsure.current = true;
+      const made = (r.data as { justCharged?: unknown } | undefined)?.justCharged;
+      if (typeof made === "string") setChargeAsked({ id: made, about: JSON.stringify(charge) });
+      return;
+    }
+    chargeUnsure.current = false;
     toast.success(`Charged ${r.data.membersCharged} ${r.data.membersCharged === 1 ? "member" : "members"}`);
     setCreateOpen(false);
     setCharge({ title: "", amount: "", category: "dues", dueDate: "", lateFee: "", recurring: false, recurringInterval: "semesterly" });
@@ -201,12 +227,12 @@ export default function PaymentsPage() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             {canManage && owingCount > 0 && (
-              <Button size="sm" icon={<Send size={14} />} onClick={() => setReminderOpen(true)}>
-                Remind {owingCount} {owingCount === 1 ? "member" : "members"}
+              <Button size="sm" icon={<Send size={14} />} onClick={() => (quick ? setRemindSheetOpen(true) : setReminderOpen(true))}>
+                {quick ? "Remind" : `Remind ${owingCount} ${owingCount === 1 ? "member" : "members"}`}
               </Button>
             )}
             {canManage && (
-              <Button variant={owingCount > 0 ? "secondary" : "primary"} size="sm" icon={<Plus size={14} />} onClick={() => { chargeKey.current = crypto.randomUUID(); setCreateOpen(true); }}>
+              <Button variant={owingCount > 0 ? "secondary" : "primary"} size="sm" icon={<Plus size={14} />} onClick={() => (quick ? setChargeSheetOpen(true) : openFullCharge())}>
                 New charge
               </Button>
             )}
@@ -349,7 +375,7 @@ export default function PaymentsPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createCharge} loading={saving} disabled={!charge.title || !charge.amount}>Create</Button>
+            <Button onClick={createCharge} loading={saving} disabled={!charge.title || !charge.amount}>{chargeAgain ? "Charge again" : "Create"}</Button>
           </>
         }
       >
@@ -439,6 +465,35 @@ export default function PaymentsPage() {
         canManage={canManage}
         onRefresh={() => orgId && loadPayments(orgId)}
       />
+
+      {orgId && canManage && (
+        <>
+          <ChargeSheet
+            key={`${orgId}-${chargeRound}`}
+            open={chargeSheetOpen}
+            onClose={() => setChargeSheetOpen(false)}
+            orgId={orgId}
+            timeZone={orgTimeZone}
+            onCharged={(message) => { toast.success(message); void loadPayments(orgId); }}
+            onMore={(values) => {
+              setChargeSheetOpen(false);
+              setChargeRound((n) => n + 1);
+              setCharge((c) => ({ ...c, title: values.title, amount: parseAmount(values.amount) ?? "", dueDate: values.dueDate }));
+              openFullCharge();
+            }}
+          />
+          <RemindSheet
+            key={orgId}
+            open={remindSheetOpen}
+            onClose={() => setRemindSheetOpen(false)}
+            orgId={orgId}
+            onSent={(message) => { toast.success(message); void loadPayments(orgId); }}
+            onPartlySent={(message) => { setRemindSheetOpen(false); toast(message); void loadPayments(orgId); }}
+            onUnsure={() => toast.error("We couldn't confirm the reminder went out. Ask a member if they got it before you send it again.")}
+            onMore={() => { setRemindSheetOpen(false); setReminderOpen(true); }}
+          />
+        </>
+      )}
 
       <ReminderComposerModal
         open={reminderOpen}

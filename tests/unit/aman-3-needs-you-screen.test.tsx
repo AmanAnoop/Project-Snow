@@ -66,17 +66,17 @@ describe("Needs you on Home", () => {
   it("checks how many people a reminder reaches, and sends only that number", async () => {
     const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
-      return body.preview ? json({ people: 3 }) : json({ reminded: 3, notReached: 0, message: "Reminded 3 people." });
+      return body.preview ? json({ people: 3, late: 3, onPlan: 0 }) : json({ reminded: 3, notReached: 0, message: "Reminded 3 people." });
     });
     vi.stubGlobal("fetch", fetch);
     show([remind]);
     fireEvent.click(screen.getByRole("button", { name: "Remind" }));
-    expect((await screen.findAllByText("Remind 3 members who are late?")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Remind 3 members who owe?")).length).toBeGreaterThan(0);
     expect(screen.getByText(/No texts/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send to 3 members" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     const sent = JSON.parse(String((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body));
-    expect(sent).toEqual({ orgId: "o1", audience: "overdue_only", sendVia: "both", expectedCount: 3 });
+    expect(sent).toEqual({ orgId: "o1", audience: "all_unpaid", sendVia: "both", includePaymentPlans: false, expectedCount: 3 });
     await waitFor(() => expect(screen.queryByText("4 members are late on dues")).toBeNull());
     expect(screen.getByRole("status").textContent).toBe("Reminded 3 people.");
   });

@@ -189,6 +189,30 @@ const functions: Record<string, (db: MoneyDb, a: Row) => Result> = {
     const sum = (table: string, column: string) => rows(db, table).reduce((total, r) => total + Number(r[column] ?? 0), 0);
     return { data: [{ applied_to_charges: sum("payments", "paid_amount"), late_fees_received: lateFees(rows(db, "payment_receipts")), donations_received: sum("donations", "amount") }], error: null };
   },
+  /** Like 370: looks, counts and charges in one step. */
+  charge_members(db, a) {
+    const items = rows(db, "payment_items"), given = rows(db, "payments");
+    const same = (i: Row) => i.title === a.p_title && Number(i.amount) === a.p_amount && (i.due_date ?? null) === a.p_due_date;
+    const m = rows(db, "org_members").find((r) => r.org_id === a.p_org_id && r.user_id === db.userId);
+    if (!m || ["removed", "pending_invite", "suspended"].includes(String(m.status)) || !can(m.role as RoleName, "manage_payments")) return refuse("You can't charge members in this chapter.", "42501");
+    const earlier = items.find((i) => i.id === a.p_id);
+    if (earlier) {
+      if (earlier.org_id !== a.p_org_id) return refuse("Refresh and start this charge again.");
+      if (!same(earlier)) return refuse(`Members were already charged $${Number(earlier.amount).toFixed(2)} for "${earlier.title}". Refresh to see it before charging again.`);
+      return { data: { result: "repeated", item: earlier, members: given.filter((p) => p.payment_item_id === a.p_id).length }, error: null };
+    }
+    // The last one added is the newest.
+    const made = items.filter((i) => i.org_id === a.p_org_id && same(i) && Date.parse(String(i.created_at)) > Date.now() - 600_000).at(-1);
+    if (made && made.id !== a.p_again_after) return { data: { result: "just_charged", item_id: made.id }, error: null };
+    const members = rows(db, "member_profiles").filter((p) => p.org_id === a.p_org_id && ["active", "new_member"].includes(String(p.membership_status)));
+    if (a.p_expected_count !== null && a.p_expected_count !== members.length) return { data: { result: "count_changed", members: members.length }, error: null };
+    if (db.failOn.has("payment_items.insert") || db.failOn.has("payments.insert")) return { data: null, error: { message: "db failure" } };
+    const now = new Date().toISOString();
+    const item = { id: a.p_id, org_id: a.p_org_id, title: a.p_title, amount: a.p_amount, category: a.p_category, due_date: a.p_due_date, recurring: a.p_recurring_interval !== null, recurring_interval: a.p_recurring_interval, last_recurring_at: a.p_recurring_interval ? now : null, created_at: now };
+    items.push(item);
+    for (const p of members) given.push({ id: newId(), created_at: now, org_id: a.p_org_id, member_id: p.id, payment_item_id: a.p_id, amount: a.p_amount, paid_amount: 0, status: "pending", due_date: a.p_due_date, late_fee: a.p_late_fee });
+    return { data: { result: "charged", item, members: members.length }, error: null };
+  },
   org_late_fees_received: (db, a) => ({ data: lateFees(rows(db, "payment_receipts").filter((r) => r.org_id === a.p_org_id)), error: null }),
   record_offline_donation(db, a) {
     const campaign = rows(db, "philanthropy_campaigns").find((c) => c.id === a.p_campaign && c.org_id === a.p_org);

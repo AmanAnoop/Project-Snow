@@ -39,6 +39,10 @@ export interface ReminderPlan {
   recipients: Recipient[];
   /** How many people get a message, and how many on each channel. */
   people: number;
+  /** Of those people, how many are late. */
+  late: number;
+  /** Left out because they are paying on a plan. */
+  onPlan: number;
   inApp: number;
   email: number;
   text: number;
@@ -81,6 +85,8 @@ export async function planReminders(supabase: SupabaseClient, service: SupabaseC
   const balances = computeLedger(charges.data, { timeZone }).charges.filter((c) => c.memberId && !onItsWay.has(c.id));
   const owing = balances.filter((c) => c.outstanding > 0 && (choice.audience !== "overdue_only" || c.overdue));
 
+  const late = new Set(balances.filter((c) => c.outstanding > 0 && c.overdue).map((c) => c.memberId!));
+
   const totals = new Map<string, { owed: number; dueDate: string | null }>();
   for (const charge of owing) {
     const total = totals.get(charge.memberId!) ?? { owed: 0, dueDate: null };
@@ -100,12 +106,14 @@ export async function planReminders(supabase: SupabaseClient, service: SupabaseC
     if (approved.error) throw approved.error;
     for (const h of approved.data) chosen.delete(h.member_id);
   }
+  let onPlan = 0;
   if (!choice.includePaymentPlans) {
     const plans = await fetchAllRows<{ id: string; payment_id: string }>(() =>
       service.from("payment_plans").select("id, payment_id, payments!inner(org_id)").eq("payments.org_id", orgId));
     if (plans.error) throw plans.error;
-    const onPlan = new Set(plans.data.map((p) => p.payment_id));
-    for (const charge of owing) if (onPlan.has(charge.id)) chosen.delete(charge.memberId!);
+    const planned = new Set(plans.data.map((p) => p.payment_id));
+    // The whole person is left out, whichever charge the plan is for.
+    for (const charge of balances) if (charge.outstanding > 0 && planned.has(charge.id) && chosen.delete(charge.memberId!)) onPlan += 1;
   }
 
   const people = members.data.filter((m) => chosen.has(m.id) && m.full_name);
@@ -134,6 +142,8 @@ export async function planReminders(supabase: SupabaseClient, service: SupabaseC
   return {
     recipients,
     people: recipients.length,
+    late: recipients.filter((r) => late.has(r.memberId)).length,
+    onPlan,
     inApp: recipients.filter((r) => r.userId).length,
     email: recipients.filter((r) => r.email).length,
     text: recipients.filter((r) => r.phone).length,

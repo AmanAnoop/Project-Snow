@@ -16,7 +16,7 @@ describe("mutate", () => {
   it("shows the server's reason on failure", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Can't approve yet. Still needed: Emergency plan." }), { status: 422 })));
     const r = await mutate("/api/risk/checklists", { method: "PATCH", body: { id: "x" } });
-    expect(r).toEqual({ ok: false, error: "Can't approve yet. Still needed: Emergency plan.", status: 422 });
+    expect(r).toEqual({ ok: false, error: "Can't approve yet. Still needed: Emergency plan.", status: 422, data: { error: "Can't approve yet. Still needed: Emergency plan." } });
     expect(toastError).toHaveBeenCalledWith("Can't approve yet. Still needed: Emergency plan.");
   });
 

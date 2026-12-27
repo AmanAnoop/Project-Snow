@@ -115,7 +115,7 @@ export function FinanceDashboard({
 
   async function askRemind() {
     setReminding(true);
-    const r = await mutate<{ people: number }>("/api/payments/remind", { body: { orgId, preview: true } }, { failure: "We couldn't count who to remind. Try again." });
+    const r = await mutate<{ people: number }>("/api/payments/remind", { body: { orgId, includePaymentPlans: false, preview: true } }, { failure: "We couldn't count who to remind. Try again." });
     setReminding(false);
     if (!r.ok) return;
     if (r.data.people === 0) toast("Nobody needs a reminder.");
@@ -123,7 +123,7 @@ export function FinanceDashboard({
   }
 
   async function sendRemind() {
-    const r = await mutate<{ message: string }>("/api/payments/remind", { body: { orgId, expectedCount: remindCount } }, { silent: true, failure: "No reminders were sent. Try again." });
+    const r = await mutate<{ message: string }>("/api/payments/remind", { body: { orgId, includePaymentPlans: false, expectedCount: remindCount } }, { silent: true, failure: "No reminders were sent. Try again." });
     if (!r.ok) return r.error;
     toast.success(r.data.message);
   }
@@ -377,7 +377,7 @@ export function FinanceDashboard({
         open={remindCount !== null}
         onClose={() => setRemindCount(null)}
         title={`Remind ${remindCount ?? 0} ${remindCount === 1 ? "person" : "people"}?`}
-        description="Each person who owes gets one message, in the app and by email, with everything they owe added up."
+        description="Each person who owes gets one message, in the app and by email, with everything they owe added up. People on a payment plan are left out."
         confirmLabel="Send reminders"
         onConfirm={sendRemind}
       />

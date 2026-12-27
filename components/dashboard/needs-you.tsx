@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { RemindSheet } from "@/components/payments/remind-sheet";
 import { PeoplePicker, type PickerPerson } from "@/components/ui/people-picker";
 import { QuickSheet } from "@/components/ui/quick-sheet";
 import { LocalTime } from "@/components/ui/local-time";
@@ -205,101 +206,22 @@ const UNSURE_REMINDER = "We couldn't confirm the reminder went out. Check Dues b
 
 function RemindAction({ orgId, main, describedBy, open, onOpen, onClose, onUnsure, onSent, onPartlySent }: ActionProps & { card: Extract<NeedsYouCard, { kind: "remind_overdue" }> }) {
   const [partlySent, setPartlySent] = useState(false);
-  // The exact number comes from the server first, and the send must match it.
-  const [count, setCount] = useState<number | null>(null);
-  const [checkError, setCheckError] = useState<string | null>(null);
-
-  async function check() {
-    setCount(null);
-    setCheckError(null);
-    try {
-      const res = await fetch("/api/payments/remind", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, preview: true, audience: "overdue_only", sendVia: "both" }),
-      });
-      const data = (await res.json().catch(() => null)) as { people?: number; error?: string } | null;
-      if (!res.ok || typeof data?.people !== "number") {
-        setCheckError(data?.error || "Couldn't check who this goes to. Try again.");
-        return;
-      }
-      setCount(data.people);
-    } catch {
-      setCheckError("Couldn't check who this goes to. Try again.");
-    }
-  }
-
   // Sending again would remind the people it already reached a second time.
   if (partlySent) {
     return <Button asChild size="lg" variant={main ? "primary" : "secondary"} className="shrink-0"><Link href="/payments" aria-describedby={describedBy}>Open Dues</Link></Button>;
   }
-
   return (
     <>
-      <Button size="lg" variant={main ? "primary" : "secondary"} aria-describedby={describedBy} className="shrink-0" onClick={() => { onOpen(); void check(); }}>Remind</Button>
-      <QuickSheet<Record<string, never>>
+      <Button size="lg" variant={main ? "primary" : "secondary"} aria-describedby={describedBy} className="shrink-0" onClick={onOpen}>Remind</Button>
+      <RemindSheet
         open={open}
         onClose={onClose}
-        title="Dues reminder"
-        initial={{}}
-        submitLabel={count === null ? (checkError ? "Check again" : "Send reminder") : `Send to ${plural(count, "member", "members")}`}
-        steps={[
-          {
-            id: "review",
-            question: count === null ? "Checking who's late…" : `Remind ${plural(count, "member", "members")} who ${count === 1 ? "is" : "are"} late?`,
-            help: checkError ?? "They get a reminder in the app and by email with what they owe and when it was due. No texts.",
-            content: () => null,
-            check: () => {
-              if (count === 0) return "Nobody is late now.";
-              if (count !== null) return undefined;
-              // The button checks again after a failed check, so there is one next step.
-              if (checkError) {
-                void check();
-                return "Checking again…";
-              }
-              return "Still checking who this goes to.";
-            },
-          },
-        ]}
-        onSubmit={async () => {
-          let res: Response;
-          try {
-            res = await fetch("/api/payments/remind", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orgId, audience: "overdue_only", sendVia: "both", expectedCount: count }),
-            });
-          } catch {
-            // It may have gone out. Don't offer the same send again from here.
-            onUnsure(UNSURE_REMINDER);
-            return undefined;
-          }
-          if (res.status >= 500) {
-            onUnsure(UNSURE_REMINDER);
-            return undefined;
-          }
-          if (res.status === 409) {
-            const data = (await res.json().catch(() => null)) as { people?: number; error?: string } | null;
-            if (typeof data?.people === "number") setCount(data.people);
-            return data?.error || "The number of people changed. Check and send again.";
-          }
-          const problem = await answer(res, "The reminder wasn't sent. Try again.");
-          if (problem) return problem;
-          // A 200 only means the server tried. What it says decides.
-          const sent = (await res.json().catch(() => null)) as { reminded?: number; notReached?: number; message?: string } | null;
-          if (typeof sent?.reminded !== "number" || typeof sent.notReached !== "number") {
-            onUnsure(UNSURE_REMINDER);
-            return undefined;
-          }
-          const message = sent.message || `Reminded ${plural(sent.reminded, "member", "members")}.`;
-          if (sent.reminded === 0) return message;
-          if (sent.notReached > 0) {
-            setPartlySent(true);
-            onPartlySent(message);
-          } else {
-            onSent(message);
-          }
-          return undefined;
+        orgId={orgId}
+        onUnsure={() => onUnsure(UNSURE_REMINDER)}
+        onSent={onSent}
+        onPartlySent={(message) => {
+          setPartlySent(true);
+          onPartlySent(message);
         }}
       />
     </>
