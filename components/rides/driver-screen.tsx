@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Navigation } from "lucide-react";
 import { Button, Input, Modal } from "@/components/ui";
 import { RideHelp } from "@/components/rides/ride-help";
+import { useDriveSharing } from "@/hooks/use-drive-sharing";
 import { useRidePolling } from "@/hooks/use-ride-polling";
 import { rideCall } from "@/lib/rides/client";
 import type { DriverView } from "@/lib/rides/driver-view";
@@ -30,6 +31,8 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
   const [trouble, setTrouble] = useState(false);
   // Known at once, so a second tap in the same moment sends nothing.
   const sending = useRef(false);
+  const stage = data?.drive?.stage;
+  const hidden = useDriveSharing(stage === "to_pickup" || stage === "boarding" || stage === "driving", (lat, lng) => { void rideCall(path, { ...ask, action: "place", lat, lng }); });
 
   async function send(body: { action: string; requestId?: string } & Record<string, unknown>) {
     if (sending.current) return false;
@@ -49,7 +52,8 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
   const error = problem && <p role="alert" className="text-sm font-medium text-error">{problem}</p>;
   if (!drive || drive.ended) return signUp ? <><SignUp known={signUp} busy={busy !== null} onSend={(offer) => send({ action: "sign_up", ...offer })} />{error}</> : <p className="text-sm">You aren&apos;t driving for this event.</p>;
 
-  const waitMs = DEFAULT_RIDE_SETTINGS.noShowMinutes * 60_000;
+  const waitMinutes = drive.no_show_minutes ?? DEFAULT_RIDE_SETTINGS.noShowMinutes;
+  const waitMs = waitMinutes * 60_000;
   return (
     <div className="space-y-6">
       <div role="status" aria-live="polite" className="space-y-1">
@@ -88,7 +92,7 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
           </ul>
           {drive.stage === "to_pickup"
             ? <><Button size="lg" className={big} loading={busy === "arrived"} onClick={() => send({ action: "arrived" })}>I&apos;m here</Button><Directions to={drive.pickup} /></>
-            : <p className="text-sm text-muted">Wait 5 minutes for anyone who isn&apos;t out yet.</p>}
+            : <p className="text-sm text-muted">Wait {waitMinutes} {waitMinutes === 1 ? "minute" : "minutes"} for anyone who isn&apos;t out yet.</p>}
         </div>
       )}
 
@@ -100,6 +104,7 @@ export function DriverScreen({ path, ask, signUp }: { path: string; ask: object;
           <Button size="lg" className={big} loading={busy === `dropped_off ${drive.stop.id}`} onClick={() => send({ action: "dropped_off", requestId: drive.stop.id })}>{drive.stop.name} is home</Button>
         </div>
       )}
+      {hidden && <p className="text-sm text-muted">Riders can&apos;t see where you are, because this phone isn&apos;t sharing its location. You can drive without it.</p>}
       {error}
       <RideHelp officerPhone={drive.officer_phone} />
       {drive.stage !== "not_ready" && <Button size="lg" variant="ghost" className="w-full" onClick={() => setTrouble(true)}>Problem</Button>}

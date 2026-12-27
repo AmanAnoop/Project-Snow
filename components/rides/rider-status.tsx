@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui";
+import { CarMap } from "@/components/rides/car-map";
 import { RideHelp } from "@/components/rides/ride-help";
 import { useRidePolling } from "@/hooks/use-ride-polling";
 import { rideCall } from "@/lib/rides/client";
@@ -14,7 +15,7 @@ function words(ride: RiderView): [string, string] {
       if (!ride.carFits) return ["You're in line", `No car tonight has ${ride.groupSize} seats. Cancel, then ask as two smaller groups, or call the officer.`];
       return ["You're in line", ride.waitMinutes === null ? "No car is driving yet. We'll keep your place." : `About ${ride.waitMinutes} minutes`];
     case "assigned": return [`${ride.driver?.name ?? "Your driver"} is coming for you`, `Be ready at ${ride.pickup}.`];
-    case "arrived": return ["Your car is here", `Go to ${ride.pickup}. It waits 5 minutes.`];
+    case "arrived": return ["Your car is here", `Go to ${ride.pickup}. It waits ${ride.carWaitsMinutes} ${ride.carWaitsMinutes === 1 ? "minute" : "minutes"}.`];
     case "picked_up": return ["On your way home", ride.stopsBefore ? `${ride.stopsBefore} ${ride.stopsBefore === 1 ? "stop" : "stops"} before yours` : "Yours is the next stop"];
     case "dropped_off": return ["You're home", "Good night."];
     case "no_show": return ["You missed your car", "Get back in line with one tap. Your address is still here."];
@@ -55,6 +56,7 @@ export function RiderStatus({ ride, onDone, onFriend }: { ride: string; onDone: 
         {data.lastCall && data.status === "waiting" && <p className="text-sm font-medium">Last call. Cars keep going until everyone who asked is home.</p>}
         {minutesOld > 0 && <p className="text-sm text-muted">No connection. Last checked {minutesOld} min ago. Your place is safe.</p>}
       </div>
+      {data.car && <CarMap ride={ride} car={data.car} />}
       {problem && <p role="alert" className="text-sm font-medium text-error">{problem}</p>}
       {data.status === "no_show" && <Button size="lg" className="h-14 w-full text-base" loading={busy} onClick={() => act("rejoin")}>Get back in line</Button>}
       {(data.status === "dropped_off" || data.status === "cancelled" || data.status === "unfinished") && <Button size="lg" variant="secondary" className="w-full" onClick={onDone}>Ask for another ride</Button>}

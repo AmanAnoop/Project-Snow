@@ -18,9 +18,10 @@ export const POST = publicRoute(
       const { data } = await service.from("member_profiles").select("full_name, phone").eq("org_id", event.org_id).eq("user_id", userId).maybeSingle();
       if (data) you = { name: String(data.full_name ?? ""), phone: data.phone ? String(data.phone) : null };
     }
+    const lastCall = (await (await createServiceClient()).rpc("ride_last_call_now", { p_event_id: event.event_id })).data;
     return NextResponse.json({
       eventTitle: event.event_title, pickup: event.pickup_address, lat: event.pickup_lat, lng: event.pickup_lng,
-      officerPhone: event.officer_phone, lastCall: event.last_call, mostSeats: event.most_seats, you,
+      officerPhone: event.officer_phone, lastCall: typeof lastCall === "boolean" ? lastCall : event.last_call, mostSeats: event.most_seats, you,
     }, { headers: { "Cache-Control": "no-store" } });
   },
 );

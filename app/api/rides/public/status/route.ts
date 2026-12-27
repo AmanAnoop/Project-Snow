@@ -3,7 +3,8 @@ import { z } from "zod";
 import { jsonError, publicRoute } from "@/lib/api/org-route";
 import { matchIfDue } from "@/lib/rides/dispatch";
 import { rideToken } from "@/lib/rides/open";
-import { riderView, type RideStatusRow } from "@/lib/rides/rider-view";
+import { riderView, type CarPlace, type RideStatusRow } from "@/lib/rides/rider-view";
+import { readRideSettings } from "@/lib/rides/settings";
 import { hashRideSecret } from "@/lib/rides/tokens";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -23,6 +24,11 @@ export const POST = publicRoute(
       data = await read();
     }
     if (!data) return jsonError("We couldn't find that ride.", 404);
-    return NextResponse.json(riderView(data), { headers: { "Cache-Control": "no-store" } });
+    // Without the car's place the rest still answers.
+    const coming = ["assigned", "arrived"].includes(data.status);
+    const place = coming ? (await service.rpc("ride_car_place", { p_ride_hash: hashRideSecret(body.ride) })).data as CarPlace | null : null;
+    const settings = readRideSettings((await service.rpc("ride_event_settings", { p_event_id: data.event_id })).data);
+    const lastCall = (await service.rpc("ride_last_call_now", { p_event_id: data.event_id })).data;
+    return NextResponse.json(riderView({ ...data, last_call: typeof lastCall === "boolean" ? lastCall : data.last_call }, undefined, settings, place), { headers: { "Cache-Control": "no-store" } });
   },
 );
